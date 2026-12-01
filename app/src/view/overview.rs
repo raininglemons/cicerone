@@ -1,8 +1,236 @@
-use rune::{Cx, El, col};
-use rune_kit::Kit;
+use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune_kit::{Button, Card, ControlSize, Kit, Markdown, MarkdownStyle, ScrollBar};
 
+use crate::components::{link, pill};
+use crate::schema::{LineSpan, Strategy, TicketCheck, TicketCheckVerdict};
 use crate::state::{Review, State};
+use crate::theme;
 
-pub fn overview(_review: &Review, _k: &Kit, _cx: &mut Cx<State>) -> El {
+pub fn overview(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
+    let content = col()
+        .w_full()
+        .max_w(1000.0)
+        .px(40.0)
+        .py(26.0)
+        .gap(22.0)
+        .child(summary(review, k))
+        .child(ordering(review, k))
+        .children(ticket_check(review, k));
     col()
+        .key("overview")
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(content)
+        .scroll_bar(k)
+}
+
+fn summary(review: &Review, k: &Kit) -> El {
+    let style = MarkdownStyle::from_kit(k)
+        .text(k.c.text_weak)
+        .strong_color(k.c.text_base);
+    col()
+        .w_full()
+        .gap(10.0)
+        .child(heading("Summary", 22.0, k))
+        .child(
+            Markdown::new(review.guide.guide.summary.as_str())
+                .style(style)
+                .build(k)
+                .key("summary"),
+        )
+}
+
+fn ordering(review: &Review, k: &Kit) -> El {
+    let other = match review.strategy {
+        Strategy::ConsumersFirst => Strategy::DefinitionsFirst,
+        Strategy::DefinitionsFirst => Strategy::ConsumersFirst,
+    };
+    let switch = Button::new(format!("Switch to {}", strategy_name(other)))
+        .control_size(ControlSize::Large)
+        .on_press(move |s: &mut State| s.review_mut().set_strategy(other))
+        .build(k)
+        .key("switch-order");
+    let title = format!("Reading order: {}", strategy_name(review.strategy));
+    let body = col()
+        .w_full()
+        .gap(8.0)
+        .pt(4.0)
+        .pb(4.0)
+        .pl(6.0)
+        .pr(4.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(12.0)
+                .child(text(title).font(k.ty.body_medium).color(k.c.text_base))
+                .child(switch),
+        )
+        .child(
+            text(review.guide.guide.ordering.reason.as_str())
+                .font(k.ty.body.lh(21.7))
+                .color(k.c.text_weak)
+                .wrap()
+                .w_full(),
+        );
+    Card::new()
+        .accent(k.c.border_active)
+        .child(body)
+        .build(k)
+        .key("ordering")
+        .fill(k.c.layer_02)
+        .border(1.0, k.c.border_muted)
+        .radius(10.0)
+}
+
+fn ticket_check(review: &Review, k: &Kit) -> Option<El> {
+    let checks = &review.guide.guide.ticket_check;
+    if checks.is_empty() {
+        return None;
+    }
+    let loaded = &review.guide;
+    let key = loaded
+        .ticket
+        .as_ref()
+        .map(|t| t.key.as_str())
+        .or(loaded.guide.ticket_key.as_deref());
+    let subtitle = match (key, &loaded.ticket) {
+        (Some(key), Some(ticket)) if !ticket.title.is_empty() => {
+            Some(format!("{key} · {}", ticket.title))
+        }
+        (key, _) => key.map(str::to_owned),
+    };
+    let mut head = row()
+        .gap(10.0)
+        .items_end()
+        .child(heading("Ticket check", 18.0, k));
+    if let Some(subtitle) = subtitle {
+        head = head.child(
+            text(subtitle)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .truncate(),
+        );
+    }
+    let rows = checks
+        .iter()
+        .enumerate()
+        .map(|(i, check)| criterion(review, check, i > 0, k));
+    let table = col()
+        .w_full()
+        .fill(k.c.layer_02)
+        .border(1.0, k.c.border_muted)
+        .border_layout()
+        .radius(10.0)
+        .clip_rounded(10.0)
+        .children(rows);
+    Some(
+        col()
+            .key("ticket-check")
+            .w_full()
+            .gap(10.0)
+            .child(head)
+            .child(table),
+    )
+}
+
+fn criterion(review: &Review, check: &TicketCheck, rule_above: bool, k: &Kit) -> El {
+    let id = check.criterion_id.as_str();
+    let mut claim = col().grow(1.0).min_w(0.0).gap(4.0).child(
+        text(check.criterion.as_str())
+            .font(k.ty.body.lh(20.0))
+            .color(k.c.text_base)
+            .wrap()
+            .w_full(),
+    );
+    if !check.note.is_empty() {
+        claim = claim.child(
+            text(check.note.as_str())
+                .font(k.ty.text_small.lh(19.0))
+                .color(k.c.text_muted)
+                .wrap()
+                .w_full(),
+        );
+    }
+    let evidence = check
+        .evidence
+        .iter()
+        .enumerate()
+        .map(|(i, span)| evidence(review, span, k).key(format!("evidence-{id}-{i}")));
+    let mut line = row()
+        .key(format!("criterion-{id}"))
+        .w_full()
+        .items_start()
+        .gap(16.0)
+        .px(16.0)
+        .py(12.0)
+        .child(el().w(110.0).child(pill(
+            verdict_name(check.verdict),
+            theme::verdict(k, check.verdict),
+            k,
+        )))
+        .child(claim)
+        .child(col().w(200.0).gap(2.0).children(evidence));
+    if rule_above {
+        line = line.border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted);
+    }
+    line
+}
+
+/// A link into the section that holds the span, or plain text when no fragment does.
+fn evidence(review: &Review, span: &LineSpan, k: &Kit) -> El {
+    let file = span.path.rsplit('/').next().unwrap_or(span.path.as_str());
+    let lines = if span.start == span.end {
+        span.start.to_string()
+    } else {
+        format!("{}–{}", span.start, span.end)
+    };
+    let Some((section, index, line)) = review.guide.locate_span(span, review.strategy) else {
+        return text(format!("{file} {lines}"))
+            .font(k.ty.text_small.lh(21.0))
+            .color(k.c.text_muted)
+            .wrap()
+            .w_full();
+    };
+    let n = review
+        .guide
+        .order(review.strategy)
+        .iter()
+        .position(|&s| s == section)
+        .map_or(0, |i| i + 1);
+    link(
+        format!("§{n} {file} {lines}"),
+        k,
+        move |s: &mut State, tx: &mut Tx| {
+            s.review_mut().open_at(section, index, line, tx);
+        },
+    )
+}
+
+fn heading(label: &str, size: f32, k: &Kit) -> El {
+    let font = TextStyle {
+        size,
+        weight: 600.0,
+        line_height: 0.0,
+        ..k.ty.body
+    };
+    text(label).font(font).color(k.c.text_base)
+}
+
+fn strategy_name(strategy: Strategy) -> &'static str {
+    match strategy {
+        Strategy::ConsumersFirst => "consumers first",
+        Strategy::DefinitionsFirst => "definitions first",
+    }
+}
+
+fn verdict_name(verdict: TicketCheckVerdict) -> &'static str {
+    match verdict {
+        TicketCheckVerdict::Met => "Met",
+        TicketCheckVerdict::NotMet => "Not met",
+        TicketCheckVerdict::Unclear => "Unclear",
+    }
 }
