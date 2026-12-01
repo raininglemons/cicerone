@@ -256,6 +256,23 @@ describe('generate', () => {
         .map((fragment) => fragment.path)
         .sort()
     ).toEqual(['assets/logo.png', 'docs/connection-manager.md']);
+    expect(
+      Object.fromEntries(
+        fragments
+          .filter((fragment) => fragment.sectionId === 'no-line-changes')
+          .map((fragment) => [fragment.path, fragment.patch.split('\n').slice(1, -1)])
+      )
+    ).toEqual({
+      'assets/logo.png': [
+        '--- a/assets/logo.png',
+        '+++ b/assets/logo.png',
+        'Binary files a/assets/logo.png and b/assets/logo.png differ'
+      ],
+      'docs/connection-manager.md': [
+        '--- a/docs/connections.md',
+        '+++ b/docs/connection-manager.md'
+      ]
+    });
     expect(fragments.filter((fragment) => fragment.sectionId === 'unexplained')).toEqual([]);
   });
 
@@ -555,6 +572,13 @@ type StreamLine = Record<string, unknown> & {
 };
 
 const OVERRUN = { file: 'generate-clamp/start.jsonl', path: MANAGER, side: 'new', start: 23 };
+const REGROUP_IDS = [
+  'call-sites',
+  'connection-manager',
+  'transport-rename',
+  'exports',
+  'connection-manager-tests'
+];
 
 async function recordingsOf(scenario: string, tool: string): Promise<Recording[]> {
   const path = join(recordingsDir, scenario, `${tool}.json`);
@@ -630,7 +654,7 @@ describe('generate recordings', () => {
         checked.push(label);
 
         expect(draft.sections.map((section) => section.id).sort(), label).toEqual(
-          [...SECTION_IDS].sort()
+          [...(scenario === 'generate-regroup' ? REGROUP_IDS : SECTION_IDS)].sort()
         );
         expect(
           draft.ticketCheck.map((check) => check.criterionId),
@@ -670,6 +694,7 @@ describe('generate recordings', () => {
       'generate-cycle/repair-3.jsonl',
       'generate-cycle/start.jsonl',
       'generate-pr/start.jsonl',
+      'generate-regroup/start.jsonl',
       'generate-repair/repair.jsonl',
       'generate-repair/start.jsonl',
       'generate-unexplained/repair-1.jsonl',

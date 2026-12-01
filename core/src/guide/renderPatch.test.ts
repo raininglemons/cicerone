@@ -93,4 +93,45 @@ describe('renderPatch', () => {
       'diff --git a/src/a.ts b/src/b.ts\n--- a/src/a.ts\n+++ b/src/b.ts\n'
     ]);
   });
+
+  it("marks a binary file with git's Binary files line, naming /dev/null for a missing side", () => {
+    const binary = (status: FileStatus, oldPath: string | null): ChangedFile => ({
+      path: 'assets/logo.png',
+      oldPath,
+      status,
+      isBinary: true,
+      hunks: [],
+      patchFingerprint: 'f'
+    });
+
+    expect(
+      [
+        binary(FileStatus.MODIFIED, null),
+        binary(FileStatus.ADDED, null),
+        binary(FileStatus.DELETED, null),
+        binary(FileStatus.RENAMED, 'img/logo.png')
+      ].map((file) => renderPatch(file, []).split('\n').slice(1, -1))
+    ).toEqual([
+      [
+        '--- a/assets/logo.png',
+        '+++ b/assets/logo.png',
+        'Binary files a/assets/logo.png and b/assets/logo.png differ'
+      ],
+      [
+        '--- /dev/null',
+        '+++ b/assets/logo.png',
+        'Binary files /dev/null and b/assets/logo.png differ'
+      ],
+      [
+        '--- a/assets/logo.png',
+        '+++ /dev/null',
+        'Binary files a/assets/logo.png and /dev/null differ'
+      ],
+      [
+        '--- a/img/logo.png',
+        '+++ b/assets/logo.png',
+        'Binary files a/img/logo.png and b/assets/logo.png differ'
+      ]
+    ]);
+  });
 });

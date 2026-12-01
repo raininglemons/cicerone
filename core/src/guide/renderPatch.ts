@@ -16,10 +16,13 @@ function renderHunk(hunk: Hunk): string[] {
 
 export function renderPatch(file: ChangedFile, hunks: Hunk[]): string {
   const oldPath = file.oldPath ?? file.path;
+  const from = file.status === FileStatus.ADDED ? '/dev/null' : `a/${oldPath}`;
+  const to = file.status === FileStatus.DELETED ? '/dev/null' : `b/${file.path}`;
   const lines = [
     `diff --git a/${oldPath} b/${file.path}`,
-    file.status === FileStatus.ADDED ? '--- /dev/null' : `--- a/${oldPath}`,
-    file.status === FileStatus.DELETED ? '+++ /dev/null' : `+++ b/${file.path}`,
+    `--- ${from}`,
+    `+++ ${to}`,
+    ...(file.isBinary ? [`Binary files ${from} and ${to} differ`] : []),
     ...hunks.flatMap(renderHunk)
   ];
   return `${lines.join('\n')}\n`;

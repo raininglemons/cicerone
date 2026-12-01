@@ -36,6 +36,10 @@ The GuideDraft replies are hand-built for the singleton fixture on the stream sh
 
 - `claude` start → `files/start.jsonl`: one `Read` of `ConnectionManager.ts`, then the base draft; a guide with no repair, `connection-manager` split at line 22/23 and the call sites before it under consumers-first.
 
+## generate-regroup
+
+- `claude` start → `files/start.jsonl`: the base draft regrouped into five sections (`call-sites` merging the three call sites, `connection-manager` merging `connection-lifecycle`, then `transport-rename`, `exports`, `connection-manager-tests`), covering every line with no repair; `fixture:guide --regroup` writes it so the app can check ticks follow line keys across a regeneration.
+
 ## generate-clamp
 
 - `claude` start → `files/start.jsonl`: the base draft with `connection-lifecycle`'s `ConnectionManager.ts` range overrunning to `new 23-50`; clamped to `23-44` with no repair call.
