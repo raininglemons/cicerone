@@ -113,6 +113,7 @@ fn ticking_a_section_ticks_all_its_fragments_and_the_reverse() {
     assert_eq!(tick(&rt, "section-tick-exports"), Tick::Unchecked);
 
     tap(&mut rt, "section-tick-exports");
+    open_section(&mut rt, "exports");
 
     for &file in &files {
         reveal_fragment(&mut rt, file);
@@ -124,6 +125,34 @@ fn ticking_a_section_ticks_all_its_fragments_and_the_reverse() {
 
     assert_eq!(tick(&rt, &read_tick(files[1])), Tick::Unchecked);
     assert_eq!(tick(&rt, "section-tick-exports"), Tick::Mixed);
+}
+
+#[test]
+fn ticking_a_sections_ring_opens_the_next_unread_section() {
+    let fixture = Fixture::new("ticking_a_sections_ring_opens_the_next_unread_section");
+    let sync = fixture.fragment_index("sync-worker-call-site", "src/sync/SyncWorker.ts");
+    let mut rt = fixture.launch();
+    open_section(&mut rt, "sync-worker-call-site");
+    tick_fragment(&mut rt, sync);
+    open_section(&mut rt, AUTH.0);
+
+    tap(&mut rt, &format!("section-tick-{}", AUTH.0));
+
+    let title = |id: &str| fixture.section_title(id);
+    assert_eq!(text(&rt, "section-title"), title("connection-lifecycle"));
+
+    open_section(&mut rt, "no-line-changes");
+    tap(&mut rt, "section-tick-no-line-changes");
+
+    assert_eq!(text(&rt, "section-title"), title("token-refresh-call-site"));
+
+    tap(&mut rt, &format!("section-tick-{}", AUTH.0));
+
+    assert_eq!(
+        tick(&rt, &format!("section-tick-{}", AUTH.0)),
+        Tick::Unchecked
+    );
+    assert_eq!(text(&rt, "section-title"), title("token-refresh-call-site"));
 }
 
 #[test]

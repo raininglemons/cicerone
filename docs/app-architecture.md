@@ -319,14 +319,41 @@ The app suite reads real guides written by the built core, not hand-made ones.
 | 17  | a directory that is not a guide shows what is wrong                    | `Phase::Problem`; the screen names the missing `guide.json` path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 18  | a fragment for a section the guide does not have is refused            | With one `sectionId` in `fragments.json` rewritten to an unknown id: `Phase::Problem`, `Invalid`, naming `fragments.json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
-**Seen failing** is done once the views exist, not against T1's stubs: a `todo!()` panic fails every test for the same reason and proves nothing. After T2–T8 merge, T4's owner breaks the product once per assertion (flip a comparison, skip a write, drop a row), sees that test and only the expected ones fail, and lists the breaks in the merge record.
-
 Unit tests, beside their modules, only where the logic is intricate: the writer's merge (newest `at` per key, ties, foreign keys, an unreadable file), `Marks` (derived ticks, no keys), `locate_span` (each numbered step, a renamed file's old side), `locate`.
 
-Two more, from the owner's collapse rule (numbered after the table's last):
+Three more, numbered after the table's last: two from the owner's collapse rule, one from the ring rule of §6 Shell.
 
-- **auto-collapse defaults:** on the fixture guide, (`connection-manager-tests`, `test/ConnectionManager.test.ts`) starts collapsed and (`connection-manager`, `src/net/ConnectionManager.ts`) starts open; with a copied `fragments.json` where one non-test fragment has `commentOnly: true`, that fragment starts collapsed; unticking `auto-collapse` opens both; ticking Read on an open fragment collapses it with auto-collapse off.
-- **a changed line reopens a read fragment:** tick (`connection-manager`, `src/net/ConnectionManager.ts`), flush, then in a copied guide directory replace one of that fragment's `lineKeys` (a line changed at a new head) and relaunch on the copy: the fragment is open and unticked, and an untouched read fragment stays collapsed.
+- **19. auto-collapse defaults:** on the fixture guide, (`connection-manager-tests`, `test/ConnectionManager.test.ts`) starts collapsed and (`connection-manager`, `src/net/ConnectionManager.ts`) starts open; with a copied `fragments.json` where one non-test fragment has `commentOnly: true`, that fragment starts collapsed; unticking `auto-collapse` opens both; ticking Read on an open fragment collapses it with auto-collapse off.
+- **20. a changed line reopens a read fragment:** tick (`connection-manager`, `src/net/ConnectionManager.ts`), flush, then in a copied guide directory replace one of that fragment's `lineKeys` (a line changed at a new head) and relaunch on the copy: the fragment is open and unticked, and an untouched read fragment stays collapsed.
+- **21. ticking a section's ring opens the next unread section:** with `sync-worker-call-site` read, ticking `auth-client-call-site`'s ring opens `connection-lifecycle` (skipping the read one); ticking `no-line-changes`, the last, wraps to `token-refresh-call-site`; unticking a ring leaves the reader where it is.
+
+### Seen failing
+
+Done after T2–T8, C1 and R5 merged, not against T1's stubs (a `todo!()` fails every test for the same reason). Each break was applied on its own to the views and loaders, the whole suite run, and `app/src` restored; every test failed under its break at the assertion named, and only the tests in the last column failed with it.
+
+| #   | Break in `app/src`                                                                                    | Fails at                                 | Also fails            |
+| --- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------- |
+| 1   | `sidebar`: the tool section row drawn first                                                           | section ids                              | 2                     |
+| 2   | `set_strategy` ignores the pick                                                                       | definitions-first ids                    | —                     |
+| 3   | `load`: a fragment with `alsoIn` is also put into that section                                        | the key multiset (one key twice)         | 10 (the total)        |
+| 4   | Overview: the ordering card drops the reason                                                          | the reason text                          | —                     |
+| 5   | `open_at` scrolls without opening the section                                                         | `section-title` absent                   | —                     |
+| 6   | `load`: a split file's later fragments show the first fragment's patch                                | `connection-lifecycle` lacks new line 23 | 5                     |
+| 7   | `numbered` returns the section after the one named                                                    | the `connection-manager` title           | —                     |
+| 8   | `set_fragment_read` marks every line key but the last                                                 | read keys ≠ `lineKeys`                   | 9–11, 14–16, 19–21    |
+| 9   | The writer acks a write without making it and writes only on a flush job (which an idle writer skips) | `readstate.json` not written             | 8, 10, 11, 14, 16, 20 |
+| 10  | Launch reads marks from a path that does not exist                                                    | the tick after relaunch                  | 14, 16, 20            |
+| 11  | The writer's merge drops the newest-`at` check                                                        | "the newer untick wins"                  | —                     |
+| 12  | `set_section_read` marks only the section's first fragment                                            | the second fragment's tick               | —                     |
+| 13  | `load` drops binary fragments                                                                         | `no-line-changes` paths                  | 3, 10                 |
+| 14  | `Marks::is_read` when any key is read                                                                 | "half its lines are read"                | 20                    |
+| 15  | `j` and `k` swapped                                                                                   | the title after the first `j`            | —                     |
+| 16  | An unparsable `readstate.json` is read as empty and left in place                                     | `readstate.json.bad` absent              | —                     |
+| 17  | A missing `guide.json` reported as the guide directory                                                | the `Missing` path                       | —                     |
+| 18  | A fragment with an unknown section id is skipped                                                      | `Phase::Ready`, not `Invalid`            | —                     |
+| 19  | `starts_collapsed` ignores `commentOnly`                                                              | the comment-only fragment shows lines    | —                     |
+| 20  | `Marks::is_read` ignores keys it has no mark for                                                      | the changed fragment stays collapsed     | 14                    |
+| 21  | `set_section_read` never navigates                                                                    | the `connection-lifecycle` title         | —                     |
 
 ### Reference PNGs
 
@@ -444,7 +471,7 @@ Each task owns its files; no two tasks edit the same file. T1 creates every `src
 - T2, T3, T6 and T8 run in parallel once T1 has merged; T5 and T7 start after C3; T6 and T7 use `components/{pill,link}` through the signatures T1 stubbed.
 - T4a's tests cannot pass before the views exist, so T4a stays on its branch, rebased as tasks land, and merges together with T4b. `main` is never red; until then a task merges on `cargo fmt`, `cargo clippy` and its own unit tests, and its owner runs T4a's branch against it.
 - The Mac check of §9 runs on the skeleton, before T5–T8 start.
-- Done when `yarn gate` is green with all 18 tests passing, `app/refs/` is committed, and (owner) the acceptance PR reads end to end with ticks surviving a relaunch.
+- Done when `yarn gate` is green with all 21 tests of §7 passing, `app/refs/` is committed, and (owner) the acceptance PR reads end to end with ticks surviving a relaunch.
 
 ## Settled with the owner, 2026-12-01
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 use cicerone_app::guide::Source;
 use cicerone_app::schema::{Fragment, FragmentSet, Guide, ReadMark, ReadState};
 use cicerone_app::state::State;
-use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Pick, Runtime};
 use rune_kit::diff::{LineRef, Side};
 use serde_json::Value;
 
@@ -296,13 +296,21 @@ pub fn every_text(rt: &Rt) -> Vec<String> {
         .collect()
 }
 
+/// Scrolls `selector` into view and presses it; the press must land on it or its sticky-header copy.
 pub fn tap(rt: &mut Rt, selector: &str) {
-    let (x, y) = rt
-        .find(selector)
-        .unwrap_or_else(|| panic!("nothing to tap at {selector}"));
+    let target = selector.to_owned();
+    rt.update(move |_, tx| tx.scroll_into_view(target));
+    settle(rt);
+    let el = element(rt, selector).unwrap_or_else(|| panic!("nothing to tap at {selector}"));
+    let (x, y) = (el.rect[0] + el.rect[2] / 2.0, el.rect[1] + el.rect[3] / 2.0);
+    let hit = rt
+        .element_at_with(x, y, Pick::new().interactive(true))
+        .unwrap_or_else(|| panic!("a press at {selector} ({x}, {y}) reaches nothing"));
+    let key = selector.rsplit('/').next().unwrap();
     assert!(
-        (0.0..SIZE.0).contains(&x) && (0.0..SIZE.1).contains(&y),
-        "{selector} is off screen at ({x}, {y})"
+        keyed_segments(hit.path()).contains(&key),
+        "a press at {selector} ({x}, {y}) lands on {} instead",
+        hit.path()
     );
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
