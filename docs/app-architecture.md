@@ -1,23 +1,23 @@
 # Cicerone app architecture (M3)
 
-The design for the read-only rune app in `app/`. Requirements live in [spec.md](./spec.md) (R1–R5, risks 11–15); the files the app reads are defined in [architecture.md](./architecture.md) §3 and their shapes in `core/src/schema/`. This document never restates a shape. Where it departs from the spec or from architecture.md, the departure is listed under [Amendments](#9-amendments).
+The design for the read-only rune app in `app/`. Requirements live in [spec.md](./spec.md) (R1–R5, risks 11–15); the files the app reads are defined in [architecture.md](./architecture.md) §3 and their shapes in `core/src/schema/`. This document never restates a shape. Where it departs from the spec or from architecture.md, the departure is listed under [Amendments](#10-amendments).
 
-Scope of M3: the Overview and Reader screens of the approved mockups. Not in M3: the Ask button and Q&A panel (M4), Submit and the new-head banner (M5), first launch (M6), expanding context (R5, see amendment 25).
+Scope of M3: the Overview and Reader screens of the approved mockups. Not in M3: the Ask button and Q&A panel (M4), Submit and the new-head banner (M5), first launch (M6), expanding context (R5, amendment 25), and noticing a regenerated guide or a newer head while the app is open (M5, §5).
 
 ## 1. What the spike proved
 
-Run in the Linux sandbox (2 CPUs, no GPU, rustc 1.97) on 2026-12-01. The spike is the committed skeleton: `app/Cargo.toml`, `app/build.rs`, `app/src/`, `app/tests/skeleton.rs`.
+Run in the Linux sandbox (2 CPUs, no GPU, rustc 1.97.0) on 2026-12-01. The spike is the committed skeleton: `app/Cargo.toml`, `app/build.rs`, `app/src/`, `app/tests/skeleton.rs`.
 
 | Question                               | Result                                                                                                                                                                                                                                                                          |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Does rune build at the pinned rev?     | Yes, on 1.97, although rune's own `rust-toolchain.toml` pins 1.99.1 (a dependency's toolchain file does not apply to us). Cold `cargo build`: 273 s for rune + rune-kit (304 crates). Cold `cargo clippy`: 154 s. Warm rebuild and test: 6–7 s                                  |
+| Does rune build at the pinned rev?     | Yes, on 1.97.0, although rune's own `rust-toolchain.toml` pins 1.99.1 (a dependency's toolchain file does not apply to us). Cold `cargo build`: 273 s for rune + rune-kit (304 crates). Cold `cargo clippy`: 154 s. Warm rebuild and test: 6–7 s                                |
 | What does Linux need to link?          | `libxkbcommon-dev` and `libwayland-dev`. Without them the link fails with `unable to find library -lxkbcommon`                                                                                                                                                                  |
 | Which `[patch.crates-io]` entries?     | The nine in rune's root `Cargo.toml` at the rev. rune's README lists eight; `accesskit_unix` is the ninth. No "patch was not used" warning                                                                                                                                      |
-| Scripted input and the element tree    | Work with **no GPU at all**: `App::headless_runtime` in a `cargo test` builds the real view, takes `pointer_down`/`pointer_up`/`key`, and exposes `elements()` and `accessibility_json()` (which carries `checked`). 0.13 s per test                                            |
+| Scripted input and the element tree    | Work with **no GPU at all**: `App::headless_runtime` in a `cargo test` builds the real view, takes `pointer_down`/`pointer_up`/`key`, and exposes `elements()` and `accessibility_json()` (which carries `checked`). 0.2 s per test                                             |
 | PNG, `--tree`, `--script` from the CLI | Need a wgpu adapter; on Linux only Vulkan is compiled in. Without one: `no GPU adapter: …`. With a software Vulkan driver (lavapipe: `VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json` here, `mesa-vulkan-drivers` on stock Ubuntu) all three work; a 1440×900 `--snap` takes 2.3 s |
-| Are PNGs reproducible?                 | Byte-identical across runs on the same host. Not across hosts: rune rasterises glyphs with each platform's smoothing, and with system fonts on, the mono face is whatever the host has                                                                                          |
+| Are PNGs reproducible?                 | Byte-identical across runs on the same host. Not across hosts: rune rasterises glyphs with each platform's smoothing, and the mono face is whatever the host has                                                                                                                |
 | `typify` on `cicerone.schema.json`     | Handles all of it: `$defs` → one type each, string enums → Rust enums, `anyOf [T, null]` → `Option<T>`, `oneOf` with a `const` tag → internally tagged enums, `format: date-time` → `chrono::DateTime<Utc>`, every struct `deny_unknown_fields`. The fixture guide deserialises |
-| `DiffView` over a fragment patch       | `rune_kit::diff::parse` yields one `FileDiff` per fragment. A rename-only patch reads "File moved without changes". A binary fragment reads "No changes", because `renderPatch` omits git's `Binary files` line (amendment 19)                                                  |
+| `DiffView` over a fragment patch       | `rune_kit::diff::parse` yields one `FileDiff` per fragment. A rename-only patch reads "File moved without changes". A binary fragment reads "No changes" until `renderPatch` writes git's `Binary files` line (amendment 19)                                                    |
 
 ## 2. Core and app
 
@@ -27,29 +27,28 @@ Run in the Linux sandbox (2 CPUs, no GPU, rustc 1.97) on 2026-12-01. The spike i
 | Fragment and section ticks, progress                        | app   | Derived from line marks (architecture §5.2)                                                                                                  |
 | Which fragment an evidence span or an `alsoIn` id points at | app   | A lookup over the parsed patches, for navigation only                                                                                        |
 | Process spawning                                            | core  | The app spawns nothing in M3. `app/clippy.toml` disallows `std::process::Command::new`; M4 adds one runner module with the single `#[allow]` |
-| Files written                                               | app   | `readstate.json` only (and `readstate.json.bad` when it moves an unreadable one aside)                                                       |
+| Files written                                               | app   | `readstate.json` only (through a temp file beside it; and `readstate.json.bad` when it moves an unreadable one aside)                        |
 
 ## 3. Crate layout
 
-`app/` is its own Cargo workspace (rune's patches must sit in a workspace root) with a committed `Cargo.lock`. No `rust-toolchain.toml`: rustup cannot fetch 1.99.1 in the sandbox, and 1.97 builds it.
+`app/` is its own Cargo workspace (rune's patches must sit in a workspace root) with a committed `Cargo.lock`. `app/rust-toolchain.toml` pins `1.97.0` with clippy and rustfmt, so `clippy -D warnings` means the same on every machine; rustup fetches it on a Mac. The sandbox cannot reach rustup and already has 1.97.0 as `stable`, so it needs one symlink (§8).
 
-| Path                           | Owns                                                                                                            |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `build.rs`, `src/schema.rs`    | Serde types generated from `../core/schema/cicerone.schema.json` at build time (§4)                             |
-| `src/main.rs`                  | `rune::tooling::extra_args()` → `guide::Source`; `app(source).run()`                                            |
-| `src/lib.rs`                   | The module list and `pub fn app(source: guide::Source) -> App<State>`: the one constructor `main` and tests use |
-| `src/state.rs`                 | `State`, `Phase`, `Review`, `Screen`, `Reader`, and the navigation methods handlers call                        |
-| `src/theme.rs`                 | The `Kit` from the mockups' palette; bundled fonts                                                              |
-| `src/guide/`                   | Model loading: `locate.rs`, `load.rs`, `loaded.rs` (queries over the loaded guide)                              |
-| `src/read/`                    | The read-state store: `marks.rs`, `save.rs` (machine), `writer.rs` (worker)                                     |
-| `src/watch/`                   | Noticing a regenerated guide or a newer head: `machine.rs`, `poller.rs`                                         |
-| `src/view/`                    | One file per screen region: `shell.rs`, `header.rs`, `sidebar.rs`, `overview.rs`, `reader.rs`, `problem.rs`     |
-| `src/components/`              | Small shared pieces: `pill.rs`, `ring.rs`, `fragment_header.rs`, `link.rs`                                      |
-| `src/keys.rs`                  | `on_key` (R4)                                                                                                   |
-| `tests/support/`, `tests/*.rs` | The headless e2e suite (§7)                                                                                     |
-| `refs/`                        | Reference PNGs (§7)                                                                                             |
+| Path                        | Owns                                                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `build.rs`, `src/schema.rs` | Serde types generated from `../core/schema/cicerone.schema.json` at build time (§4)                             |
+| `src/main.rs`               | `rune::tooling::extra_args()` → `guide::Source`; `app(source).run()`                                            |
+| `src/lib.rs`                | The module list and `pub fn app(source: guide::Source) -> App<State>`: the one constructor `main` and tests use |
+| `src/state.rs`              | `State`, `Phase`, `Review`, `Screen`, `Reader`, and the methods handlers call                                   |
+| `src/theme.rs`              | The `Kit` from the mockups' palette                                                                             |
+| `src/guide/`                | Model loading: `locate.rs`, `load.rs`, `loaded.rs` (queries over the loaded guide)                              |
+| `src/read/`                 | The read-state store: `marks.rs` (in memory, derived ticks), `writer.rs` (the serial writer)                    |
+| `src/view/`                 | One file per screen region: `shell.rs`, `header.rs`, `sidebar.rs`, `overview.rs`, `reader.rs`, `problem.rs`     |
+| `src/components/`           | Small shared pieces: `pill.rs`, `ring.rs`, `fragment_header.rs`, `link.rs`                                      |
+| `src/keys.rs`               | `on_key` (R4)                                                                                                   |
+| `tests/app/`                | The headless e2e suite, one test binary: `main.rs`, `support.rs`, one module per area (§7)                      |
+| `refs/`                     | Reference PNGs (§7)                                                                                             |
 
-Rules from rune's AGENTS.md that bind this crate: modes are explicit state machines (§5); no file I/O on the UI thread once frames run; long lists use `virtual_rows`; `poll` returns true only when visible state changed. Comment budget as in code-style.md.
+Rules from rune's AGENTS.md that bind this crate: anything with modes is an explicit state machine (M3 has only `Phase` and `Screen`; the writer is a serial queue, not a mode); no file I/O on the UI thread once frames run; long lists use `virtual_rows` (the diff is one, inside `DiffView`; the section list is tens of rows and is built plainly); `poll` returns true only when visible state changed. Comment budget as in code-style.md.
 
 ### Signatures the tasks code against
 
@@ -67,35 +66,52 @@ impl Loaded {
     pub fn fragments(&self, section: SectionRef) -> &[FragmentView]; // fragments.json order
     pub fn locate_span(&self, span: &LineSpan, strategy: Strategy) -> Option<(SectionRef, usize, LineRef)>;
 }
+// Loaded holds FileDiff, which holds an Rc: it is !Send, built and used on the UI thread only.
 
-// read/
-pub struct Marks { /* every entry of the file, other heads' included */ }
-pub fn read_marks(path: &Path) -> Marks;                        // absent → empty; unreadable → moved to .bad, empty
+// read/marks.rs
+pub struct Marks { /* BTreeMap<String, ReadMark>, as read at launch plus this session's changes */ }
+pub fn read_marks(path: &Path) -> (Marks, Option<String>);      // absent → empty; unreadable → moved to .bad, empty, and the notice to show
 impl Marks {
-    pub fn is_read(&self, keys: &[String]) -> bool;             // all keys marked read
-    pub fn set(&mut self, keys: &[String], read: bool, at: DateTime<Utc>);
-    pub fn to_json(&self) -> String;                            // the ReadState shape, keys sorted
+    pub fn is_read<'a>(&self, keys: impl IntoIterator<Item = &'a str>) -> bool; // every key marked read; false for no keys
+    pub fn set<'a>(&mut self, keys: impl IntoIterator<Item = &'a str>, mark: &ReadMark);
 }
-pub enum Save { Clean, Waiting { attempt: Attempt, due: f64 }, Writing { attempt: Attempt, stale: bool }, Failed { why: String } }
-pub enum SaveEvent { Marked { now: f64 }, Due { attempt: Attempt, now: f64 }, Written { attempt: Attempt, result: Result<(), String> } }
-pub enum SaveEffect { WakeAt(f64), Write(Attempt) }
-pub fn step(seq: &mut Seq, save: &mut Save, event: SaveEvent) -> Effects<SaveEffect>;
-pub fn flush(path: &Path, marks: &Marks) -> io::Result<()>;      // synchronous; shutdown and tests only
+
+// read/writer.rs
+pub struct Change { pub keys: Vec<String>, pub mark: ReadMark }  // one tick or untick
+pub struct Ack { pub id: u64, pub result: Result<(), String> }
+pub struct Writer { /* rune::task::Queue<(u64, Change)>, mpsc::Receiver<Ack>, next id, last acked id */ }
+impl Writer {
+    pub fn new(path: PathBuf) -> Writer;                         // init: nothing runs until the first send
+    pub fn set_waker(&mut self, waker: Waker);                   // setup: the worker calls it after each ack
+    pub fn send(&mut self, change: Change) -> u64;               // handlers: queues one write, returns its id
+    pub fn try_recv(&mut self) -> Option<Ack>;                   // poll: drain until None
+    pub fn is_idle(&self) -> bool;                               // every sent id has been acked
+    pub fn flush(&mut self, timeout: Duration) -> Result<(), String>; // on_close, on_quit, tests: block until idle or timeout
+}
 
 // state.rs
 pub struct State { pub phase: Phase }
 pub enum Phase { Problem(LoadError), Ready(Box<Review>) }
 pub enum Screen { Overview, Reader }
 pub struct Reader { pub at: SectionRef, pub diff: DiffState }    // always a real section: a guide has at least one
-pub struct Review { pub guide: Loaded, pub marks: Marks, pub save: Save, pub strategy: Strategy, pub screen: Screen, pub reader: Reader, pub watch: Watch, /* seq, writer, poller */ }
+pub struct Review { pub guide: Loaded, pub marks: Marks, pub writer: Writer, pub notice: Option<String>, pub strategy: Strategy, pub screen: Screen, pub reader: Reader }
 impl Review {
     pub fn open(&mut self, section: SectionRef);                // builds reader.diff from fragments(), collapses read ones
     pub fn open_at(&mut self, section: SectionRef, file: usize, line: LineRef, tx: &mut Tx);
-    pub fn set_fragment_read(&mut self, file: usize, read: bool, tx: &mut Tx);
-    pub fn set_section_read(&mut self, section: SectionRef, read: bool, tx: &mut Tx);
+    pub fn set_fragment_read(&mut self, file: usize, read: bool); // marks.set and writer.send with the same mark
+    pub fn set_section_read(&mut self, section: SectionRef, read: bool);
     pub fn set_strategy(&mut self, strategy: Strategy);         // reader.at is kept
+    pub fn drain_writer(&mut self) -> bool;                     // try_recv until None; an Err sets notice, an Ok clears it
 }
 ```
+
+How `lib.rs` wires the writer, so T1 and T3 agree:
+
+1. `App::init` builds `Review` with `Writer::new(paths.change_dir.join("readstate.json"))` and the `Marks` from `read_marks` on the same path.
+2. `AppSpec::setup` calls `set_waker`.
+3. `AppSpec::poll` returns `drain_writer()`.
+4. `App::on_close` and `on_quit` call `flush(Duration::from_secs(2))`; a timeout is reported on stderr and does not block the quit.
+5. Keys reach `Marks` and `Change` as `fragment.line_keys.iter().map(|k| k.as_str())`: the generated field is `Vec<FragmentLineKeysItem>`.
 
 `Reader` exists on both screens, so the single `DiffView` getter (`|s| &s.review().reader.diff`) is total whenever a view is built, and returning from the Overview keeps the scroll position.
 
@@ -108,7 +124,7 @@ impl Review {
 | `cargo typify` output committed               | Works (0.17 s), but needs a 234 s tool install on every machine and a drift check so the file cannot go stale |
 | Hand-written structs checked against a schema | A second copy of every shape, which code-style.md forbids, kept honest only by a test someone must extend     |
 
-Costs accepted: `typify`, `schemars`, `syn`, `prettyplease` in the cold build (inside the timings of §1); a newtype per constrained string (`FragmentSectionId`, `SectionId`, …), all `Deref<Target = String>`, so compare through `as_str()`. Runtime dependencies this adds: `regress` (patterns), `chrono` (date-times).
+Costs accepted: `typify`, `schemars`, `syn`, `prettyplease` in the cold build; a newtype per constrained string (`FragmentSectionId`, `SectionId`, …), all `Deref<Target = String>`, so compare through `as_str()`. Runtime dependencies this adds: `regress` (patterns), `chrono` (date-times).
 
 A schema change in core is picked up by the next `cargo build`; a removed or renamed field then fails compilation in the app, which is the wanted behaviour.
 
@@ -116,80 +132,74 @@ A schema change in core is picked up by the next `cargo build`; a removed or ren
 
 ### Files
 
-| File                             | Read when                                    | Needed for                                                       |
-| -------------------------------- | -------------------------------------------- | ---------------------------------------------------------------- |
-| `<change>/latest.json`           | Launch (when given a change dir); the poller | Finding the head to open; noticing a newer head                  |
-| `<change>/<head>/guide.json`     | Launch; reload                               | Everything in the guide                                          |
-| `<change>/<head>/fragments.json` | Launch; reload                               | Patches, `lineKeys`, `alsoIn`                                    |
-| `<change>/<head>/change.json`    | Launch; reload                               | Header: PR number, title, repo, short head, file and line counts |
-| `<change>/<head>/ticket.json`    | Launch; reload; may be absent                | Header ticket link (`url`), Ticket check heading                 |
-| `<change>/readstate.json`        | Launch                                       | Line marks. **The only file written**                            |
+| File                             | Read when                                  | Needed for                                                       |
+| -------------------------------- | ------------------------------------------ | ---------------------------------------------------------------- |
+| `<change>/latest.json`           | Launch, when given a change dir or nothing | Finding the head to open                                         |
+| `<change>/<head>/guide.json`     | Launch                                     | Everything in the guide                                          |
+| `<change>/<head>/fragments.json` | Launch                                     | Patches, `lineKeys`, `alsoIn`                                    |
+| `<change>/<head>/change.json`    | Launch                                     | Header: PR number, title, repo, short head, file and line counts |
+| `<change>/<head>/ticket.json`    | Launch; may be absent                      | Header ticket link (`url`), Ticket check heading                 |
+| `<change>/readstate.json`        | Launch; the writer, before each write      | Line marks. **The only file written**                            |
 
-### Finding a guide — `guide::locate`
+### Finding and loading a guide — `guide::locate`, `guide::load`
 
 1. `cicerone-app <path>`: a directory holding `guide.json` is a guide dir and its parent is the change dir; one holding `latest.json` is a change dir and the guide dir is `<path>/<headSha>`. Anything else → `Missing`.
 2. No argument (`Source::Newest`): the change dir under `$CICERONE_HOME/guides/*/*/` (default `~/.cicerone`) whose `latest.json` was modified last. None → `NoGuide`.
 3. `load` reads the four files with the generated types and rejects a `guide.changeHead` or `fragments.changeHead` that differs from the directory name (`HeadMismatch`): a state that mixes two heads is never shown.
-4. Every patch is parsed once here (`rune_kit::diff::parse`); a patch that does not yield exactly one `FileDiff` is `Invalid`.
-5. A `LoadError` becomes `Phase::Problem` and the `problem.rs` screen names the path and what to run. The app never panics on a bad directory.
+4. Every `Fragment.sectionId` must be the id of a section in `guide.sections` or a `ToolSection` value; otherwise `Invalid` on `fragments.json`. A fragment the app has nowhere to show is never dropped silently (R1).
+5. Every patch is parsed once here (`rune_kit::diff::parse`); a patch that does not yield exactly one `FileDiff` is `Invalid`.
+6. A `LoadError` becomes `Phase::Problem` and the `problem.rs` screen names the path and what to run. The app never panics on a bad directory.
 
 Loading runs in `App::init`, before the event loop and so before any frame. It is local JSON; measure on the acceptance PR and move it behind `on_ready` only if it shows.
 
+**A guide is loaded once, at launch; M3 watches nothing.**
+
+- The core writes `fragments.json`, then `guide.json` as the commit marker, then `latest.json`; `generate --force` rewrites the first two in place.
+- An app launched in the middle of that can pair an old guide with new fragments. Step 4 catches only the cases where a section id disappeared. That window is accepted for the POC: generation is something the reviewer starts and waits for.
+- After a regeneration the reviewer relaunches, and the ticks are there, because marks are keyed by line key and not by how the guide groups the lines.
+- **For M5** (the new-head banner, and a reload if wanted): trigger on `latest.json` only, since it is written after both other files. `Loaded` is `!Send`, so either read and parse on the UI thread from an event handler, or have a worker send only the serde types and build `Loaded` on the UI thread.
+
 ### Read state
 
-- **Format:** the `ReadState` shape, a map from key to `{ read, at }`. `at` is `chrono::Utc::now()` serialised with a `Z`.
-- **Keys:** line keys from `Fragment.lineKeys`. Ticking a fragment sets every one of its keys; unticking sets them to `read: false`. A section tick does the same for all its fragments. "Check here" ticks use `check:<sectionId>:<index>` (amendment 20).
-- **Foreign keys are kept.** The file is per change, not per head: `Marks` holds every entry it read and writes them all back, so marks for lines that are not in this head survive.
+- **Format:** the `ReadState` shape, a map from line key to `{ read, at }`, keys sorted. `at` is `chrono::Utc::now()`, serialised with a `Z`.
+- **Keys:** only line keys from `Fragment.lineKeys`. Ticking a fragment sets every one of its keys to `read: true`; unticking sets them to `read: false` with a new `at`. A section tick does the same for all its fragments.
 - **Derived, never stored:** fragment read = all its keys read; section read = all its fragments read; header progress = fragments read / fragments.
-- **Unreadable file:** renamed to `readstate.json.bad`, start empty, say so in the header's status line.
+- **Unreadable file at launch:** renamed to `readstate.json.bad`, start empty, and say so in the header's notice line.
 
-### Writing — the `Save` machine
+### Writing — the serial writer
 
-Never on the UI thread while frames run.
+One `rune::task::queue` worker, so writes run one at a time, in send order, never on the UI thread. One write per tick change; no debounce, no timer, no state machine.
 
-| State                      | Event                                     | Next                                  | Effect           |
-| -------------------------- | ----------------------------------------- | ------------------------------------- | ---------------- |
-| `Clean`, `Failed`          | `Marked { now }`                          | `Waiting { attempt, due: now + 0.3 }` | `WakeAt(due)`    |
-| `Waiting`                  | `Marked`                                  | unchanged (the write will carry it)   | —                |
-| `Waiting { attempt, due }` | `Due` for that attempt                    | `Writing { attempt, stale: false }`   | `Write(attempt)` |
-| `Writing`                  | `Marked`                                  | `Writing { stale: true }`             | —                |
-| `Writing { stale: false }` | `Written(Ok)`                             | `Clean`                               | —                |
-| `Writing { stale: true }`  | `Written(Ok)`                             | `Waiting { new attempt, due }`        | `WakeAt(due)`    |
-| `Writing`                  | `Written(Err(why))`                       | `Failed { why }`                      | —                |
-| any                        | an answer for an attempt it does not hold | unchanged                             | —                |
+1. A handler calls `marks.set(keys, &mark)` and `writer.send(Change { keys, mark })` with the same `mark`.
+2. The worker, per change:
+   1. reads `readstate.json` (absent → empty; unreadable → moved to `.bad`, empty);
+   2. merges **per key, newest `at` wins**: the change's mark replaces the file's entry unless the file's `at` is later;
+   3. writes the result to `readstate.json.<pid>.<id>.tmp` and renames it over `readstate.json`;
+   4. sends `Ack { id, result }` and calls the waker.
+3. `poll` drains the acks. An `Err` puts "Read state not saved: <why>" in `notice`; the next successful write clears it.
+4. On close and on quit, `flush` waits for the queue to go idle, at most 2 s. It is the same queue, so a quit never races a write in flight.
 
-- The handler steps the machine with `tx.clock()` and turns `WakeAt` into `tx.wake_at`; `poll` feeds `Due` and `Written` back in.
-- `Write` hands `marks.to_json()` to the writer: one `rune::task::queue` worker that writes `readstate.json.<pid>.tmp` and renames it, then sends `Written` over a channel and calls the waker.
-- `Failed` shows "Read state not saved: <why>" in the header; the next tick retries.
-- `App::on_close` and `on_quit` call `read::flush` when the state is not `Clean`. Frames have stopped by then.
+What re-reading before each write buys:
 
-### Watching — the `Watch` machine
-
-A poller thread (started from `setup`, off the UI thread) stats `latest.json` and the open `guide.json` every 2 s and sends an event when either modification time moves.
-
-| State       | Event                            | Next                    | Effect / result                                                                           |
-| ----------- | -------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------- |
-| `Current`   | `guide.json` changed             | `Reloading { attempt }` | `Load` on a worker                                                                        |
-| `Reloading` | `Loaded(Ok)` for that attempt    | `Current`               | Swap `Review.guide`; keep `marks`, `strategy`; reopen the same section id, else the first |
-| `Reloading` | `Loaded(Err)`                    | `Current`               | Keep showing the old guide (a half-finished `--force` run is not an error)                |
-| `Current`   | `latest.json` names another head | `NewHead { head_sha }`  | Nothing is drawn in M3; M5's banner reads this state                                      |
-
-Same-head reload matters now: `generate --force` rewrites the guide in place and ticks must carry over by line key.
+- Entries the app never touched (other heads' lines) are kept without the app having to carry them.
+- Two instances on the same change do not lose each other's ticks. Each sees the other's at its next launch.
+- An untick is a newer `read: false`, so an older `true` cannot undo it.
+- The temp name is unique per process and per write, so two writers never share one.
 
 ## 6. Screens
 
-Window 1440×900, minimum 960×600, dark only (the mockups define no light theme). `theme.rs` builds `Kit::from_palette` from the mockups' `#141517` / `#e6e7e9` / `#4c8dff`, then overrides the few tokens that differ (`#17181b` chrome, `#2a2c30` borders, `#9a9da3` muted text). Fonts: rune's bundled Inter, plus JetBrains Mono (OFL 1.1) committed under `app/assets/fonts/` and registered before the first layout, so text does not depend on the host (open question 2).
+Window 1440×900, minimum 960×600, dark only (the mockups define no light theme). `theme.rs` builds `Kit::from_palette` from the mockups' `#141517` / `#e6e7e9` / `#4c8dff`, then overrides the few tokens that differ (`#17181b` chrome, `#2a2c30` borders, `#9a9da3` muted text). Fonts: rune's bundled Inter and the system mono (`families: ("Inter", "ui-monospace, Inter")`). The mockups' JetBrains Mono is not bundled: `AppSpec.fonts` replaces Inter rather than adding to it, and nothing asserts on pixels.
 
 ### Shell (both screens)
 
 | Mockup element                                     | Built with                                                                                                                          | Key                                              |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | Title "#42 Make …"                                 | `text`; `change.source.number` and `change.title` (a branch source shows `base..head`)                                              | `title`                                          |
-| "repo · head a1b2c3d · 7 files +184 −131 · ticket" | `text`; counts summed from `change.files`; ticket key is a `link` that opens `ticket.url`                                           | `subtitle`, `ticket-link`                        |
+| "repo · head a1b2c3d · 7 files +184 −131 · ticket" | `text`; counts summed from `change.files`; the ticket key is a `link` that opens `ticket.url`                                       | `subtitle`, `ticket-link`                        |
 | Progress bar and "23 / 41 read"                    | `rune_kit::Progress` + `text`; fragments read / fragments                                                                           | `progress`                                       |
 | Ask, Submit review                                 | **Not built in M3**; M4 and M5 add them                                                                                             | —                                                |
-| Save or load status                                | `text`, only in `Save::Failed` or after a `.bad` move                                                                               | `status`                                         |
-| Sidebar frame                                      | `rune_kit::Sidebar` with `Sidebar::virtual_rows` (330 pt)                                                                           | `sections`                                       |
+| Save or load notice                                | `text`, only while `Review.notice` is set                                                                                           | `notice`                                         |
+| Sidebar frame                                      | `rune_kit::Sidebar` with plain rows (330 pt)                                                                                        | `sections`                                       |
 | "Overview — summary · ticket 3/4 met"              | `SidebarRow` with a detail; selected on the Overview                                                                                | `nav-overview`                                   |
 | "Reading order" + two-way toggle                   | `SegmentedControl::new(&["Consumers first", "Definitions first"], …).label("Reading order")`                                        | `order`                                          |
 | Section row: ring, "n · title", "Role · 1 / 2"     | A row with `components::ring` (a `checkbox`, mixed when partly read) and two `text`s                                                | `section-<id>`, `section-tick-<id>`              |
@@ -210,33 +220,39 @@ One `col().scroll()` with a kit scroll bar, content capped at 1000 pt.
 | Criterion row: verdict, text, note             | A three-column `row`; `components::pill` in the verdict colours; `text` for `criterion` and `note`     | `criterion-<criterionId>`        |
 | Evidence links "§4 ConnectionManager.ts 12–48" | `components::link` per evidence span → `locate_span` → `open_at`; plain text when no fragment holds it | `evidence-<criterionId>-<index>` |
 
-`locate_span`: among the sections in displayed order, the first fragment whose path equals the span's and whose patch has a line on the span's side numbered within `start..=end`; the target line is the first such line.
+`locate_span`, in this order:
+
+1. Find the span's file as architecture §5.3 does: a `new` span matches a `FileDiff` whose new path equals `span.path`; an `old` span matches one whose old path (its path, when it was not renamed) equals it.
+2. Candidates are that file's fragments, sections taken in displayed order. A fragment qualifies when its patch has a line on the span's side numbered within `start..=end`.
+3. Prefer the first candidate in which such a line is an `add` or `del`; otherwise the first where it is context only.
+4. The target line is the first changed line in range, else the first line in range.
 
 ### Reader (R1, R3, R4)
 
 A column: the section header, then one `DiffView` that fills the rest and owns the scrolling.
 
-| Mockup element                                                 | Built with                                                                                                             | Key                     |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| Role badge                                                     | `components::pill`                                                                                                     | `role`                  |
-| "Section 2 of 6 · uses §4 ConnectionManager"                   | `text` + a `link` per `uses` id → `open`                                                                               | `position`, `uses-<id>` |
-| Section title                                                  | `text`                                                                                                                 | `section-title`         |
-| "Why" column                                                   | `Markdown` of `why`, then `Markdown` of `narrative`                                                                    | `why`, `narrative`      |
-| "Check here" column                                            | `rune_kit::Checkbox` per entry of `checks`                                                                             | `check-<index>`         |
-| Fragments                                                      | One `DiffState` for the section, one file per fragment, `DiffView::new(…).file_header(…)`, unified, `scroll_bar(true)` | `diff`                  |
-| Fragment header: path, "fragment 1 of 2 · lines 18–41", +6 −14 | `components::fragment_header` inside `file_header`; counts from `FileDiff::additions/deletions`, lines from its hunks  | (row `df<index>`)       |
-| "also relevant to §4"                                          | A `link` per `alsoIn` id → `open`                                                                                      | `also-<index>-<id>`     |
-| "Read" tick                                                    | `Checkbox::new(read).label("Read")` → `set_fragment_read`                                                              | `read-<index>`          |
-| A read fragment shown as its header only                       | `DiffState::set_collapsed(index, true)` on tick and on `open`; clicking the path toggles it                            | —                       |
-| Deleted lines in full (risk 6)                                 | `DiffView` default; nothing folds inside a parsed patch                                                                | —                       |
+| Mockup element                                                 | Built with                                                                                                             | Key                            |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Role badge                                                     | `components::pill`                                                                                                     | `role`                         |
+| "Section 2 of 6 · uses §4 ConnectionManager"                   | `text` + a `link` per `uses` id → `open`                                                                               | `position`, `uses-<id>`        |
+| Section title                                                  | `text`                                                                                                                 | `section-title`                |
+| "Why" column                                                   | `Markdown` of `why`, then `Markdown` of `narrative`                                                                    | `why`, `narrative`             |
+| "Check here" column                                            | Plain bullets, one `text` per entry of `checks`. Not checkboxes: nothing persists them                                 | `check-<index>`                |
+| Fragments                                                      | One `DiffState` for the section, one file per fragment, `DiffView::new(…).file_header(…)`, unified, `scroll_bar(true)` | `diff`                         |
+| Fragment header: path, "fragment 1 of 2 · lines 18–41", +6 −14 | `components::fragment_header` inside `file_header`; counts from `FileDiff::additions/deletions`, lines from its hunks  | (row `df<index>`)              |
+| "also relevant to §4"                                          | A `link` per `alsoIn` id → `open`                                                                                      | `df<index>/inner/also-<id>`    |
+| "Read" tick                                                    | `Checkbox::new(read).label("Read")` → `set_fragment_read`                                                              | `df<index>/inner/read-<index>` |
+| A read fragment shown as its header only                       | `DiffState::set_collapsed(index, true)` on tick and on `open`; clicking the path toggles it                            | —                              |
+| Deleted lines in full (risk 6)                                 | `DiffView` default; nothing folds inside a parsed patch                                                                | —                              |
 
-A tool section has no role, why or checks: its header is the title and one line of explanation.
+- A tool section has no role, why or checks: its header is the title and one line of explanation.
+- `DiffView` mounts the header of the file in view a second time, as a sticky overlay (`diff/sticky`). A bare `read-<index>` can therefore match two elements. The handlers are the same on both; tests address the copy in the list by its path, `df<index>/inner/read-<index>`. A key path names every keyed ancestor in between, and `inner` is `DiffView`'s own wrapper inside the row (verified in the skeleton test).
 
 **Where rune-kit falls short of the mockup**
 
 | Gap                                                                        | What M3 does                                                                                                                                             |
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DiffView` is its own virtual scroll list with no slot for leading content | The section header sits above it and does not scroll with the code; it is capped at 40% of the pane and scrolls on its own when longer (open question 5) |
+| `DiffView` is its own virtual scroll list with no slot for leading content | The section header sits above it and does not scroll with the code; it is capped at 40% of the pane and scrolls on its own when longer (open question 3) |
 | Files are contiguous full-width rows with a 44 pt sticky header            | Fragments are not separate rounded cards with gaps                                                                                                       |
 | `list_nav` is a private module at this rev; `Tree` is for hierarchies      | The section list is flat `Sidebar` rows; keyboard movement is a few lines in `keys.rs` (amendment 21)                                                    |
 | No folds open in a parsed patch                                            | R5 is deferred (amendment 25)                                                                                                                            |
@@ -252,40 +268,57 @@ Follows testing.md: named entities, seen failing, no skippable bodies.
 
 ### The fixture guide
 
-The app suite reads a real guide written by the built core, not a hand-made one.
+The app suite reads real guides written by the built core, not hand-made ones.
 
-1. Core gains `yarn workspace cicerone fixture:guide`: a third vitest project `fixture` with one file, `core/e2e/guideFixture.fixture.ts`, that builds the singleton fixture and runs `generate` under the `generate-pr` scenario with `home = $CICERONE_FIXTURE_HOME` (it throws when the variable is unset). Proven in the spike: 3.6 s including `tsc`.
-2. `app/tests/support/` runs that command once per test binary into `CARGO_TARGET_TMPDIR`, and gives each test its own copy of the home. `cargo test` therefore needs `yarn` and `node` on `PATH` and fails loudly without them.
-3. Tests build `cicerone_app::app(Source::Path(change_dir)).headless_runtime((1440.0, 900.0), Env::new(true, 1.0))`, drive it with `find(key)` + `pointer_down/up` and `key(..)`, step with `frame(1.0 / 60.0)`, and read `elements()` and `accessibility_json()`. No GPU, no display.
+1. Core gains `yarn workspace cicerone fixture:guide`: a third vitest project `fixture` with one file, `core/e2e/guideFixture.fixture.ts`. It reads three required variables and throws when one is unset: `CICERONE_FIXTURE_HOME`, `CICERONE_FIXTURE_REPO` (the singleton fixture is built there when the directory is absent, and reused when present) and `CICERONE_FIXTURE_SCENARIO` (a `generate-*` recording). It runs `generate <PR_URL> --force` into that home. Proven in the spike with `generate-pr` and a fresh repo: 3.6 s including `tsc`. A second run over the same repo with another scenario is not yet tried; T4a proves it with test 14.
+2. `tests/app/support.rs`:
+   - `home()` runs the command once per test binary with `generate-pr` into `CARGO_TARGET_TMPDIR`, and gives each test its own copy of the home.
+   - `generate(home, repo, scenario)` runs it into a home and repo the test owns, for the test that regenerates. A copied home is never regenerated: its worktree still belongs to the shared repo.
+   - `cargo test` therefore needs `yarn` and `node` on `PATH` and fails loudly without them.
+3. Tests build `cicerone_app::app(Source::Path(change_dir)).headless_runtime((1440.0, 900.0), Env::new(true, 1.0))`, drive it with `find(path)` + `pointer_down/up` and `key(..)`, step with `frame(1.0 / 60.0)`, and read `elements()` and `accessibility_json()`. No GPU, no display.
+4. One test binary: `tests/app/main.rs` declares the modules (`support`, `sections`, `overview`, `reader`, `read_state`, `keys`, `problems`), and `Cargo.toml` names it with `[[test]] name = "app", path = "tests/app/main.rs"`. One link of rune instead of one per file.
+5. A fragment is picked by what it is, never by a bare index: support has `fragment_index(home, section_id, path)`, read from `fragments.json`, and tests build `df<i>/inner/read-<i>` from it.
 
-### What the suite asserts — `app/tests/*.rs`
+### What the suite asserts
 
-| Test                                                                   | Asserts                                                                                                                                              |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| lists the sections in the guide's order, tool sections last            | The `section-*` keys top to bottom equal the eight consumers-first ids of architecture §9, then `section-no-line-changes`                            |
-| the toggle reorders without regenerating                               | After picking "Definitions first": the eight definitions-first ids by name; `guide.json` and `fragments.json` are byte-identical to before           |
-| the overview shows the summary, the ordering reason and each criterion | `criterion-ac-1`…`ac-3` with the verdict each has in `guide.json`; the reason text                                                                   |
-| an evidence link opens the fragment that holds the lines               | Tapping `evidence-ac-1-0`: `section-title` is the `connection-manager` title and the row for new line 10 of `ConnectionManager.ts` is mounted        |
-| a section shows only its own lines of a split file                     | In `connection-manager` the row for new line 22 is present and the one for 23 is not; in `connection-lifecycle` the reverse                          |
-| "also relevant to" opens the other section                             | From `connection-lifecycle`, tapping `also-0-connection-manager` shows that section's title                                                          |
-| ticking a fragment marks every one of its line keys                    | After the tick and a flush, the keys with `read: true` in `readstate.json` equal that fragment's `lineKeys` in `fragments.json`; `read-0` is checked |
-| a tick is saved without closing the app                                | After the tick, frames past the debounce and the worker's answer: the same file content, with no `flush` call                                        |
-| ticks survive a relaunch                                               | A second runtime over the same home: `read-0` checked and collapsed, the section row reads "1 / 2", the header "1 / 15 read"                         |
-| marks for lines outside this head are kept                             | A `readstate.json` seeded with a foreign key still holds it, unchanged, after a tick                                                                 |
-| ticking a section ticks all its fragments, and the reverse             | `section-tick-exports` → its three `read-*` checked; unticking one makes the ring mixed                                                              |
-| files without line changes have their own section                      | `section-no-line-changes` lists headings for `assets/logo.png` (reading "Binary file") and `docs/connection-manager.md`                              |
-| J and K move between sections, X marks the fragment in view            | Section titles after each key by name; `read-0` checked after `x`                                                                                    |
-| a regenerated guide keeps the ticks                                    | With one fragment ticked, the `watch` reload event for a rewritten `guide.json` leaves `read-0` checked                                              |
-| an unreadable readstate.json is moved aside, not overwritten           | `readstate.json.bad` holds the original bytes; `status` names it                                                                                     |
-| a directory that is not a guide shows what is wrong                    | `Phase::Problem`; the screen names the missing `guide.json` path                                                                                     |
+| #   | Test                                                                   | Asserts                                                                                                                                                                                                                                                                                                              |
+| --- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | lists the sections in the guide's order, tool sections last            | The `section-*` keys top to bottom equal the eight consumers-first ids `generate.e2e.ts` names, then `section-no-line-changes`                                                                                                                                                                                       |
+| 2   | the toggle reorders without regenerating                               | After picking "Definitions first": the eight definitions-first ids by name; `guide.json` and `fragments.json` are byte-identical to before                                                                                                                                                                           |
+| 3   | every fragment is shown in exactly one section                         | Opening each row of the list in turn and collecting the fragments behind its headings: the multiset of their keys equals the `key`s of `fragments.json`, none twice (R1)                                                                                                                                             |
+| 4   | the overview shows the summary, the ordering reason and each criterion | `criterion-ac-1`…`ac-3` with the verdict each has in `guide.json`; the reason text                                                                                                                                                                                                                                   |
+| 5   | an evidence link opens the fragment that holds the lines               | Tapping `evidence-ac-1-0`: `section-title` is the `connection-manager` title and the row for new line 10 of `ConnectionManager.ts` is mounted                                                                                                                                                                        |
+| 6   | a section shows only its own lines of a split file                     | In `connection-manager` the row for new line 22 is present and the one for 23 is not; in `connection-lifecycle` the reverse                                                                                                                                                                                          |
+| 7   | "also relevant to" opens the other section                             | From the (`connection-lifecycle`, `src/net/ConnectionManager.ts`) fragment, tapping its `also-connection-manager` shows that section's title                                                                                                                                                                         |
+| 8   | ticking a fragment marks every one of its line keys                    | For (`auth-client-call-site`, `src/auth/AuthClient.ts`): after the tick and a `flush`, the keys with `read: true` in `readstate.json` equal that fragment's `lineKeys`; its tick is checked                                                                                                                          |
+| 9   | a tick is saved without closing the app                                | After the tick, frames until `writer.is_idle()` (bounded): the same file content, with no `flush` call                                                                                                                                                                                                               |
+| 10  | ticks survive a relaunch                                               | A second runtime over the same home: that fragment checked and collapsed, its section row reads "1 / 1", the header "1 / 15 read"                                                                                                                                                                                    |
+| 11  | a write keeps what another writer added                                | With a foreign key, and a newer `read: false` for one of the fragment's keys, written to the file after launch: a tick leaves the foreign key unchanged and that one key `false`                                                                                                                                     |
+| 12  | ticking a section ticks all its fragments, and the reverse             | `section-tick-exports` → its three ticks checked; unticking one makes the ring mixed                                                                                                                                                                                                                                 |
+| 13  | files without line changes have their own section                      | `section-no-line-changes` lists headings for `assets/logo.png` (reading "Binary file") and `docs/connection-manager.md`                                                                                                                                                                                              |
+| 14  | ticks follow their lines into a different grouping                     | In a home and repo of its own: under `generate-pr`, tick (`connection-lifecycle`, `src/sync/reconnectLoop.ts`) and flush; `generate` again under `generate-unexplained`; relaunch. The (`unexplained`, `src/sync/reconnectLoop.ts`) fragment is checked, and (`connection-lifecycle`, `ConnectionManager.ts`) is not |
+| 15  | J and K move between sections, X marks the fragment in view            | Section titles after each key by name; the first fragment's tick checked after `x`                                                                                                                                                                                                                                   |
+| 16  | an unreadable readstate.json is moved aside, not overwritten           | `readstate.json.bad` holds the original bytes; `notice` names it                                                                                                                                                                                                                                                     |
+| 17  | a directory that is not a guide shows what is wrong                    | `Phase::Problem`; the screen names the missing `guide.json` path                                                                                                                                                                                                                                                     |
+| 18  | a fragment for a section the guide does not have is refused            | With one `sectionId` in `fragments.json` rewritten to an unknown id: `Phase::Problem`, `Invalid`, naming `fragments.json`                                                                                                                                                                                            |
 
-Unit tests, beside their modules, only where the logic is intricate: `read::step` (every row of the table, a stale `Written`), `Marks` (foreign keys, derived ticks), `locate_span`, `locate`.
+**Seen failing** is done once the views exist, not against T1's stubs: a `todo!()` panic fails every test for the same reason and proves nothing. After T2–T8 merge, T4's owner breaks the product once per assertion (flip a comparison, skip a write, drop a row), sees that test and only the expected ones fail, and lists the breaks in the merge record.
+
+Unit tests, beside their modules, only where the logic is intricate: the writer's merge (newest `at` per key, ties, foreign keys, an unreadable file), `Marks` (derived ticks, no keys), `locate_span` (each numbered step, a renamed file's old side), `locate`.
 
 ### Reference PNGs
 
-- `yarn app:refs` runs the debug binary over the same fixture home: `--snap app/refs/overview.png` and, with a two-event script that opens `connection-manager`, `--snap app/refs/reader.png`; both `--size 1440x900 --scale 1` with `RUNE_SYSTEM_FONTS=off`.
-- They are produced on Linux with lavapipe (the sandbox), where they are byte-reproducible, and committed. The command fails when no Vulkan adapter is present rather than skipping.
-- **They are review artefacts, not gate assertions.** A Mac renders the same tree with different glyph smoothing, so a pixel comparison in `yarn gate` would fail on the owner's machine or need a tolerance nobody can justify. Behaviour is pinned by the element-tree suite above; the PNGs are what a person compares with the mockups. `yarn app:refs --check` (regenerate, then `git diff --exit-code app/refs`) is available on the sandbox for a change that claims to leave the UI alone.
+Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), over a `generate-pr` fixture home:
+
+```sh
+B=$CARGO_TARGET_DIR/debug/cicerone-app
+C=$CICERONE_FIXTURE_HOME/guides/raininglemons__cicerone/pr-7
+$B $C --snap app/refs/overview.png --size 1440x900 --scale 1
+echo '{"events":[{"t":0.1,"type":"tap","key":"section-connection-manager"},{"t":0.8,"type":"mark","name":"end"}]}' > /tmp/open.json
+$B $C --script /tmp/open.json --snap app/refs/reader.png --at mark:end --size 1440x900 --scale 1
+```
+
+They are review artefacts, not assertions, and they are **host-dependent**: the glyph smoothing and the mono face come from the machine that made them. There is no script and no `--check`. Behaviour is pinned by the element-tree suite; the PNGs are what a person compares with the mockups.
 
 ## 8. The gate
 
@@ -294,54 +327,101 @@ Unit tests, beside their modules, only where the logic is intricate: `read::step
 | `gate:core`                  | Today's `gate` chain, unchanged                                                                                            |
 | `gate:app`                   | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, each with `--manifest-path app/Cargo.toml` |
 | `gate`                       | `yarn gate:core && yarn gate:app`. Still the one command a change must pass                                                |
-| `app:refs`                   | §7; not part of the gate                                                                                                   |
 
 - One command stays the rule because the app's tests depend on the core (the fixture guide and the schema), so a core change can break the app.
-- Cost: about 7 minutes of `gate:app` on a cold target directory, about 15 s warm. Every worktree exports `CARGO_TARGET_DIR=$HOME/.cargo-target/cicerone` so only the first pays; agent-workflow.md §2 gains that line and the Linux packages of §1.
-- Prerequisites: Rust ≥ 1.97 with clippy and rustfmt; on Linux `libxkbcommon-dev` and `libwayland-dev`. No GPU.
+- Cost: about 7 minutes of `gate:app` on a cold target directory, about 30 s warm. Every worktree exports `CARGO_TARGET_DIR=$HOME/.cargo-target/cicerone` so only the first pays.
+- Prerequisites: rustup (it installs the pinned 1.97.0 on first use); on Linux `libxkbcommon-dev` and `libwayland-dev`. No GPU.
+- **Sandbox only:** rustup is unreachable and 1.97.0 is installed under the name `stable`, so the pin fails with a download error until this is run once: `ln -s stable-x86_64-unknown-linux-gnu ~/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu`. Verified: `cargo test` then runs without rebuilding rune.
+- T1 puts the last three bullets into agent-workflow.md §2.
 
-## 9. Amendments
+## 9. Mac check before T5–T8
 
-Numbering continues architecture.md's.
+Everything above was proven on Linux. Before the view tasks start, the owner runs this once on the Mac, **on the skeleton as committed with this document** (T1 replaces the skeleton's view with stubs, so it must be before T1 merges or on this commit), and pastes back the four results. It needs the Xcode command-line tools and rustup; rustup installs 1.97.0 on the first `cargo` call.
 
-| #   | Amendment                                                                                                                                                       | Reason                                                                                                                                |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 19  | `renderPatch` writes `Binary files a/<old> and b/<new> differ` after the `+++` line of a binary file's patch (architecture §5.8 step 4)                         | rune's parser sets `binary` from that line; without it a binary fragment reads "No changes". It has no `@@`, so coverage is untouched |
-| 20  | `readstate.json` may also hold `check:<sectionId>:<index>` keys for "Check here" ticks (extends amendment 17)                                                   | The mockup shows them ticked; the schema already allows any key and nothing reads the file but the app. Open question 1               |
-| 21  | The section list uses `Sidebar` rows, not `tree` and `list_nav` (spec, "rune-kit pieces")                                                                       | The list is flat, and `list_nav` is not exported at the pinned rev                                                                    |
-| 22  | The crate is scaffolded by hand from `examples/hello`, not with `rune-cli new` (spec, build order 3)                                                            | Installing rune-cli is another multi-minute build for a manifest and a `main.rs` we already have                                      |
-| 23  | Nine `[patch.crates-io]` entries, taken from rune's root `Cargo.toml` at the rev, not the eight its README shows                                                | The README says the manifest is the source; `accesskit_unix` is missing from its example                                              |
-| 24  | Serde types are generated in `build.rs`; no generated file is committed (REVIEW.md's "generated serde types in `app/`" skip path then has nothing to match)     | §4                                                                                                                                    |
-| 25  | R5 (expand context) is not in M3                                                                                                                                | A parsed patch has no folds; it needs whole-file texts from the worktree, read off the UI thread. It is a SHOULD                      |
-| 26  | M3's reference PNGs come from Linux + lavapipe via `yarn app:refs` and are not compared in the gate (spec, build order 3 "checked in as references")            | §7                                                                                                                                    |
-| 27  | UI departures from the mockups: the section header does not scroll with the diff; fragments are not separate cards; Ask and Submit appear with their milestones | §6                                                                                                                                    |
+```sh
+cd <clone>/app
+export CARGO_TARGET_DIR=$HOME/.cargo-target/cicerone
 
-## 10. M3 tasks
+# 1. Cold build. Paste: the last line, and the wall time.
+time cargo build
+
+# 2. The window, on a one-fragment guide. Paste: does a window open showing a three-line diff of
+#    src/net/transport.ts with a Read tick that collapses it; a screenshot if it looks wrong.
+mkdir -p /tmp/cicerone-skeleton && cat > /tmp/cicerone-skeleton/fragments.json <<'JSON'
+{"changeHead":"bca6a98c828e5f865b5557d30b65a1534a7483c0","fragments":[{"key":"f1","sectionId":"transport-rename","path":"src/net/transport.ts","patch":"diff --git a/src/net/transport.ts b/src/net/transport.ts\n--- a/src/net/transport.ts\n+++ b/src/net/transport.ts\n@@ -8,3 +8,2 @@\n-export async function openConnection(endpoint: string) {\n-  const socket = await dial(endpoint);\n+export async function openTransport(endpoint: string) {\n   return dial(endpoint);\n","lineKeys":["k1","k2","k3"],"alsoIn":[]}]}
+JSON
+$CARGO_TARGET_DIR/debug/cicerone-app /tmp/cicerone-skeleton
+
+# 3. Paste: the "test result" lines.
+cargo test
+
+# 4. Paste: the last line, or every warning it prints.
+cargo fmt --check && cargo clippy --all-targets -- -D warnings
+```
+
+What each answers:
+
+1. That rune's Metal backend and the nine patches build on macOS with 1.97.0.
+2. That a real window opens. Never tried: the sandbox has no display.
+3. That the headless runtime behaves the same there.
+4. That the pinned rustfmt and clippy agree with the sandbox's.
+
+## 10. Amendments
+
+Numbering continues architecture.md's. Number 20 was proposed and withdrawn.
+
+| #   | Amendment                                                                                                                                                                                                                      | Reason                                                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 19  | `renderPatch` writes `Binary files a/<old> and b/<new> differ` after the `+++` line of a binary file's patch (architecture §5.8 step 4)                                                                                        | rune's parser sets `binary` from that line; without it a binary fragment reads "No changes". It has no `@@`, so coverage is untouched |
+| 21  | The section list uses `Sidebar` rows, not `tree` and `list_nav` (spec, "rune-kit pieces")                                                                                                                                      | The list is flat, and `list_nav` is not exported at the pinned rev                                                                    |
+| 22  | The crate is scaffolded by hand from `examples/hello`, not with `rune-cli new` (spec, build order 3)                                                                                                                           | Installing rune-cli is another multi-minute build for a manifest and a `main.rs` we already have                                      |
+| 23  | Nine `[patch.crates-io]` entries, taken from rune's root `Cargo.toml` at the rev, not the eight its README shows                                                                                                               | The README says the manifest is the source; `accesskit_unix` is missing from its example                                              |
+| 24  | Serde types are generated in `build.rs`; no generated file is committed (REVIEW.md's "generated serde types in `app/`" skip path then has nothing to match)                                                                    | §4                                                                                                                                    |
+| 25  | R5 (expand context) is not in M3                                                                                                                                                                                               | A parsed patch has no folds; it needs whole-file texts from the worktree, read off the UI thread. It is a SHOULD                      |
+| 26  | M3's reference PNGs are made by hand with `--snap`, are host-dependent, and are not compared in the gate (spec, build order 3 "checked in as references")                                                                      | §7                                                                                                                                    |
+| 27  | UI departures from the mockups: the section header does not scroll with the diff; fragments are not separate cards; "Check here" items are bullets; the mono face is the system's; Ask and Submit appear with their milestones | §6                                                                                                                                    |
+| 28  | The app writes `readstate.json` by re-reading it and merging per key by newest `at` (extends amendment 17)                                                                                                                     | Two app instances on one change, and marks for other heads, must not be lost by a whole-file overwrite                                |
+
+## 11. Decisions recorded
+
+| Decision                                                                                       | Settled by                 |
+| ---------------------------------------------------------------------------------------------- | -------------------------- |
+| No watching in M3; a regenerated guide is picked up by relaunching                             | Design review              |
+| A serial writer with read-merge-rename per tick change replaces the debounced save machine     | Coordinator, for the owner |
+| "Check here" items are plain bullets; no `check:` keys in `readstate.json`                     | Coordinator, for the owner |
+| No bundled mono font; the system mono is used                                                  | Coordinator, for the owner |
+| No `app:refs` script or `--check`; reference PNGs are made by hand with the documented command | Coordinator, for the owner |
+| The section list is plain rows, not `virtual_rows`                                             | Coordinator, for the owner |
+| typify in `build.rs` and the clippy ban on `Command::new` stay                                 | Design review              |
+| The toolchain is pinned to 1.97.0 in `app/rust-toolchain.toml`                                 | Design review              |
+
+## 12. M3 tasks
 
 Each task owns its files; no two tasks edit the same file. T1 creates every `src/` module as a stub with the signatures of §3 (bodies `todo!()`, views returning an empty `col()`), so the others replace their files wholesale and nobody edits `lib.rs` again. "After" is a merge-order dependency.
 
-| Task | Scope                                                                                                                           | Owns                                                                                                                                                                                                                                                                             | After     |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| C1   | Core: the `Binary files` line (amendment 19), its unit test, and the `generate.e2e.ts` assertion on the `assets/logo.png` patch | `core/src/guide/renderPatch.ts` (+ test), `core/e2e/generate.e2e.ts`                                                                                                                                                                                                             | —         |
-| C2   | Core: the `fixture:guide` command                                                                                               | `core/e2e/guideFixture.fixture.ts`, `core/vitest.config.ts`, `core/package.json`                                                                                                                                                                                                 | —         |
-| T1   | Foundations: manifest tidy-up, stubs, `State` and its methods, `app()`, theme and fonts, `clippy.toml`, gate scripts, docs      | `app/Cargo.toml`, `app/Cargo.lock`, `app/build.rs`, `app/clippy.toml`, `app/src/{lib,main,schema,state,theme}.rs`, `app/assets/**`, root `package.json`, `scripts/app-refs.sh`, `CLAUDE.md`, `docs/agent-workflow.md`, `THIRD_PARTY_NOTICES.md`; deletes `app/tests/skeleton.rs` | —         |
-| T2   | Loading: `locate`, `load`, `Loaded` and `locate_span`, with unit tests                                                          | `app/src/guide/**`                                                                                                                                                                                                                                                               | T1        |
-| T3   | Read state: `Marks`, the `Save` machine, the writer, `flush`, with unit tests                                                   | `app/src/read/**`                                                                                                                                                                                                                                                                | T1        |
-| T4   | The e2e support code and every test of §7, written from this document and seen failing against the stubs                        | `app/tests/**`                                                                                                                                                                                                                                                                   | T1, C2    |
-| T5   | Shell: header, sidebar, strategy toggle, section ticks, the problem screen                                                      | `app/src/view/{shell,header,sidebar,problem}.rs`, `app/src/components/{pill,ring,link}.rs`                                                                                                                                                                                       | T1        |
-| T6   | Overview                                                                                                                        | `app/src/view/overview.rs`                                                                                                                                                                                                                                                       | T1        |
-| T7   | Reader: section header, `DiffView`, fragment header, ticks, collapse, links                                                     | `app/src/view/reader.rs`, `app/src/components/fragment_header.rs`                                                                                                                                                                                                                | T1        |
-| T8   | Keys (R4)                                                                                                                       | `app/src/keys.rs`                                                                                                                                                                                                                                                                | T1        |
-| T9   | Watching: the `Watch` machine and the poller, with a unit test of `step`                                                        | `app/src/watch/**`                                                                                                                                                                                                                                                               | T1        |
-| T10  | Reference PNGs, compared by eye with the mockups; fixes go back to the owning task                                              | `app/refs/**`                                                                                                                                                                                                                                                                    | T2–T9, C1 |
+| Task | Scope                                                                                                                                              | Owns                                                                                                                                                                                                                                      | After     |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| C1   | Core: the `Binary files` line (amendment 19), its unit test, and the `generate.e2e.ts` assertion on the `assets/logo.png` patch                    | `core/src/guide/renderPatch.ts` (+ test), `core/e2e/generate.e2e.ts`                                                                                                                                                                      | —         |
+| C2   | Core: the `fixture:guide` command with its three variables; `buildFixture` takes an optional destination and reuses a repo that exists             | `core/e2e/guideFixture.fixture.ts`, `core/e2e/harness/buildFixture.ts`, `core/vitest.config.ts`, `core/package.json`                                                                                                                      | —         |
+| T1   | Foundations: manifest (`[[test]]`), stubs, `State` and its methods, `app()` with the writer wiring of §3, theme, `clippy.toml`, gate scripts, docs | `app/Cargo.toml`, `app/Cargo.lock`, `app/rust-toolchain.toml`, `app/build.rs`, `app/clippy.toml`, `app/src/{lib,main,schema,state,theme}.rs`, root `package.json`, `CLAUDE.md`, `docs/agent-workflow.md`; deletes `app/tests/skeleton.rs` | —         |
+| T2   | Loading: `locate`, `load` (with the section-id check), `Loaded` and `locate_span`, with unit tests                                                 | `app/src/guide/**`                                                                                                                                                                                                                        | T1        |
+| T3   | Read state: `Marks`, `read_marks`, the serial `Writer` and its merge, with unit tests                                                              | `app/src/read/**`                                                                                                                                                                                                                         | T1        |
+| T4a  | The e2e support code and all 18 tests of §7, written from this document. They compile; they fail until the views land                              | `app/tests/app/**`                                                                                                                                                                                                                        | T1, C2    |
+| T5   | Shell: header, sidebar, strategy toggle, section ticks, the problem screen                                                                         | `app/src/view/{shell,header,sidebar,problem}.rs`, `app/src/components/{pill,ring,link}.rs`                                                                                                                                                | T1        |
+| T6   | Overview                                                                                                                                           | `app/src/view/overview.rs`                                                                                                                                                                                                                | T1        |
+| T7   | Reader: section header, `DiffView`, fragment header, ticks, collapse, links                                                                        | `app/src/view/reader.rs`, `app/src/components/fragment_header.rs`                                                                                                                                                                         | T1        |
+| T8   | Keys (R4)                                                                                                                                          | `app/src/keys.rs`                                                                                                                                                                                                                         | T1        |
+| T4b  | See it fail: one deliberate break per assertion (§7), fixes to tests that could not fail, the list of breaks for the merge record                  | `app/tests/app/**` (after T4a has merged; same owner)                                                                                                                                                                                     | T2–T8, C1 |
+| T10  | Reference PNGs with the command of §7, compared by eye with the mockups; fixes go back to the owning task                                          | `app/refs/**`                                                                                                                                                                                                                             | T4b       |
 
-T2, T3, T5–T9 run in parallel once T1 has merged; T6 and T7 use `components/{pill,link}` through the signatures T1 stubbed. Done when `yarn gate` is green with all of §7's tests passing, `app/refs/` is committed, and (owner) the acceptance PR reads end to end with ticks surviving a relaunch.
+- T2, T3 and T5–T8 run in parallel once T1 has merged; T6 and T7 use `components/{pill,link}` through the signatures T1 stubbed.
+- T4a's tests cannot pass before the views exist, so T4a stays on its branch, rebased as tasks land, and merges together with T4b. `main` is never red; until then a task merges on `cargo fmt`, `cargo clippy` and its own unit tests, and its owner runs T4a's branch against it.
+- The Mac check of §9 runs on the skeleton, before T5–T8 start.
+- Done when `yarn gate` is green with all 18 tests passing, `app/refs/` is committed, and (owner) the acceptance PR reads end to end with ticks surviving a relaunch.
 
 ## Open questions for the owner
 
-1. **"Check here" ticks.** The mockup shows them as checkboxes with state. M3 persists them in `readstate.json` under `check:` keys (amendment 20). Say so if they should instead be plain bullets, or last only for the session.
-2. **Mono font.** The mockups use JetBrains Mono. M3 commits its Regular and Medium files (OFL 1.1) so renders do not depend on the host. The alternative is the system mono, at the price of host-dependent PNGs.
-3. **What "23 / 41 read" counts.** M3 counts fragments (R3: "progress across fragments"). The mockup's 41 does not match its own sidebar (17 fragments), so it may have meant lines.
-4. **Cargo in `yarn gate`.** It adds a Rust toolchain to every machine that runs the gate and about 7 minutes to the first run. The alternative is two commands that must both pass.
-5. **Section prose above the diff.** `DiffView` cannot scroll the why and checks away with the code. Accept the fixed header, or open a rune issue asking for a leading-content slot (rune takes issues, not PRs) and revisit when it lands.
-6. **Remembering the strategy.** The toggle resets to the agent's choice at each launch. Persisting it needs a place outside `readstate.json`.
+1. **What "23 / 41 read" counts.** M3 counts fragments (R3: "progress across fragments"). The mockup's 41 does not match its own sidebar (17 fragments), so it may have meant lines.
+2. **Cargo in `yarn gate`.** It adds rustup to every machine that runs the gate and about 7 minutes to the first run. The alternative is two commands that must both pass.
+3. **Section prose above the diff.** `DiffView` cannot scroll the why and checks away with the code. Accept the fixed header, or open a rune issue asking for a leading-content slot (rune takes issues, not PRs) and revisit when it lands.
+4. **Remembering the strategy.** The toggle resets to the agent's choice at each launch. Persisting it needs a place outside `readstate.json`.

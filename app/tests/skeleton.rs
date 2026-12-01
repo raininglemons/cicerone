@@ -45,7 +45,9 @@ fn a_click_on_read_ticks_and_collapses_the_fragment() {
     );
     assert!(!checked(&rt, "read-0"));
 
-    let (x, y) = rt.find("read-0").expect("the fragment's Read tick");
+    let (x, y) = rt
+        .find("df0/inner/read-0")
+        .expect("the fragment's Read tick");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     for _ in 0..60 {
