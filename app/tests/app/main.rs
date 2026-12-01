@@ -1,3 +1,4 @@
+mod folds;
 mod keys;
 mod overview;
 mod problems;

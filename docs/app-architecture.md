@@ -321,11 +321,14 @@ The app suite reads real guides written by the built core, not hand-made ones.
 
 Unit tests, beside their modules, only where the logic is intricate: the writer's merge (newest `at` per key, ties, foreign keys, an unreadable file), `Marks` (derived ticks, no keys), `locate_span` (each numbered step, a renamed file's old side), `locate`.
 
-Three more, numbered after the table's last: two from the owner's collapse rule, one from the ring rule of §6 Shell.
+Six more, numbered after the table's last: two from the owner's collapse rule, one from the ring rule of §6 Shell, and three for expanding context (§6 "Expanding context", in `tests/app/folds.rs`).
 
 - **19. auto-collapse defaults:** on the fixture guide, (`connection-manager-tests`, `test/ConnectionManager.test.ts`) starts collapsed and (`connection-manager`, `src/net/ConnectionManager.ts`) starts open; with a copied `fragments.json` where one non-test fragment has `commentOnly: true`, that fragment starts collapsed; unticking `auto-collapse` opens both; ticking Read on an open fragment collapses it with auto-collapse off.
 - **20. a changed line reopens a read fragment:** tick (`connection-manager`, `src/net/ConnectionManager.ts`), flush, then in a copied guide directory replace one of that fragment's `lineKeys` (a line changed at a new head) and relaunch on the copy: the fragment is open and unticked, and an untouched read fragment stays collapsed.
 - **21. ticking a section's ring opens the next unread section:** with `sync-worker-call-site` read, ticking `auth-client-call-site`'s ring opens `connection-lifecycle` (skipping the read one); ticking `no-line-changes`, the last, wraps to `token-refresh-call-site`; unticking a ring leaves the reader where it is.
+- **22. a fold names the other section, and opening it leaves read state to the fragment:** in `connection-manager`, the fold after the hunk of `src/net/ConnectionManager.ts` that ends at new line 22 names the `connection-lifecycle` title and does not say "unchanged"; line 23 is not mounted until `fold/down` is tapped. Ticking Read and flushing then writes exactly that fragment's `lineKeys`, and `section-tick-connection-lifecycle` stays unticked.
+- **23. Whole file shows every line, Changes only restores the fragment:** `scope-<i>/segment1` mounts new lines 1 and 44; `scope-<i>/segment0` unmounts line 23 again (test 6's view) and the fragment stays unread.
+- **24. with the worktree off the head, folds only say what they hide:** in a copied home whose guide points at a worktree checked out at the base (`Fixture::move_worktree_off_head`), the same fold still names `connection-lifecycle`, and neither `fold/down` nor `scope-<i>/segment1` is shown.
 
 ### Seen failing
 
@@ -354,6 +357,9 @@ Done after T2–T8, C1 and R5 merged, not against T1's stubs (a `todo!()` fails 
 | 19  | `starts_collapsed` ignores `commentOnly`                                                              | the comment-only fragment shows lines    | —                     |
 | 20  | `Marks::is_read` ignores keys it has no mark for                                                      | the changed fragment stays collapsed     | 14                    |
 | 21  | `set_section_read` never navigates                                                                    | the `connection-lifecycle` title         | —                     |
+| 22  | `step_fold` does nothing                                                                              | "↓10 shows line 23"                      | —                     |
+| 23  | Changes only leaves the fragment's whole file open                                                    | "line 23 is folded again"                | —                     |
+| 24  | `Review::expandable` ignores whether the worktree is at `changeHead`                                  | `fold/down` shown                        | —                     |
 
 ### Reference PNGs
 
@@ -471,7 +477,7 @@ Each task owns its files; no two tasks edit the same file. T1 creates every `src
 - T2, T3, T6 and T8 run in parallel once T1 has merged; T5 and T7 start after C3; T6 and T7 use `components/{pill,link}` through the signatures T1 stubbed.
 - T4a's tests cannot pass before the views exist, so T4a stays on its branch, rebased as tasks land, and merges together with T4b. `main` is never red; until then a task merges on `cargo fmt`, `cargo clippy` and its own unit tests, and its owner runs T4a's branch against it.
 - The Mac check of §9 runs on the skeleton, before T5–T8 start.
-- Done when `yarn gate` is green with all 21 tests of §7 passing, `app/refs/` is committed, and (owner) the acceptance PR reads end to end with ticks surviving a relaunch.
+- Done when `yarn gate` is green with all 24 tests of §7 passing, `app/refs/` is committed, and (owner) the acceptance PR reads end to end with ticks surviving a relaunch.
 
 ## Settled with the owner, 2026-12-01
 

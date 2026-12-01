@@ -166,6 +166,21 @@ impl Fixture {
         fs::write(&path, serde_json::to_vec_pretty(&set).unwrap()).unwrap();
     }
 
+    /// Points the guide at a worktree checked out at the base, so it is not at `changeHead`.
+    pub fn move_worktree_off_head(&self) {
+        let home = self.guide_dir.ancestors().nth(4).unwrap();
+        let worktree = home.join("worktree-off-head");
+        fs::create_dir_all(worktree.join(".git")).unwrap();
+        let read = |file: &str| -> Value {
+            serde_json::from_slice(&fs::read(self.guide_dir.join(file)).unwrap()).unwrap()
+        };
+        let base = read("change.json")["baseSha"].as_str().unwrap().to_owned();
+        fs::write(worktree.join(".git/HEAD"), format!("{base}\n")).unwrap();
+        let mut guide = read("guide.json");
+        guide["session"]["worktree"] = Value::from(worktree.to_str().unwrap());
+        fs::write(self.guide_dir.join("guide.json"), guide.to_string()).unwrap();
+    }
+
     pub fn take_guide_from(&self, guide_dir: &Path) {
         for file in ["guide.json", "fragments.json"] {
             fs::copy(guide_dir.join(file), self.guide_dir.join(file)).unwrap();
