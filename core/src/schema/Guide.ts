@@ -10,8 +10,7 @@ export const ReadingOrder = z.strictObject({
 export type ReadingOrder = z.infer<typeof ReadingOrder>;
 
 export const GuideValidation = z.strictObject({
-  repairRounds: z.int().nonnegative(),
-  clampedRanges: z.int().nonnegative(),
+  clampedRanges: z.array(LineSpan),
   droppedRanges: z.array(LineSpan),
   brokenEdges: z.array(z.strictObject({ from: z.string(), to: z.string() })),
   unexplainedLines: z.int().nonnegative()
@@ -19,7 +18,6 @@ export const GuideValidation = z.strictObject({
 export type GuideValidation = z.infer<typeof GuideValidation>;
 
 export const Guide = GuideDraft.extend({
-  schemaVersion: z.literal(1),
   changeHead: z.string().regex(/^[0-9a-f]{40}$/),
   ticketKey: z.string().nullable(),
   session: AgentSession,

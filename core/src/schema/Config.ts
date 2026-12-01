@@ -15,9 +15,6 @@ export type JiraConfig = z.infer<typeof JiraConfig>;
 
 export const Config = z.strictObject({
   agent: AgentConfig.prefault({}),
-  jira: JiraConfig.prefault({}),
-  criteriaHeadings: z
-    .array(z.string().min(1))
-    .default(['acceptance criteria', 'definition of done'])
+  jira: JiraConfig.prefault({})
 });
 export type Config = z.infer<typeof Config>;

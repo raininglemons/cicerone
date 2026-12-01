@@ -6,13 +6,13 @@ import { ChangedFile } from './ChangedFile.js';
 import { ChangeSet } from './ChangeSet.js';
 import { Config } from './Config.js';
 import { DiffLine } from './DiffLine.js';
-import { DoctorReport } from './DoctorReport.js';
 import { Event } from './Event.js';
 import { Fragment } from './Fragment.js';
 import { FragmentSet } from './FragmentSet.js';
 import { Guide } from './Guide.js';
 import { GuideDraft } from './GuideDraft.js';
 import { Hunk } from './Hunk.js';
+import { LatestGuide } from './LatestGuide.js';
 import { LineRange } from './LineRange.js';
 import { LineSpan } from './LineSpan.js';
 import { ReadState } from './ReadState.js';
@@ -39,7 +39,7 @@ const SHARED = {
   Thread,
   Event,
   Config,
-  DoctorReport
+  LatestGuide
 };
 
 // Agent CLIs reject or ignore value constraints in structured output; Zod re-checks them on the reply.

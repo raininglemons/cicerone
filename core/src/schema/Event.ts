@@ -36,7 +36,8 @@ export enum ErrorCode {
   EXTERNAL = 'external',
   AGENT = 'agent',
   INVARIANT = 'invariant',
-  SESSION_GONE = 'session-gone'
+  SESSION_GONE = 'session-gone',
+  STALE_GUIDE = 'stale-guide'
 }
 
 export const Event = z.discriminatedUnion('kind', [

@@ -627,10 +627,6 @@
             "$ref": "#/$defs/Section"
           }
         },
-        "schemaVersion": {
-          "type": "number",
-          "const": 1
-        },
         "changeHead": {
           "type": "string",
           "pattern": "^[0-9a-f]{40}$"
@@ -689,15 +685,11 @@
         "validation": {
           "type": "object",
           "properties": {
-            "repairRounds": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
             "clampedRanges": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LineSpan"
+              }
             },
             "droppedRanges": {
               "type": "array",
@@ -731,7 +723,6 @@
             }
           },
           "required": [
-            "repairRounds",
             "clampedRanges",
             "droppedRanges",
             "brokenEdges",
@@ -745,7 +736,6 @@
         "summary",
         "ticketCheck",
         "sections",
-        "schemaVersion",
         "changeHead",
         "ticketKey",
         "session",
@@ -773,14 +763,16 @@
           "type": "string",
           "minLength": 1
         },
-        "hunks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Hunk"
-          }
-        },
         "patch": {
           "type": "string"
+        },
+        "lineKeys": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "alsoIn": {
           "type": "array",
@@ -793,8 +785,8 @@
         "key",
         "sectionId",
         "path",
-        "hunks",
         "patch",
+        "lineKeys",
         "alsoIn"
       ],
       "additionalProperties": false
@@ -1054,7 +1046,8 @@
                 "external",
                 "agent",
                 "invariant",
-                "session-gone"
+                "session-gone",
+                "stale-guide"
               ]
             },
             "message": {
@@ -1130,78 +1123,20 @@
             }
           },
           "additionalProperties": false
-        },
-        "criteriaHeadings": {
-          "default": [
-            "acceptance criteria",
-            "definition of done"
-          ],
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
         }
       },
       "additionalProperties": false
     },
-    "DoctorReport": {
+    "LatestGuide": {
       "type": "object",
       "properties": {
-        "isReady": {
-          "type": "boolean"
-        },
-        "tools": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "tool": {
-                "type": "string",
-                "enum": [
-                  "git",
-                  "gh",
-                  "acli",
-                  "claude",
-                  "codex"
-                ]
-              },
-              "isInstalled": {
-                "type": "boolean"
-              },
-              "version": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "isSignedIn": {
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
-              "hint": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "tool",
-              "isInstalled",
-              "version",
-              "isSignedIn",
-              "hint"
-            ],
-            "additionalProperties": false
-          }
+        "headSha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
         }
       },
       "required": [
-        "isReady",
-        "tools"
+        "headSha"
       ],
       "additionalProperties": false
     }
