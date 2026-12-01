@@ -1,22 +1,25 @@
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::num::NonZeroU64;
 use std::path::Path;
 
 use rune_kit::syntax::{self, Highlight, Highlighter};
 
-use crate::schema::{ChangeSet, Hunk};
+use crate::schema::{ChangeSet, ChangedFile, ChangedFileStatus, Hunk};
 
 /// Stays under the 128 KiB of a source rune colours, so a long file is lexed from a window.
 const WINDOW: usize = 96 * 1024;
+
+/// About `WHOLE_FILE_LIMIT` lines of 50 bytes; anything larger is generated or minified.
+const MAX_BYTES: u64 = 1 << 20;
 
 pub(super) struct Whole {
     lang: &'static str,
     sides: Vec<Vec<String>>,
 }
 
-/// `DiffState` lexes only the lines it has, hidden ones blank, so a comment opening or closing
-/// out of view flips the colour of the lines after it: this lexes them in their whole file.
+/// Lexes shown lines in their whole file, so a comment opening out of view still colours them.
 pub fn highlighter(change: &ChangeSet, heads: Option<&Heads>) -> Highlighter {
     with_files(whole_files(change, heads), change.head_sha.as_str())
 }
@@ -27,16 +30,44 @@ pub fn read_heads(change: &ChangeSet, worktree: &Path) -> Option<Heads> {
     if !at_head(worktree, change.head_sha.as_str()) {
         return None;
     }
+    let root = worktree.canonicalize().ok()?;
     let files = change.files.iter().filter(|file| !file.is_binary);
-    let read = |path: &str| {
-        let text = fs::read_to_string(worktree.join(path)).unwrap_or_default();
-        text.lines().map(str::to_owned).collect()
+    let read = |file: &ChangedFile| match file.status {
+        ChangedFileStatus::Deleted => Some(Vec::new()),
+        _ => read_head(&root, file),
     };
     Some(
         files
-            .map(|file| (file.path.to_string(), read(file.path.as_str())))
+            .filter_map(|file| Some((file.path.to_string(), read(file)?)))
             .collect(),
     )
+}
+
+fn read_head(root: &Path, file: &ChangedFile) -> Option<Vec<String>> {
+    let blob = file.head_blob.as_ref()?;
+    let path = root.join(file.path.as_str());
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_BYTES || !path.canonicalize().ok()?.starts_with(root) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(&path)
+        .ok()?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if blob_id(&bytes) != blob.as_str() {
+        return None;
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    Some(text.lines().map(str::to_owned).collect())
+}
+
+fn blob_id(bytes: &[u8]) -> String {
+    let mut sha = sha1_smol::Sha1::new();
+    sha.update(format!("blob {}\0", bytes.len()).as_bytes());
+    sha.update(bytes);
+    sha.digest().to_string()
 }
 
 pub(super) fn with_files(files: Vec<Whole>, head: &str) -> Highlighter {
@@ -121,17 +152,22 @@ fn in_context(files: &[Whole], lang: Option<&str>, code: &str) -> Option<Vec<Hig
             .enumerate()
             .all(|(i, s)| s.is_empty() || lines.get(base + i).is_some_and(|l| l == s))
     };
-    let (lines, base) = files
+    let mut found = files
         .iter()
         .filter(|file| file.lang == lang)
-        .flat_map(|file| &file.sides)
-        .find_map(|lines| {
-            let at = |n: usize| (lines[n] == *text).then(|| n - anchor);
-            let base = (anchor..lines.len())
-                .filter_map(at)
-                .find(|&b| fits(lines, b))?;
-            Some((lines, base))
-        })?;
+        .filter_map(|file| {
+            file.sides.iter().find_map(|lines| {
+                let at = |n: usize| (lines[n] == *text).then(|| n - anchor);
+                let base = (anchor..lines.len())
+                    .filter_map(at)
+                    .find(|&b| fits(lines, b))?;
+                Some((lines, base))
+            })
+        });
+    let (lines, base) = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
 
     let end = (base + shown.len()).min(lines.len());
     let mut start = base;
@@ -167,11 +203,15 @@ fn in_context(files: &[Whole], lang: Option<&str>, code: &str) -> Option<Vec<Hig
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::path::Path;
+
     use rune_kit::syntax::{Highlight, Paint, Syntax};
     use serde_json::{Value, json};
 
-    use super::{Whole, old_side, with_files};
-    use crate::schema::Hunk;
+    use super::{MAX_BYTES, Whole, blob_id, old_side, read_heads, with_files};
+    use crate::schema::{ChangeSet, Hunk};
 
     const FILE: &str = "/**
  * Validation.
@@ -225,6 +265,87 @@ export function check(x: string) {
         );
         let keyword = paint_at(&highlights, chunk.find("if (x)").unwrap());
         assert_eq!(keyword, Some(Paint::Kind(Syntax::Keyword)));
+    }
+
+    #[test]
+    fn lines_found_in_two_files_take_their_colour_from_neither() {
+        let file = |lines: &[&str]| Whole {
+            lang: "typescript",
+            sides: vec![lines.iter().map(|l| l.to_string()).collect(); 2],
+        };
+        let commented = file(&["/*", "}", "*/"]);
+        let code = file(&["if (x) {", "}", ""]);
+        let chunk = format!("\n}}{}", "\n".repeat(127));
+        let paint = |files: Vec<Whole>, key: &str| {
+            let highlights = with_files(files, key).highlight(Some("typescript"), &chunk);
+            paint_at(&highlights, 1)
+        };
+        let comment = Some(Paint::Kind(Syntax::Comment));
+        assert_eq!(paint(vec![file(&["/*", "}", "*/"])], "one"), comment);
+        assert_ne!(paint(vec![commented, code], "two"), comment);
+    }
+
+    const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+    const HELLO_BLOB: &str = "ce013625030ba8dba906f756967f9e9ca394464a";
+
+    fn change(files: &[(&str, &str, Option<&str>)]) -> ChangeSet {
+        let files: Vec<Value> = files
+            .iter()
+            .map(|(path, status, blob)| {
+                json!({ "path": path, "oldPath": null, "status": status, "isBinary": false,
+                    "hunks": [], "patchFingerprint": "f", "headBlob": blob })
+            })
+            .collect();
+        serde_json::from_value(json!({
+            "source": { "kind": "branch", "repo": "r", "base": "main", "head": "x" },
+            "baseSha": HEAD, "headSha": HEAD, "headRef": "x", "title": "", "body": "",
+            "files": files, "commits": [], "comments": [],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_regular_files_inside_the_worktree_under_the_cap_and_unedited_are_read() {
+        let root = std::env::temp_dir().join(format!("cicerone-heads-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (worktree, outside) = (root.join("worktree"), root.join("outside"));
+        fs::create_dir_all(worktree.join(".git")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(worktree.join(".git/HEAD"), format!("{HEAD}\n")).unwrap();
+        let put = |dir: &Path, name: &str, text: &[u8]| fs::write(dir.join(name), text).unwrap();
+        put(&worktree, "ok.ts", b"hello\n");
+        symlink("ok.ts", worktree.join("alias.ts")).unwrap();
+        put(&worktree, "edited.ts", b"hello\nworld\n");
+        put(&worktree, "unknown.ts", b"hello\n");
+        put(&outside, "secret.ts", b"hello\n");
+        let big = vec![b'x'; MAX_BYTES as usize + 1];
+        put(&worktree, "big.ts", &big);
+        symlink(outside.join("secret.ts"), worktree.join("outside.ts")).unwrap();
+        symlink("/dev/zero", worktree.join("zero.ts")).unwrap();
+        symlink(&outside, worktree.join("linked")).unwrap();
+        let big_blob = blob_id(&big);
+        let change = change(&[
+            ("ok.ts", "modified", Some(HELLO_BLOB)),
+            ("alias.ts", "modified", Some(HELLO_BLOB)),
+            ("edited.ts", "modified", Some(HELLO_BLOB)),
+            ("unknown.ts", "modified", None),
+            ("big.ts", "modified", Some(&big_blob)),
+            ("outside.ts", "modified", Some(HELLO_BLOB)),
+            ("zero.ts", "added", Some(HELLO_BLOB)),
+            ("linked/secret.ts", "modified", Some(HELLO_BLOB)),
+            ("gone.ts", "deleted", None),
+        ]);
+
+        let heads = read_heads(&change, &worktree).unwrap();
+        let mut read: Vec<(&str, &[String])> = heads
+            .iter()
+            .map(|(p, l)| (p.as_str(), l.as_slice()))
+            .collect();
+        read.sort();
+        assert_eq!(
+            read,
+            [("gone.ts", &[][..]), ("ok.ts", &["hello".to_owned()][..])]
+        );
     }
 
     fn hunk(old_start: u64, new_start: u64, lines: &[(&str, Value, Value, &str)]) -> Hunk {

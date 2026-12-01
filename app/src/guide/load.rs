@@ -142,7 +142,7 @@ fn contexts(
     files
         .map(|file| {
             let path = file.path.as_str();
-            let head = heads.map(|h| h.get(path).map_or(&[][..], Vec::as_slice));
+            let head = heads.and_then(|h| h.get(path)).map(Vec::as_slice);
             let owner = |at: LineRef| owners.get(&(path, at.side, at.line)).copied();
             (path.to_owned(), FileContext::new(&file.hunks, head, owner))
         })

@@ -411,8 +411,8 @@ mod tests {
     }
 
     #[test]
-    fn a_window_that_reveals_a_foreign_change_writes_a_patch_with_its_true_numbers() {
-        let (ctx, _) = file();
+    fn a_window_that_reveals_a_foreign_change_writes_a_patch_with_its_true_numbers_and_text() {
+        let (ctx, head) = file();
         let header = "diff --git a/f.ts b/f.ts\n--- a/f.ts\n+++ b/f.ts\n@@ -3 +3 @@\n-b3\n+h3\n";
         let deleted = ctx.lines.iter().position(|l| l.old == Some(14)).unwrap();
         let ranges = [deleted..deleted + 1, deleted + 2..ctx.lines.len() - 5];
@@ -420,6 +420,13 @@ mod tests {
         let shown: Vec<_> = ranges.iter().flat_map(|r| &ctx.lines[r.clone()]).collect();
         let want: Vec<_> = shown.iter().map(|l| (l.kind, l.old, l.new)).collect();
         assert_eq!(numbers(&diff), want);
+        let lines = diff.hunks.iter().flat_map(|h| &h.lines);
+        let unchanged: Vec<_> = lines.filter(|l| l.kind == LineKind::Context).collect();
+        assert!(!unchanged.is_empty());
+        for line in unchanged {
+            let n = line.new.unwrap() as usize;
+            assert_eq!(line.text.as_str(), head[n - 1], "head line {n}");
+        }
         assert_eq!((diff.hunks[0].new_start, diff.hunks[0].new_count), (14, 0));
         assert_eq!(diff.hunks[1].lines[0].kind, LineKind::Added);
         assert_eq!(diff.path(), "f.ts");

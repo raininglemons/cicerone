@@ -4,7 +4,7 @@ use rune_kit::diff::Annotation;
 
 use super::link;
 use crate::guide::SectionRef;
-use crate::guide::context::{STEP, Stats, Step};
+use crate::guide::context::{STEP, Stats, Step, WHOLE_FILE_LIMIT};
 use crate::state::{Review, State};
 use crate::view::reader::numbered;
 
@@ -20,12 +20,12 @@ pub fn fold_row(review: &Review, file: usize, gap: usize, k: &Kit) -> El {
     let Some(fold) = context.folds(&view.windows, expansion).into_iter().nth(gap) else {
         return row();
     };
-    let rows = fold.hidden.len();
     let stats = context.stats(fold.hidden);
     let last = view.windows.len();
     let mut out = row().key("fold").h_full().items_center().gap(14.0).pl(16.0);
     if review.expandable(file).is_some() {
-        for (key, label, step) in controls(fold.index, last, rows) {
+        let show_all = context.lines.len() <= WHOLE_FILE_LIMIT;
+        for (key, label, step) in controls(fold.index, last, stats.lines, show_all) {
             let index = fold.index;
             let press =
                 move |s: &mut State, _: &mut Tx| s.review_mut().step_fold(file, index, step);
@@ -55,19 +55,31 @@ pub fn tag(review: &Review, annotation: &Annotation, k: &Kit) -> El {
         .child(section_link(review, owner, k))
 }
 
-fn controls(fold: usize, last: usize, hidden: usize) -> Vec<(&'static str, String, Step)> {
-    if hidden <= STEP {
-        let noun = if hidden == 1 { "line" } else { "lines" };
-        return vec![("all", format!("Show {hidden} {noun}"), Step::All)];
+fn controls(
+    fold: usize,
+    last: usize,
+    lines: usize,
+    show_all: bool,
+) -> Vec<(&'static str, String, Step)> {
+    if lines <= STEP {
+        let label = match lines {
+            0 => "Show".to_owned(),
+            1 => "Show 1 line".to_owned(),
+            n => format!("Show {n} lines"),
+        };
+        return vec![("all", label, Step::All)];
     }
     let up = ("up", format!("↑ {STEP}"), Step::Up);
     let down = ("down", format!("↓ {STEP}"), Step::Down);
-    let all = ("all", "Show all".to_owned(), Step::All);
-    match fold {
-        0 => vec![up, all],
-        f if f == last => vec![down, all],
-        _ => vec![up, down, all],
+    let mut out = match fold {
+        0 => vec![up],
+        f if f == last => vec![down],
+        _ => vec![up, down],
+    };
+    if show_all {
+        out.push(("all", "Show all".to_owned(), Step::All));
     }
+    out
 }
 
 fn wording(review: &Review, stats: &Stats, known: bool, k: &Kit) -> El {

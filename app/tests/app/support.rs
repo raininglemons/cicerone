@@ -173,19 +173,24 @@ impl Fixture {
         fs::write(&path, serde_json::to_vec_pretty(&guide).unwrap()).unwrap();
     }
 
-    /// Points the guide at a worktree checked out at the base, so it is not at `changeHead`.
-    pub fn move_worktree_off_head(&self) {
+    /// Points the guide at a copy of its worktree's files whose `HEAD` is `change.json`'s `sha`.
+    pub fn copy_worktree(&self, sha: &str) -> PathBuf {
         let home = self.guide_dir.ancestors().nth(4).unwrap();
-        let worktree = home.join("worktree-off-head");
-        fs::create_dir_all(worktree.join(".git")).unwrap();
-        let read = |file: &str| -> Value {
-            serde_json::from_slice(&fs::read(self.guide_dir.join(file)).unwrap()).unwrap()
-        };
-        let base = read("change.json")["baseSha"].as_str().unwrap().to_owned();
-        fs::write(worktree.join(".git/HEAD"), format!("{base}\n")).unwrap();
-        let mut guide = read("guide.json");
-        guide["session"]["worktree"] = Value::from(worktree.to_str().unwrap());
+        let copy = home.join(format!("worktree-at-{sha}"));
+        let mut guide = self.json("guide.json");
+        let worktree = PathBuf::from(guide["session"]["worktree"].as_str().unwrap());
+        copy_dir(&worktree, &copy);
+        fs::remove_file(copy.join(".git")).unwrap();
+        fs::create_dir(copy.join(".git")).unwrap();
+        let at = self.json("change.json")[sha].as_str().unwrap().to_owned();
+        fs::write(copy.join(".git/HEAD"), format!("{at}\n")).unwrap();
+        guide["session"]["worktree"] = Value::from(copy.to_str().unwrap());
         fs::write(self.guide_dir.join("guide.json"), guide.to_string()).unwrap();
+        copy
+    }
+
+    fn json(&self, file: &str) -> Value {
+        serde_json::from_slice(&fs::read(self.guide_dir.join(file)).unwrap()).unwrap()
     }
 
     pub fn take_guide_from(&self, guide_dir: &Path) {
@@ -276,6 +281,13 @@ pub fn element(rt: &Rt, selector: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
         .find(|e| !e.exiting && is_at(e, selector))
+}
+
+/// The element keyed `key` inside `selector`, whatever keyed elements lie between them.
+pub fn element_in(rt: &Rt, selector: &str, key: &str) -> Option<ElementInfo> {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key) && is_under(e, selector))
 }
 
 pub fn is_shown(rt: &Rt, selector: &str) -> bool {

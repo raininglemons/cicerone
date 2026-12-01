@@ -13,6 +13,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regress = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["serde", "clock"] }
+sha1_smol = "1"
 
 [build-dependencies]
 typify = "0.10"
