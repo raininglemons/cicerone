@@ -149,13 +149,14 @@ impl State {
         );
         match action(&state) {
             Action::ViewProgress => self.phase = Phase::Progress(id.clone()),
+            Action::Cancel => self.runs.cancel(id),
             Action::Continue => {
                 if let Some(guide) = &row.guide {
                     let dir = PathBuf::from(guide.dir.as_str());
                     self.open_guide(&dir, tx);
                 }
             }
-            Action::Generate | Action::UpdateGuide => {
+            Action::Generate | Action::UpdateGuide | Action::TryAgain => {
                 if let ChangeSource::Pr { url, .. } = &row.source {
                     let (url, title) = (url.as_str().to_owned(), row.title.clone());
                     self.generate(id.clone(), url, title);

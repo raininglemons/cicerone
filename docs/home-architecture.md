@@ -255,19 +255,19 @@ A `base..head` target keeps today's rule (rows 1–2); Home never generates for 
 
 ### Home, element by element
 
-| Mockup element                            | Behaviour                                                                                                                                                                                                                                             | Key                           |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| Paste field                               | Accepts `https://github.com/<o>/<r>/pull/<n>` or `<o>/<r>#<n>` (`home/target.rs`, pure). Anything else shows "Not a pull request" under the field and starts nothing                                                                                  | `pr-input`, `pr-input-error`  |
-| Agent picker                              | `config.agentChoices`; applies to generations started after it changes; resets at each launch like M3's toggles                                                                                                                                       | `agent`                       |
-| Open                                      | A row with that id that has a guide → opens the guide (its row says when it is behind). Otherwise starts a generation and shows Progress                                                                                                              | `open`                        |
-| Setup status ("gh, git and claude ready") | From `DoctorReport`: the ready tools named, or "Setup needs attention" in the warning colour. A link to Setup                                                                                                                                         | `setup-status`                |
-| Tabs with counts                          | Review requested, Mine, Watched repos (rows with that `HomeList`), All guides (rows with a guide). The count is the tab's rows before the filter                                                                                                      | `tab-<list>`, `tab-guides`    |
-| Filter                                    | Case-insensitive substring over number, title, repo and author, within the tab                                                                                                                                                                        | `filter`                      |
-| "Updated from GitHub 1 min ago"           | The tab's `ListStatus.fetchedAt`; "Refreshing…" while `prs` runs. Hidden on All guides                                                                                                                                                                | `fetched`                     |
-| Refresh                                   | Runs `cicerone prs --json`; disabled while one runs                                                                                                                                                                                                   | `refresh`                     |
-| Row                                       | "#n title"; "repo · by author · updated … · f files +a −d · ticket"; the state and its detail; one action (§7). Counts and the ticket are omitted when null. Rows are a `virtual_rows` list                                                           | `row-<id>`, `row-<id>/action` |
-| Footer                                    | The mockup's sentence, the watched repos named from `HomeData.watchedRepos`, and "Edit": runs `cicerone config --json --init`, then `tx.open_url` on the `file://` path. If rune cannot open a file URL, the path is shown as selectable text instead | `watched-edit`                |
-| List problem                              | One banner above the rows of a tab whose `ListStatus.problem` is set (§11)                                                                                                                                                                            | `list-problem`                |
+| Mockup element                            | Behaviour                                                                                                                                                                                                                                                     | Key                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Paste field                               | Accepts `https://github.com/<o>/<r>/pull/<n>` or `<o>/<r>#<n>` (`home/target.rs`, pure). Anything else shows "Not a pull request" under the field and starts nothing                                                                                          | `pr-input`, `pr-input-error`  |
+| Agent picker                              | `config.agentChoices`; applies to generations started after it changes; resets at each launch like M3's toggles                                                                                                                                               | `agent`                       |
+| Open                                      | A row with that id that has a guide → opens the guide (its row says when it is behind). Otherwise starts a generation and shows Progress                                                                                                                      | `open`                        |
+| Setup status ("gh, git and claude ready") | From `DoctorReport`: the ready tools named, or "Setup needs attention" in the warning colour. A link to Setup                                                                                                                                                 | `setup-status`                |
+| Tabs with counts                          | Review requested, Mine, Watched repos (rows with that `HomeList`), All guides (rows with a guide). The count is the tab's rows before the filter                                                                                                              | `tab-<list>`, `tab-guides`    |
+| Filter                                    | Case-insensitive substring over number, title, repo and author, within the tab                                                                                                                                                                                | `filter`                      |
+| "Updated from GitHub 1 min ago"           | The tab's `ListStatus.fetchedAt`; "Refreshing…" while `prs` runs. Hidden on All guides                                                                                                                                                                        | `fetched`                     |
+| Refresh                                   | Runs `cicerone prs --json`; disabled while one runs                                                                                                                                                                                                           | `refresh`                     |
+| Row                                       | "#n title"; "repo · by author · updated … · f files +a −d · ticket"; the state and its detail; one action (§7). Counts and the ticket are omitted when null. Rows are a `virtual_rows` list                                                                   | `row-<id>`, `row-<id>/action` |
+| Footer                                    | The mockup's sentence, the watched repos named from `HomeData.watchedRepos`, and "Edit": runs `cicerone config --json --init` (`Home::edit_config`), then shows `config.path` as selectable text (`show_config_path`): rune's `open_url` refuses `file:` URLs | `watched-edit`                |
+| List problem                              | One banner above the rows of a tab whose `ListStatus.problem` is set (§11)                                                                                                                                                                                    | `list-problem`                |
 
 ## 5. App: state model
 
@@ -304,16 +304,22 @@ pub struct Home {
     pub fetch: Fetch,                                // Idle | Running(Job) | Failed(String)
     pub progress: BTreeMap<RowId, ReadProgress>,     // fragments read / fragments, per row with a guide
     pub tab: Tab, pub filter: String, pub selected: Option<RowId>, pub agent: usize, pub paste: String, pub paste_error: bool,
-    pub config: Option<ConfigReport>,
+    pub config: Option<ConfigReport>,                // `agent` is preselected from it when it first arrives
+    pub show_config_path: bool,                      // set by edit_config
+    /* private: the prs job's answer, the config job, pending cached/fetch/init requests, when the last fetch started, the progress worker */
 }
+impl Tab { pub fn holds(self, row: &HomeRow) -> bool; }  // the tab's rows: its HomeList, or a guide for Guides
 pub struct ReadProgress { pub read: usize, pub total: usize }
 impl Home {
     pub fn visible(&self) -> Vec<&HomeRow>;          // tab, then filter; the core's order
+    pub fn count(&self, tab: Tab) -> usize;          // the tab's rows before the filter
     pub fn row(&self, id: &RowId) -> Option<&HomeRow>;
     pub fn agent_choice(&self) -> Option<&AgentChoice>;  // None before the config arrives: the core's own default agent
     pub fn launch(&mut self, cicerone: &Cicerone, waker: &Waker);   // `prs --json --cached` (and whatever loads `config`)
     pub fn arrive(&mut self, cicerone: &Cicerone, waker: &Waker);   // the screen became Home: read progress again, fetch if stale
-    pub fn rejoin(&mut self, cicerone: &Cicerone, waker: &Waker);   // a run ended Done: `prs --json --cached`
+    pub fn rejoin(&mut self, cicerone: &Cicerone, waker: &Waker);   // a run ended Done: `prs --json --cached`, after the prs job running now
+    pub fn refresh(&mut self);                       // Refresh: the next poll on Home starts the fetch
+    pub fn edit_config(&mut self);                   // Edit: the next poll runs `config --json --init`
     pub fn poll(&mut self, cicerone: &Cicerone, waker: &Waker, now: f64, on_home: bool, tx: &mut Tx) -> bool;  // fetch, cadence, read progress
 }
 
@@ -335,14 +341,16 @@ pub fn progress(s: &State, id: &RowId, k: &Kit, cx: &mut Cx<State>) -> El;
 pub fn toasts(s: &State, k: &Kit, cx: &mut Cx<State>) -> Option<El>;  // laid over the screen; places itself
 
 // home/row_state.rs — pure
+pub const STEP_LABELS: [&str; 6];                    // §6's six step labels
 pub enum RowState {
-    NoGuide,
+    NoGuide { failed: Option<String> },              // the failed run's message
     Generating { step: usize, label: &'static str, elapsed: Duration, queued: bool },
-    Ready { read: usize, total: usize },
-    NewCommits { commits: Option<u32> },
+    NewCommits { commits: Option<u64>, failed: Option<String> },
+    NotOnGitHub,
     AllRead { total: usize },
+    Ready { progress: Option<ReadProgress> },        // None until the worker has counted
 }
-pub enum Action { Generate, ViewProgress, Continue, UpdateGuide }
+pub enum Action { Generate, TryAgain, ViewProgress, Cancel, UpdateGuide, Continue }
 pub fn row_state(row: &HomeRow, progress: Option<&ReadProgress>, run: Option<&Run>, now: Instant) -> RowState;
 pub fn action(state: &RowState) -> Action;
 
@@ -403,20 +411,23 @@ impl Job {
 
 `row_state`, first match wins. `guide`, `headSha` and `commitsBehind` are the core's; read progress is the app's.
 
-| #   | Condition                                           | State and detail                                                                               | Action                       |
-| --- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------- |
-| 1   | A `Queued` or `Running` run for the row             | "Generating · <step label>", "step n of 6 · 1 min 20 s"; "Queued" while queued                 | View progress                |
-| 2   | `guide` is null                                     | "No guide yet"; a `Failed` run adds "Last attempt failed" and its message                      | Generate                     |
-| 3   | `headSha` is known and differs from `guide.headSha` | "New commits since your guide", "2 commits" (`commitsBehind`), or "The head changed" when null | Update guide                 |
-| 4   | Read progress is known and `read == total`          | "Read · review not submitted", "22 / 22 read"                                                  | Continue (M5: Submit review) |
-| 5   | Otherwise                                           | "Guide ready · 12 / 34 read", "16 sections · ticket 5/8 met"                                   | Continue                     |
+| #   | Condition                                           | State and detail                                                                                                                     | Action                                     |
+| --- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| 1   | A `Queued` or `Running` run for the row             | "Generating · <step label>", "step n of 6 · 1 min 20 s"; "Queued" while queued                                                       | View progress; Cancel while queued         |
+| 2   | `guide` is null                                     | "No guide yet"; a `Failed` run adds "Last attempt failed" and its message                                                            | Generate; Try again after a failed run     |
+| 3   | `headSha` is known and differs from `guide.headSha` | "New commits since your guide", "2 commits" (`commitsBehind`), or "The head changed" when null; a `Failed` run adds its note as in 2 | Update guide; Try again after a failed run |
+| 4   | A PR row whose `state` is `unknown`                 | "Not on GitHub", "PR not found; the guide still opens"                                                                               | Continue                                   |
+| 5   | Read progress is known and `read == total`          | "Read · review not submitted", "22 / 22 read"                                                                                        | Continue (M5: Submit review)               |
+| 6   | Otherwise                                           | "Guide ready · 12 / 34 read" (no count until read progress is known), "16 sections · ticket 5/8 met"                                 | Continue                                   |
 
 - **Stale means the PR's head on GitHub is not the guide's head.** It is a comparison of two SHAs the core supplies; the app does no git.
 - **"n of your read lines changed" needs M5.** Knowing it means diffing the new head and matching line keys, which is `refresh`'s job (architecture §5.10). Until M5 the detail is the commit count alone.
 - **Update guide, before M5,** runs `generate` on the PR, which gathers the new head and writes a new guide beside the old one. Ticks carry over by line key (amendment 17), but it is a new agent session and every section is rewritten. M5 switches the action to `cicerone refresh`.
 - **Submit review is M5's.** M3b shows state 4 and keeps the action Continue; M5 swaps the action and adds the draft-comment count.
 - **"about 2 min to generate"** in the mockup's No-guide row is not built: nothing measures it. The detail line is empty.
-- **A branch guide** (`source.kind: branch`) appears only under All guides, in state 4 or 5; M3b has no staleness for it.
+- **A branch guide** (`source.kind: branch`) appears only under All guides, in state 5 or 6; M3b has no staleness for it, and its `unknown` state never reads "Not on GitHub".
+- **Try again and Update guide** both start `generate` on the PR, as Generate does; Cancel cancels the queued run. A `Cancelled` run leaves no note.
+- **`unknown` is ambiguous in `prs`'s output.** A guide-only row the core has not read from GitHub yet (a `--cached` run with no cache, or a detail call that failed with no cached row) is also `unknown`, so it reads "Not on GitHub" until a fetch reads it. Telling the two apart needs a change to `HomeRow`.
 - **A closed or merged PR** keeps its row under All guides with the state appended to the first line ("merged"); rule 3 still applies if its head moved.
 
 ## 8. Data flow
@@ -430,7 +441,7 @@ impl Job {
 | Watched repos    | `lists` has `watched`          | `gh api repos/…/pulls` per `config.watchedRepos`       | No repos configured: "Add repositories to watch" and Edit; else "No open pull requests" |
 | All guides       | `guide` is not null            | `guides/*/*/latest.json` on this Mac; needs no network | "No guides yet. Paste a pull request above"                                             |
 
-**Refresh cadence.** A fetch runs: after the cached list at launch; on Refresh; on arriving at Home when the last fetch started more than 5 minutes ago; every 5 minutes while Home is the screen. Never while a Review is open, and never two at once. After a generation ends, `cicerone prs --json --cached` re-joins the disk so the row shows its guide without a fetch.
+**Refresh cadence.** A fetch runs: after the cached list at launch; on Refresh; on arriving at Home when the last fetch started more than 5 minutes ago; every 5 minutes while Home is the screen. Only while Home is the screen, so never while a Review is open (with a guide argument, the launch fetch waits for the first arrival at Home), and never two `prs` runs at once, cached or fetching. After a generation ends, `cicerone prs --json --cached` re-joins the disk so the row shows its guide without a fetch; asked for while a `prs` runs, it runs next. `Home::poll` holds the whole rule on its frame clock: on Home with no `prs` running, a pending re-join runs first, then a fetch when one was asked for or the last started 5 minutes ago, else it wakes when the 5 minutes are up.
 
 **Cost of a fetch.** Two search calls (GitHub allows 30 a minute), one list call per watched repo, and one detail call per PR whose `updatedAt` moved: about 20 calls cold for the mockup's 16 PRs, 3 to 5 warm, against 5 000 an hour.
 
