@@ -1,0 +1,23 @@
+[
+  "claude",
+  "-p",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--model",
+  "haiku",
+  "--tools",
+  "Read,Glob,Grep",
+  "--setting-sources",
+  "",
+  "--strict-mcp-config",
+  "--safe-mode",
+  "--restricted",
+  "--permission-mode",
+  "dontAsk",
+  "--json-schema",
+  "{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"},\"files\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"summary\",\"files\"],\"additionalProperties\":false}",
+  "--session-id",
+  "ccb79a01-caaf-4a82-807d-d463d7058011",
+  "List the files in this repository and summarise them in one sentence."
+]

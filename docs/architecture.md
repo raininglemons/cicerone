@@ -510,7 +510,7 @@ type AgentRun = {
 - The returned promise resolves once the session id is known (before the reply). `result` is parsed JSON when a schema was given, otherwise the final message text; callers always parse it with Zod.
 - `resume` and `fork` receive `model` and `effort` from `guide.session`, so a follow-up runs on the model that wrote the guide.
 - **Failure.** `result` rejects with `AGENT` when any of these holds: the process exits non-zero; the stream ends without a result event; the result has `is_error: true`; the result's `subtype` is not `success`. The exit code alone is never trusted (an auth failure exits 1 with `is_error: true`; other failures can exit 0).
-- **`SESSION_GONE`.** On `resume` or `fork`, a failure whose result text or stderr matches `/no conversation found/i` (claude) or `/session .*not found|no rollout found/i` (codex) rejects with `SESSION_GONE` instead. Both patterns are to be confirmed on a signed-in machine (M1) and live in the adapters.
+- **`SESSION_GONE`.** On `resume` or `fork`, a failure whose result text or stderr matches `/no conversation found/i` (claude) or `/session .*not found|no rollout found/i` (codex) rejects with `SESSION_GONE` instead. The claude text is confirmed (M1: exit 1, stderr `No conversation found with session ID: <id>`, and a `result` with `subtype: error_during_execution`, `is_error: true`, `errors: [that text]`); the codex pattern is still unconfirmed. Both live in the adapters.
 - Every run has `cwd = worktree` and the prompt on stdin. Stdin is always written and closed, so claude's 3-second wait for stdin never happens, and a large diff never meets the argv limit.
 - No retry and no fallback to the other CLI: a failed run fails the command.
 
@@ -529,19 +529,19 @@ type AgentRun = {
 - **Session id.** `start` mints the uuid. For `fork`, the new id is read from the stream (every line carries `session_id`).
 - **System prompt.** `--append-system-prompt`, on `start` only: claude records the system prompt with the conversation and reuses it on resume.
 - **Events.** `readClaudeEvents` parses `system`/`init` and `result` with strict Zod schemas and ignores every other type it does not use (`active_goal`, `autocompact_state`, `system`/`status`, …). `assistant` messages with `tool_use` blocks become `activity`; `stream_event` text deltas become `text`. The structured reply is `result.structured_output`; the plain reply is `result.result`.
-- **To verify on the signed-in Mac (M1):** that `--safe-mode` and `--restricted` together still allow `Read`/`Grep`/`Glob` inside the cwd and still persist the session; `structured_output` on resumed and forked sessions; `--model`/`--effort` accepted with `--resume`; the `SESSION_GONE` text. All of it sits in `claudeArgs` and `readClaudeEvents`. If structured output fails on resume, the adapter flips one constant: `resume` then omits `--json-schema`, the prompt gains a `<schema>` block, and the reply goes through `parseJsonReply` — the path codex already uses. Nothing outside `agent/claude/` changes.
+- **Verified on the signed-in Mac (M1, claude 2.1.333, `docs/spike-m1/`):** with `--safe-mode --restricted`, `Read`/`Glob`/`Grep` work in the cwd with no permission denials and a repo `CLAUDE.md` is ignored; `structured_output` arrives on start, `--resume` and `--resume --fork-session`; `--model` is honoured on resume; a schema-less resume with `--include-partial-messages` streams `stream_event` lines. The prompt-embedded-schema fallback is not needed for claude.
 
-### codex (from its documentation and ai-pr-review's working flags; not run here)
+### codex (verified on the signed-in Mac in M1 with codex-cli 0.167.0, except where noted)
 
-| Need          | codex                                                                                                                                                                                                                           |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Run           | `codex exec --json --color never --sandbox read-only -c approval_policy="never" --ignore-user-config -c project_doc_max_bytes=0 -c projects."<worktree>".trust_level="untrusted" [--model M] [-c model_reasoning_effort="E"] -` |
-| System prompt | No flag. Stdin is `<instructions>…</instructions>` then `<request>…</request>`                                                                                                                                                  |
-| Schema        | `--output-schema <file>`: a path, so the adapter writes the schema to a file under `os.tmpdir()` and removes it when the run ends                                                                                               |
-| Session id    | `thread_id` from the `thread.started` event                                                                                                                                                                                     |
-| Reply         | The last `agent_message` item in the stream, through `parseJsonReply`. `--output-last-message` is not used: the stream already has it                                                                                           |
-| Resume        | `codex exec resume <id> …` with the same flags; whether it accepts `--output-schema` is unverified, so resume embeds the schema in the prompt                                                                                   |
-| Fork          | None. `fork` resumes the guide's own session; `Thread.forkSessionId` then equals the guide's session id. One question at a time (spec risk 3)                                                                                   |
+| Need          | codex                                                                                                                                                                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Run           | `codex exec --json --color never --sandbox read-only -c approval_policy="never" --ignore-user-config -c project_doc_max_bytes=0 -c projects."<worktree>".trust_level="untrusted" [--model M] [-c model_reasoning_effort="E"] -`                                                                                                                                    |
+| System prompt | No flag. Stdin is `<instructions>…</instructions>` then `<request>…</request>`                                                                                                                                                                                                                                                                                     |
+| Schema        | `--output-schema <file>`: a path, so the adapter writes the schema to a file under `os.tmpdir()` and removes it when the run ends                                                                                                                                                                                                                                  |
+| Session id    | `thread_id` from the `thread.started` event                                                                                                                                                                                                                                                                                                                        |
+| Reply         | The last `agent_message` item in the stream, through `parseJsonReply`. `--output-last-message` is not used: the stream already has it                                                                                                                                                                                                                              |
+| Resume        | `codex exec resume <id> …` with the same flags; `codex exec resume` accepts `--output-schema <FILE>` (in its `--help`, and a resumed run returned schema-shaped JSON), so resume passes the schema file like start. `[PROMPT]` of `-` reads the prompt from stdin. The final reply is the `text` of the last `item.completed` whose `item.type` is `agent_message` |
+| Fork          | None. `fork` resumes the guide's own session; `Thread.forkSessionId` then equals the guide's session id. One question at a time (spec risk 3)                                                                                                                                                                                                                      |
 
 Never `--ephemeral`.
 
@@ -757,7 +757,7 @@ One fixture, `core/e2e/fixtures/singleton/` (see its README). It already has `ma
 
 `locateRepo` reads `git config --get remote.origin.url` (the unrewritten value), which is why the `insteadOf` rewrite is invisible to it. The README table gains a row for the branch point (the merge-base). The fixture PR is `raininglemons/cicerone#7` with linked issue `#12`; the branch name carries `HAY-318` for M2c.
 
-Recorded agent replies are hand-built until a signed-in machine can record them (docs/testing.md prefers recorded). The section ids they use: `auth-client-call-site`, `token-refresh-call-site`, `sync-worker-call-site`, `transport-rename`, `connection-manager` and `connection-lifecycle` (both in `src/net/ConnectionManager.ts`), `exports`, `connection-manager-tests`.
+Recorded agent replies for this fixture are hand-built, modelled on the real stream shapes captured in `docs/spike-m1/` (docs/testing.md prefers recorded; re-record with the live suite when it exists). The section ids they use: `auth-client-call-site`, `token-refresh-call-site`, `sync-worker-call-site`, `transport-rename`, `connection-manager` and `connection-lifecycle` (both in `src/net/ConnectionManager.ts`), `exports`, `connection-manager-tests`.
 
 ### What each milestone's e2e tests assert
 
@@ -824,9 +824,9 @@ Tasks within a milestone own disjoint files, so each runs in its own worktree. *
 
 How the command files stay unshared: A1 writes `cli.ts` once, with all five commands in its dispatch table, and creates `commands/gather.ts`, `generate.ts`, `ask.ts`, `refresh.ts` and `submit.ts` as stubs whose `run` throws `USAGE` "not implemented". The task that owns a command **replaces its stub file wholesale**; nobody edits `cli.ts` again until M6 adds `doctor`.
 
-### M1 — spike (in progress)
+### M1 — spike (done)
 
-Done in the sandbox: claude flags, stream shape, session id behaviour. Left for the signed-in Mac (`scripts/spike-agents.mjs`): the claude items listed under "To verify" in §6, `codex exec resume` with `--output-schema`, the `SESSION_GONE` texts of both CLIs, `acli jira workitem view --json` output, and `yarn test:live`.
+Run on the owner's Mac on 2026-12-01 with `scripts/spike-agents.mjs`; every check passed. Raw outputs and argv are in `docs/spike-m1/`. Results are folded into §6. Still open: the codex `SESSION_GONE` text, and everything acli (M2c).
 
 ### M2a — gather (gh only)
 
@@ -903,5 +903,5 @@ One task, after M2b: `tickets/jira/**` (+ unit tests for `adfToMarkdown`), `core
 
 ## Open questions for the owner
 
-1. **Live verification on the signed-in Mac** (M1; blocks B4's final shape, not its start): `--safe-mode` + `--restricted` still allow in-worktree reads and keep the session; `--json-schema` returns `structured_output` on `--resume` and on `--resume --fork-session`; `--model`/`--effort` are accepted on resume; the text each CLI prints for a session it no longer has; `codex exec resume` with `--output-schema`.
+1. **codex session-gone text.** Not yet observed; the adapter's pattern is a guess until a codex resume of a deleted session is captured.
 2. **Jira field.** Which field id holds acceptance criteria on the Jira instance in use, and does `acli jira workitem view KEY --json --fields …,customfield_NNNNN` return it? (Blocks M2c only.)

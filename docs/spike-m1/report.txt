@@ -1,0 +1,17 @@
+PASS  git: git version 2.54.0 (Apple Git-157)
+PASS  gh: gh version 2.85.0 (2026-01-14)
+PASS  gh auth: github.com |   ✓ Logged in to github.com account raininglemons (keyring)
+PASS  claude: 2.1.333 (Claude Code)
+PASS  codex: codex-cli 0.167.0
+PASS  acli: missing
+PASS  claude start: structured output + chosen session id: exit 0, is_error false, session ccb79a01-caaf-4a82-807d-d463d7058011
+PASS  claude --safe-mode ignores the repo CLAUDE.md: summary: The repository contains two TypeScript files: math.ts exports an add function that sums two numbers, and greet.ts exports a greet function that returns "hello <name>".
+PASS  claude --restricted + dontAsk still allows Read in the cwd: permission_denials: []
+PASS  claude resume: structured output, same session id: exit 0, session ccb79a01-caaf-4a82-807d-d463d7058011
+PASS  claude resume keeps the requested model: init model: claude-haiku-5-5
+PASS  claude fork: structured output, new session id, remembers context: exit 0, session 103f4dec-d012-4c01-bdfa-0f4dbea5e7b3, summary: math.ts was listed first in my very first answer, followed by greet.ts.
+PASS  claude resume without schema streams partial messages: 26 stream_event lines
+PASS  claude resume of an unknown session: captured for SESSION_GONE detection: exit 1; stderr: No conversation found with session ID: 567f8dd5-350e-4ab7-8038-653f70d5c291; result: undefined
+PASS  codex start: thread id: exit 0, thread 01a231ff-3cb9-7681-9901-bb0cc6f8f608, event types: thread.started,turn.started,item.completed,item.started,turn.completed
+PASS  codex resume: exit 0; see codex-resume.stdout
+PASS  codex exec resume --help captured: see codex-exec-resume-help.stdout

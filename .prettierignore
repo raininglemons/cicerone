@@ -4,3 +4,4 @@ target/
 yarn.lock
 docs/spec.md
 core/schema/
+docs/spike-m1/
