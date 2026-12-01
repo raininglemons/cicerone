@@ -2,7 +2,7 @@ use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::diff::DiffView;
 use rune_kit::{IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, ScrollBar};
 
-use crate::components::{fragment_header, link, pill};
+use crate::components::{fold_row, fragment_header, link, pill, tag};
 use crate::guide::SectionRef;
 use crate::schema::{Section, SectionRole, ToolSection};
 use crate::state::{Review, State};
@@ -19,12 +19,15 @@ pub fn reader(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
     if let Some([_, h]) = cx.layout_size("reader") {
         header = header.max_h(h * 0.4);
     }
-    let kit = k.clone();
+    let (kit, fold_kit, tag_kit) = (k.clone(), k.clone(), k.clone());
     let diff = DiffView::new(
         |s: &State| &s.review().reader.diff,
         |s: &mut State| &mut s.review_mut().reader.diff,
     )
     .file_header(move |s: &State, file, _| fragment_header(s.review(), file, &kit))
+    .fold_content(move |s: &State, file, gap, _| fold_row(s.review(), file, gap, &fold_kit))
+    .line_style(|s: &State, file, at| s.review().line_style(file, at))
+    .annotation(move |s: &State, a| tag(s.review(), a, &tag_kit))
     .scroll_bar(true)
     .build(s, k);
     col()

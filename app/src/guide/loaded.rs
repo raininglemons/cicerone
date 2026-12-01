@@ -1,6 +1,10 @@
+use std::collections::HashMap;
+use std::ops::Range;
+
 use rune_kit::diff::{FileDiff, LineKind, LineRef, Side};
 use rune_kit::syntax::Highlighter;
 
+use super::context::FileContext;
 use crate::schema::{
     ChangeSet, ChangedFile, ChangedFileStatus, Fragment, Guide, LineSpan, LineSpanSide, Strategy,
     Ticket, ToolSection,
@@ -15,6 +19,7 @@ pub enum SectionRef {
 pub struct FragmentView {
     pub fragment: Fragment,
     pub diff: FileDiff,
+    pub windows: Vec<Range<usize>>,
 }
 
 /// Holds `FileDiff`, which holds an `Rc`: `!Send`, built and used on the UI thread only.
@@ -27,11 +32,16 @@ pub struct Loaded {
     pub(super) consumers_first: Vec<SectionRef>,
     pub(super) definitions_first: Vec<SectionRef>,
     pub(super) highlighter: Highlighter,
+    pub(super) contexts: HashMap<String, FileContext>,
 }
 
 impl Loaded {
     pub fn highlighter(&self) -> Highlighter {
         self.highlighter.clone()
+    }
+
+    pub fn context(&self, path: &str) -> Option<&FileContext> {
+        self.contexts.get(path)
     }
 
     pub fn order(&self, strategy: Strategy) -> &[SectionRef] {

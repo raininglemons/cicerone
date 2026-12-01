@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -16,8 +17,26 @@ pub(super) struct Whole {
 
 /// `DiffState` lexes only the lines it has, hidden ones blank, so a comment opening or closing
 /// out of view flips the colour of the lines after it: this lexes them in their whole file.
-pub fn highlighter(change: &ChangeSet, worktree: &Path) -> Highlighter {
-    with_files(whole_files(change, worktree), change.head_sha.as_str())
+pub fn highlighter(change: &ChangeSet, heads: Option<&Heads>) -> Highlighter {
+    with_files(whole_files(change, heads), change.head_sha.as_str())
+}
+
+pub type Heads = HashMap<String, Vec<String>>;
+
+pub fn read_heads(change: &ChangeSet, worktree: &Path) -> Option<Heads> {
+    if !at_head(worktree, change.head_sha.as_str()) {
+        return None;
+    }
+    let files = change.files.iter().filter(|file| !file.is_binary);
+    let read = |path: &str| {
+        let text = fs::read_to_string(worktree.join(path)).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    };
+    Some(
+        files
+            .map(|file| (file.path.to_string(), read(file.path.as_str())))
+            .collect(),
+    )
 }
 
 pub(super) fn with_files(files: Vec<Whole>, head: &str) -> Highlighter {
@@ -27,19 +46,16 @@ pub(super) fn with_files(files: Vec<Whole>, head: &str) -> Highlighter {
     .key(head)
 }
 
-fn whole_files(change: &ChangeSet, worktree: &Path) -> Vec<Whole> {
-    if !at_head(worktree, change.head_sha.as_str()) {
+fn whole_files(change: &ChangeSet, heads: Option<&Heads>) -> Vec<Whole> {
+    let Some(heads) = heads else {
         return Vec::new();
-    }
+    };
     change
         .files
         .iter()
-        .filter(|file| !file.is_binary)
         .filter_map(|file| {
             let lang = syntax::lang_for_path(file.path.as_str())?;
-            let new: Vec<String> = fs::read_to_string(worktree.join(file.path.as_str()))
-                .map(|text| text.lines().map(str::to_owned).collect())
-                .unwrap_or_default();
+            let new = heads.get(file.path.as_str())?.clone();
             let old = old_side(&new, &file.hunks)?;
             Some(Whole {
                 lang,

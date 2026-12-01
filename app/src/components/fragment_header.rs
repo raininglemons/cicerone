@@ -1,8 +1,9 @@
 use rune::{Color, Cursor, El, Tx, row, text};
 use rune_kit::diff::{DiffState, FileDiff, Side};
-use rune_kit::{Checkbox, Kit};
+use rune_kit::{Checkbox, Kit, SegmentedControl};
 
 use super::link;
+use crate::guide::context::WHOLE_FILE_LIMIT;
 use crate::schema::ChangedFileStatus;
 use crate::state::{Review, State};
 use crate::view::reader::numbered;
@@ -33,6 +34,25 @@ pub fn fragment_header(review: &Review, file: usize, k: &Kit) -> El {
         .child(path(review, file, k))
         .child(small(place, k.c.text_muted, k))
         .child(row().grow(1.0));
+    if let Some((_, context)) = review.expandable(file)
+        && context.lines.len() <= WHOLE_FILE_LIMIT
+    {
+        let expansion = &review.reader.expansions[file];
+        let selected = match (expansion.whole, expansion.is_empty()) {
+            (true, _) => Some(1),
+            (false, true) => Some(0),
+            (false, false) => None,
+        };
+        let scope = SegmentedControl::new(&["Changes only", "Whole file"], selected)
+            .label("Show")
+            .fit()
+            .on_pick(move |s: &mut State, i, tx: &mut Tx| {
+                s.review_mut().set_whole_file(file, i == 1, tx)
+            })
+            .build(k)
+            .key(format!("scope-{file}"));
+        header = header.child(scope);
+    }
     if !also.is_empty() {
         header = header.child(small("also relevant to".into(), k.c.text_muted, k));
         header = header.children(also);

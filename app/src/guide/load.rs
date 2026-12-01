@@ -1,11 +1,13 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use rune_kit::diff::parse;
+use rune_kit::diff::{FileDiff, LineKind, LineRef, Side, parse};
 use serde::de::DeserializeOwned;
 
-use super::highlight::highlighter;
+use super::context::FileContext;
+use super::highlight::{Heads, highlighter, read_heads};
 use super::loaded::{FragmentView, Loaded, SectionRef};
 use super::{LoadError, Paths};
 use crate::schema::{ChangeSet, FragmentSet, Guide, Ticket, ToolSection};
@@ -64,6 +66,7 @@ pub fn load(paths: Paths) -> Result<Loaded, LoadError> {
         list.push(FragmentView {
             diff: diffs.remove(0),
             fragment,
+            windows: Vec::new(),
         });
     }
 
@@ -92,8 +95,16 @@ pub fn load(paths: Paths) -> Result<Loaded, LoadError> {
     let consumers_first = order(&guide.order.consumers_first, "consumersFirst")?;
     let definitions_first = order(&guide.order.definitions_first, "definitionsFirst")?;
 
-    let highlighter = highlighter(&change, Path::new(guide.session.worktree.as_str()));
+    let heads = read_heads(&change, Path::new(guide.session.worktree.as_str()));
+    let highlighter = highlighter(&change, heads.as_ref());
+    let contexts = contexts(&change, heads.as_ref(), &sections, &tools);
+    for view in sections.iter_mut().chain(tools.iter_mut()).flatten() {
+        if let Some(context) = contexts.get(view.fragment.path.as_str()) {
+            view.windows = context.windows(&view.diff);
+        }
+    }
     Ok(Loaded {
+        contexts,
         highlighter,
         guide,
         change,
@@ -102,6 +113,48 @@ pub fn load(paths: Paths) -> Result<Loaded, LoadError> {
         tools,
         consumers_first,
         definitions_first,
+    })
+}
+
+fn contexts(
+    change: &ChangeSet,
+    heads: Option<&Heads>,
+    sections: &[Vec<FragmentView>],
+    tools: &[Vec<FragmentView>; 2],
+) -> HashMap<String, FileContext> {
+    let guides = sections
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (SectionRef::Guide(i), s));
+    let tools = ToolSection::ALL.map(|t| (SectionRef::Tool(t), &tools[t as usize]));
+    let mut owners: HashMap<(&str, Side, u32), SectionRef> = HashMap::new();
+    for (section, views) in guides.chain(tools) {
+        for view in views {
+            for at in changed(&view.diff) {
+                owners.insert((view.fragment.path.as_str(), at.side, at.line), section);
+            }
+        }
+    }
+    let files = change
+        .files
+        .iter()
+        .filter(|f| !f.is_binary && !f.hunks.is_empty());
+    files
+        .map(|file| {
+            let path = file.path.as_str();
+            let head = heads.map(|h| h.get(path).map_or(&[][..], Vec::as_slice));
+            let owner = |at: LineRef| owners.get(&(path, at.side, at.line)).copied();
+            (path.to_owned(), FileContext::new(&file.hunks, head, owner))
+        })
+        .collect()
+}
+
+fn changed(diff: &FileDiff) -> impl Iterator<Item = LineRef> + '_ {
+    let lines = diff.hunks.iter().flat_map(|h| &h.lines);
+    lines.filter_map(|l| match (l.kind, l.old, l.new) {
+        (LineKind::Added, _, Some(n)) => Some(LineRef::new(Side::New, n)),
+        (LineKind::Removed, Some(n), _) => Some(LineRef::new(Side::Old, n)),
+        _ => None,
     })
 }
 

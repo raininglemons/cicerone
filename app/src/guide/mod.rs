@@ -1,3 +1,4 @@
+pub mod context;
 mod highlight;
 mod load;
 mod loaded;

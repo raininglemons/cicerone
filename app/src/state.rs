@@ -1,7 +1,8 @@
 use chrono::Utc;
 use rune::Tx;
-use rune_kit::diff::{DiffState, LineRef};
+use rune_kit::diff::{Annotation, DiffState, FileDiff, LineRef, LineStyle, Side, parse};
 
+use crate::guide::context::{Expansion, FileContext, Step};
 use crate::guide::{FragmentView, LoadError, Loaded, SectionRef};
 use crate::read::{Change, Marks, Writer};
 use crate::schema::{Fragment, ReadMark, SectionRole, Strategy};
@@ -24,6 +25,9 @@ pub enum Screen {
 pub struct Reader {
     pub at: SectionRef,
     pub diff: DiffState,
+    pub expansions: Vec<Expansion>,
+    /// Indexed by the number in a tag annotation's id.
+    pub tags: Vec<SectionRef>,
 }
 
 pub struct Review {
@@ -69,11 +73,13 @@ impl Review {
             reader: Reader {
                 at,
                 diff: DiffState::new(Vec::new()),
+                expansions: Vec::new(),
+                tags: Vec::new(),
             },
             auto_collapse: true,
             header_folded: false,
         };
-        review.reader.diff = review.diff_for(at);
+        review.reader = review.reader_for(at);
         review
     }
 
@@ -82,11 +88,63 @@ impl Review {
         if section == self.reader.at {
             return;
         }
-        self.reader = Reader {
-            at: section,
-            diff: self.diff_for(section),
-        };
+        self.reader = self.reader_for(section);
         self.header_folded = false;
+    }
+
+    pub fn expandable(&self, file: usize) -> Option<(&FragmentView, &FileContext)> {
+        let view = self.guide.fragments(self.reader.at).get(file)?;
+        let context = self.guide.context(view.fragment.path.as_str())?;
+        (context.whole && !view.windows.is_empty()).then_some((view, context))
+    }
+
+    pub fn step_fold(&mut self, file: usize, fold: usize, step: Step) {
+        let Some((view, context)) = self.expandable(file) else {
+            return;
+        };
+        let mut expansion = self.reader.expansions[file].clone();
+        context.step(&view.windows, &mut expansion, fold, step);
+        self.reader.expansions[file] = expansion;
+        self.show();
+    }
+
+    pub fn set_whole_file(&mut self, file: usize, whole: bool, tx: &mut Tx) {
+        let Some((view, _)) = self.expandable(file) else {
+            return;
+        };
+        let anchor = view
+            .diff
+            .hunks
+            .first()
+            .and_then(|h| h.lines.first())
+            .map(|l| match (l.new, l.old) {
+                (Some(n), _) => LineRef::new(Side::New, n),
+                (None, old) => LineRef::new(Side::Old, old.unwrap_or(1)),
+            });
+        self.reader.expansions[file] = if whole {
+            Expansion::whole()
+        } else {
+            Expansion::default()
+        };
+        self.show();
+        self.reader.diff.set_collapsed(file, false);
+        if let Some(at) = anchor {
+            self.reader.diff.scroll_to_line(file, at, tx);
+        }
+    }
+
+    pub fn line_style(&self, file: usize, at: LineRef) -> LineStyle {
+        let Some(view) = self.guide.fragments(self.reader.at).get(file) else {
+            return LineStyle::Normal;
+        };
+        let owner = self
+            .guide
+            .context(view.fragment.path.as_str())
+            .and_then(|c| c.owner(at));
+        match owner {
+            Some(owner) if owner != self.reader.at => LineStyle::Dimmed,
+            _ => LineStyle::Normal,
+        }
     }
 
     pub fn toggle_header_fold(&mut self) {
@@ -205,16 +263,82 @@ impl Review {
         self.writer.send(Change { keys, mark });
     }
 
-    fn diff_for(&self, section: SectionRef) -> DiffState {
+    fn reader_for(&self, section: SectionRef) -> Reader {
         let fragments = self.guide.fragments(section);
-        let mut diff = DiffState::new(fragments.iter().map(|f| f.diff.clone()).collect());
+        let expansions = vec![Expansion::default(); fragments.len()];
+        let (files, tags, annotations) = self.shown(section, &expansions);
+        let mut diff = DiffState::new(files);
         diff.set_highlighter(self.guide.highlighter());
+        diff.set_annotations(annotations);
         for (file, f) in fragments.iter().enumerate() {
             if self.starts_collapsed(f) {
                 diff.set_collapsed(file, true);
             }
         }
-        diff
+        Reader {
+            at: section,
+            diff,
+            expansions,
+            tags,
+        }
+    }
+
+    fn show(&mut self) {
+        let diff = &self.reader.diff;
+        let collapsed: Vec<bool> = (0..diff.files().len()).map(|f| diff.collapsed(f)).collect();
+        let (files, tags, annotations) = self.shown(self.reader.at, &self.reader.expansions);
+        let diff = &mut self.reader.diff;
+        diff.set_files(files);
+        diff.set_annotations(annotations);
+        for (file, collapsed) in collapsed.into_iter().enumerate() {
+            diff.set_collapsed(file, collapsed);
+        }
+        self.reader.tags = tags;
+    }
+
+    fn shown(
+        &self,
+        section: SectionRef,
+        expansions: &[Expansion],
+    ) -> (Vec<FileDiff>, Vec<SectionRef>, Vec<Annotation>) {
+        let (mut files, mut tags, mut annotations) = (Vec::new(), Vec::new(), Vec::new());
+        for (file, view) in self.guide.fragments(section).iter().enumerate() {
+            let Some(context) = self.guide.context(view.fragment.path.as_str()) else {
+                files.push(view.diff.clone());
+                continue;
+            };
+            let (old, new) = context.counts();
+            let expansion = &expansions[file];
+            if expansion.is_empty() {
+                files.push(view.diff.clone().with_line_counts(old, new));
+                continue;
+            }
+            let ranges = context.ranges(&view.windows, expansion);
+            let patch = context.patch(&view.fragment.patch, &ranges);
+            let diff = parse(&patch).pop().unwrap_or_else(|| view.diff.clone());
+            files.push(diff.with_line_counts(old, new));
+            for range in ranges {
+                let lines = &context.lines[range];
+                for (i, line) in lines.iter().enumerate() {
+                    let Some(owner) = line.owner.filter(|&o| o != section) else {
+                        continue;
+                    };
+                    if lines
+                        .get(i + 1)
+                        .is_some_and(|next| next.owner == Some(owner))
+                    {
+                        continue;
+                    }
+                    annotations.push(Annotation::new(
+                        file,
+                        line.at(),
+                        format!("tag-{}", tags.len()),
+                    ));
+                    tags.push(owner);
+                }
+            }
+        }
+        (files, tags, annotations)
     }
 }
 
