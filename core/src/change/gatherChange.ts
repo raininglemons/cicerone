@@ -16,6 +16,7 @@ export async function gatherChange(resolved: ResolvedChange, repoDir: string): P
     'diff',
     '--name-status',
     '-z',
+    '--submodule=short',
     '--find-renames',
     baseSha,
     headSha
@@ -27,6 +28,7 @@ export async function gatherChange(resolved: ResolvedChange, repoDir: string): P
     '--no-color',
     '--no-ext-diff',
     '--no-textconv',
+    '--submodule=short',
     '--find-renames',
     '--full-index',
     '--unified=3',
@@ -35,7 +37,13 @@ export async function gatherChange(resolved: ResolvedChange, repoDir: string): P
     baseSha,
     headSha
   ]);
-  const log = await git(['log', '--reverse', '--format=%H%x1f%B%x1e', `${baseSha}..${headSha}`]);
+  const log = await git([
+    'log',
+    '--no-show-signature',
+    '--reverse',
+    '--format=%H%x1f%B%x1e',
+    `${baseSha}..${headSha}`
+  ]);
 
   return {
     source: resolved.source,

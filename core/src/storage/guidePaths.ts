@@ -38,7 +38,9 @@ export async function resolveGuideDir(arg: string): Promise<string> {
 function changeSegments(source: ChangeSource): [string, string] {
   const repo = segment(source.repo.replace('/', '__'));
   const change =
-    source.kind === ChangeSourceKind.PR ? `pr-${source.number}` : `range-${segment(source.head)}`;
+    source.kind === ChangeSourceKind.PR
+      ? `pr-${source.number}`
+      : `range-${encodeURIComponent(source.head)}`;
   return [repo, change];
 }
 

@@ -1,6 +1,8 @@
+import { CiceroneError } from '../errors/CiceroneError.js';
 import { patchFingerprint } from '../guide/patchFingerprint.js';
 import type { ChangedFile } from '../schema/ChangedFile.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
+import { ErrorCode } from '../schema/Event.js';
 import type { Hunk } from '../schema/Hunk.js';
 import type { NameStatusEntry } from './parseNameStatus.js';
 
@@ -91,7 +93,10 @@ function readBodyLine(cursor: Cursor, line: string, at: string): void {
     cursor.newLeft -= 1;
     return;
   }
-  throw new Error(`git diff printed a hunk line its header does not count, at ${at}`);
+  throw new CiceroneError(
+    ErrorCode.EXTERNAL,
+    `git diff printed a hunk line its header does not count, at ${at}`
+  );
 }
 
 function readBlocks(patch: string): Block[] {
@@ -106,7 +111,10 @@ function readBlocks(patch: string): Block[] {
     if (cursor && line.startsWith('\\')) {
       const last = cursor.hunk.lines.at(-1);
       if (!last) {
-        throw new Error(`git diff printed a no-newline marker before any hunk line, at ${at}`);
+        throw new CiceroneError(
+          ErrorCode.EXTERNAL,
+          `git diff printed a no-newline marker before any hunk line, at ${at}`
+        );
       }
       last.noEol = true;
       continue;
@@ -130,7 +138,10 @@ function readBlocks(patch: string): Block[] {
     }
     const block = blocks.at(-1);
     if (!block) {
-      throw new Error(`git diff output does not start with diff --git, at ${at}`);
+      throw new CiceroneError(
+        ErrorCode.EXTERNAL,
+        `git diff output does not start with diff --git, at ${at}`
+      );
     }
     const header = HUNK_HEADER.exec(line);
     if (header) {
@@ -139,14 +150,18 @@ function readBlocks(patch: string): Block[] {
       continue;
     }
     if (cursor) {
-      throw new Error(
+      throw new CiceroneError(
+        ErrorCode.EXTERNAL,
         `git diff printed text after a hunk that is not a hunk or file header, at ${at}`
       );
     }
     readHeaderLine(block, line);
   }
   if (cursor && (cursor.oldLeft > 0 || cursor.newLeft > 0)) {
-    throw new Error('git diff output ends inside a hunk; re-run gather');
+    throw new CiceroneError(
+      ErrorCode.EXTERNAL,
+      'git diff output ends inside a hunk; re-run gather'
+    );
   }
   return blocks;
 }
@@ -173,13 +188,17 @@ export function parseDiff(patch: string, entries: NameStatusEntry[]): ChangedFil
     const count = entry.isTypeChange ? 2 : 1;
     const [first, ...rest] = blocks.slice(next, next + count);
     if (!first || rest.length < count - 1) {
-      throw new Error(`git diff printed no patch for ${entry.path}; re-run gather`);
+      throw new CiceroneError(
+        ErrorCode.EXTERNAL,
+        `git diff printed no patch for ${entry.path}; re-run gather`
+      );
     }
     next += count;
     return toFile(entry, first, rest);
   });
   if (next < blocks.length) {
-    throw new Error(
+    throw new CiceroneError(
+      ErrorCode.EXTERNAL,
       `git diff printed ${blocks.length - next} patch block(s) with no --name-status entry; re-run gather`
     );
   }

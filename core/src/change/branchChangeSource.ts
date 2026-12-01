@@ -28,13 +28,17 @@ export function branchChangeSource(
       const headSha = await commitOf(target.head);
       const baseTip = await commitOf(target.base);
       const baseSha = (await git(['merge-base', baseTip, headSha])).trim();
-      const title = (await git(['log', '-1', '--format=%s', headSha])).trim();
+      const title = (
+        await git(['log', '--no-show-signature', '-1', '--format=%s', headSha])
+      ).trim();
+      const branch = (await git(['rev-parse', '--abbrev-ref', target.head])).trim();
+      const head = branch === '' || branch === 'HEAD' ? headSha.slice(0, 12) : branch;
       // Empty body: the commits carry their own messages, and ticket detection must not read them.
       return {
-        source: { kind: ChangeSourceKind.BRANCH, repo, base: target.base, head: target.head },
+        source: { kind: ChangeSourceKind.BRANCH, repo, base: target.base, head },
         baseSha,
         headSha,
-        headRef: target.head,
+        headRef: head,
         title,
         body: '',
         comments: [],

@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { CiceroneError } from '../errors/CiceroneError.js';
 import { FileStatus } from '../schema/ChangedFile.js';
 import type { ChangedFile } from '../schema/ChangedFile.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
 import type { DiffLine } from '../schema/DiffLine.js';
+import { ErrorCode } from '../schema/Event.js';
 import { parseDiff } from './parseDiff.js';
 import { parseNameStatus } from './parseNameStatus.js';
 
@@ -46,6 +48,7 @@ function gitDiff(cwd: string, base: string, head: string): ChangedFile[] {
     '--no-color',
     '--no-ext-diff',
     '--no-textconv',
+    '--submodule=short',
     '--find-renames',
     '--full-index',
     '--unified=3',
@@ -383,6 +386,13 @@ describe('parseDiff', () => {
     expect(() => parseDiff('diff --git a/x b/x\n@@ -0,0 +1,2 @@\n+one\n', [entry])).toThrow(
       /ends inside a hunk/
     );
+  });
+
+  it('reports output it cannot read as an external failure, not a bug', () => {
+    const entry = { status: FileStatus.MODIFIED, path: 'lib', oldPath: null, isTypeChange: false };
+    const read = () => parseDiff('Submodule lib 1111111...2222222:\n', [entry]);
+    expect(read).toThrow(CiceroneError);
+    expect(read).toThrow(expect.objectContaining({ code: ErrorCode.EXTERNAL }));
   });
 
   it('parses the singleton fixture into its statuses and the changed lines of AuthClient.ts', () => {

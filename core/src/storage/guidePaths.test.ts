@@ -25,7 +25,7 @@ describe('guidePaths', () => {
     );
   });
 
-  it('slugs a head ref into a single path segment', () => {
+  it('encodes a head ref into a single path segment', () => {
     const source = {
       kind: ChangeSourceKind.BRANCH,
       repo: 'local/my repo',
@@ -33,7 +33,15 @@ describe('guidePaths', () => {
       head: 'feature/HAY-318 connection/../singleton'
     } as const;
     expect(changeDir(source)).toBe(
-      join('/tmp/cicerone-home/guides/local__my-repo/range-feature-HAY-318-connection-..-singleton')
+      join(
+        '/tmp/cicerone-home/guides/local__my-repo/range-feature%2FHAY-318%20connection%2F..%2Fsingleton'
+      )
     );
+  });
+
+  it('keeps a slash and a hyphen in a head ref apart', () => {
+    const range = (head: string) =>
+      changeDir({ kind: ChangeSourceKind.BRANCH, repo: 'o/r', base: 'main', head });
+    expect(range('feature/x')).not.toBe(range('feature-x'));
   });
 });
