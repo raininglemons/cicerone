@@ -1,0 +1,63 @@
+[
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--review-requested=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "review-requested.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--author=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "mine.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls?state=open&sort=updated&direction=desc&per_page=50",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}"
+    ],
+    "stdoutFile": "pulls-raininglemons-cicerone.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/gone/pulls?state=open&sort=updated&direction=desc&per_page=50",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}"
+    ],
+    "stderr": "gh: Not Found (HTTP 404)\n",
+    "exitCode": 1
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/gone/pulls/2",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+    ],
+    "stderr": "gh: Not Found (HTTP 404)\n",
+    "exitCode": 1
+  }
+]

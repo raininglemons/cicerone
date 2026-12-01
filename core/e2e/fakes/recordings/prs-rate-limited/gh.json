@@ -1,0 +1,53 @@
+[
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--review-requested=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stderr": "HTTP 403: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (https://api.github.com/search/issues?per_page=50&q=is%3Apr+is%3Aopen+review-requested%3A%40me)\n",
+    "exitCode": 1
+  },
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--author=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "mine.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls?state=open&sort=updated&direction=desc&per_page=50",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}"
+    ],
+    "stdoutFile": "pulls-raininglemons-cicerone.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/gone/pulls?state=open&sort=updated&direction=desc&per_page=50",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}"
+    ],
+    "stdoutFile": "pulls-acme-gone.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

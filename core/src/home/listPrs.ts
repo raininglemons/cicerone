@@ -1,0 +1,256 @@
+import { z } from 'zod';
+import type { Collected } from '../runners/spawnCollect.js';
+import { ChangeSourceKind } from '../schema/ChangeSet.js';
+import type { ChangeSource } from '../schema/ChangeSet.js';
+import type { Config } from '../schema/Config.js';
+import { HomeList, ListProblemCode, PrState } from '../schema/HomeData.js';
+import type { HomeData, HomeRow, ListStatus } from '../schema/HomeData.js';
+import { classifyGhFailure } from './classifyGhFailure.js';
+import type { ListedPr } from './joinRows.js';
+import { queueGh } from './queueGh.js';
+import { rowId } from './rowId.js';
+import type { GuideOnDisk } from './scanGuides.js';
+
+type Lists = HomeData['lists'];
+type Problem = NonNullable<ListStatus['problem']>;
+type Listing = { repo: string; entry: GhListEntry };
+type PrSource = Extract<ChangeSource, { kind: ChangeSourceKind.PR }>;
+
+const SEARCH_FIELDS = 'number,title,repository,author,updatedAt,url,isDraft';
+const WATCHED_JQ =
+  '.[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}';
+const DETAIL_JQ =
+  '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}';
+
+const GhListEntry = z.object({
+  number: z.int().positive(),
+  title: z.string(),
+  author: z.string().nullable(),
+  updatedAt: z.iso.datetime(),
+  url: z.string().min(1),
+  isDraft: z.boolean()
+});
+type GhListEntry = z.infer<typeof GhListEntry>;
+
+const GhSearchEntry = z.object({
+  number: z.int().positive(),
+  title: z.string(),
+  repository: z.object({ nameWithOwner: z.string().min(1) }),
+  author: z.object({ login: z.string() }).nullable(),
+  updatedAt: z.iso.datetime(),
+  url: z.string().min(1),
+  isDraft: z.boolean()
+});
+
+const GhDetail = GhListEntry.omit({ number: true, url: true }).extend({
+  headSha: z.string().regex(/^[0-9a-f]{40}$/),
+  state: z.enum(['open', 'closed']),
+  merged: z.boolean(),
+  files: z.int().nonnegative(),
+  additions: z.int().nonnegative(),
+  deletions: z.int().nonnegative()
+});
+
+export function cachedPrs(cache: HomeData): { rows: ListedPr[]; lists: Lists } {
+  return { rows: cache.rows, lists: cache.lists };
+}
+
+export async function listPrs(
+  config: Config,
+  cache: HomeData,
+  guides: GuideOnDisk[]
+): Promise<{ rows: ListedPr[]; lists: Lists }> {
+  const now = new Date().toISOString();
+  const cachedById = new Map(cache.rows.map((row) => [row.id, row]));
+  const cachedIn = (list: HomeList, repo: string | null) =>
+    cache.rows
+      .filter((row) => row.lists.includes(list) && (repo === null || row.source.repo === repo))
+      .map((row) => ({ ...row, lists: [list] }));
+
+  const fetches = await Promise.all([
+    fetchList(HomeList.REVIEW_REQUESTED, null, search('--review-requested=@me')),
+    fetchList(HomeList.MINE, null, search('--author=@me')),
+    ...config.watchedRepos.map((repo) => fetchList(HomeList.WATCHED, repo, pulls(repo)))
+  ]);
+  const fresh = new Map<string, { listing: Listing; lists: HomeList[] }>();
+  const stale: ListedPr[] = [];
+  for (const { list, repo, result } of fetches) {
+    if ('problem' in result) {
+      stale.push(...cachedIn(list, repo));
+      continue;
+    }
+    for (const listing of result.listings) {
+      const id = idOf(listing);
+      const seen = fresh.get(id);
+      if (seen) {
+        seen.lists.push(list);
+      } else {
+        fresh.set(id, { listing, lists: [list] });
+      }
+    }
+  }
+  const status = (list: HomeList): ListStatus => {
+    const problems = fetches.flatMap((fetch) =>
+      fetch.list === list && 'problem' in fetch.result ? [fetch.result.problem] : []
+    );
+    const [first] = problems;
+    if (!first) {
+      return { fetchedAt: now, problem: null };
+    }
+    const message = [...new Set(problems.map((problem) => problem.message))].join('; ');
+    return { fetchedAt: cache.lists[list].fetchedAt, problem: { code: first.code, message } };
+  };
+  const lists: Lists = {
+    [HomeList.REVIEW_REQUESTED]: status(HomeList.REVIEW_REQUESTED),
+    [HomeList.MINE]: status(HomeList.MINE),
+    [HomeList.WATCHED]: status(HomeList.WATCHED)
+  };
+
+  const listedIds = new Set([...fresh.keys(), ...stale.map((row) => row.id)]);
+  const detailed: Promise<ListedPr | null>[] = [...fresh].map(async ([id, { listing, lists }]) => ({
+    ...(await freshRow(listing, cachedById.get(id))),
+    lists
+  }));
+  for (const guide of guides) {
+    if (guide.source.kind === ChangeSourceKind.PR && !listedIds.has(guide.id)) {
+      detailed.push(unlistedRow(guide.id, guide.source, cachedById.get(guide.id)));
+    }
+  }
+  const rows = [...stale, ...(await Promise.all(detailed)).filter((row) => row !== null)];
+  return { rows, lists };
+}
+
+type ListResult = { listings: Listing[] } | { problem: Problem };
+
+async function fetchList(list: HomeList, repo: string | null, result: Promise<ListResult>) {
+  return { list, repo, result: await result };
+}
+
+async function search(who: string): Promise<ListResult> {
+  const result = await queueGh([
+    'search',
+    'prs',
+    who,
+    '--state=open',
+    '--limit',
+    '50',
+    '--json',
+    SEARCH_FIELDS
+  ]);
+  if (result.exitCode !== 0) {
+    return { problem: problem(result) };
+  }
+  const entries = z.array(GhSearchEntry).parse(JSON.parse(result.stdout));
+  return {
+    listings: entries.map(({ repository, author, ...entry }) => ({
+      repo: repository.nameWithOwner,
+      entry: { ...entry, author: author?.login ?? null }
+    }))
+  };
+}
+
+async function pulls(repo: string): Promise<ListResult> {
+  const result = await queueGh([
+    'api',
+    `repos/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=50`,
+    '--jq',
+    WATCHED_JQ
+  ]);
+  if (result.exitCode !== 0) {
+    return { problem: problem(result, repo) };
+  }
+  return {
+    listings: jsonLines(result.stdout).map((line) => ({ repo, entry: GhListEntry.parse(line) }))
+  };
+}
+
+async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<ListedPr> {
+  const { repo, entry } = listing;
+  const base: ListedPr = {
+    id: idOf(listing),
+    source: { kind: ChangeSourceKind.PR, repo, number: entry.number, url: entry.url },
+    title: entry.title,
+    author: entry.author,
+    updatedAt: entry.updatedAt,
+    isDraft: entry.isDraft,
+    state: PrState.OPEN,
+    headSha: null,
+    files: null,
+    additions: null,
+    deletions: null,
+    lists: []
+  };
+  if (cached && cached.updatedAt === entry.updatedAt && cached.headSha !== null) {
+    const { headSha, state, files, additions, deletions } = cached;
+    return { ...base, headSha, state, files, additions, deletions };
+  }
+  const detail = await fetchDetail(repo, entry.number);
+  if (detail === NOT_FOUND) {
+    return { ...base, state: PrState.UNKNOWN };
+  }
+  return detail ? { ...base, ...detail } : cached ? cached : base;
+}
+
+async function unlistedRow(
+  id: string,
+  source: PrSource,
+  cached: HomeRow | undefined
+): Promise<ListedPr | null> {
+  const old = cached ? { ...cached, lists: [] } : null;
+  if (old?.state === PrState.MERGED) {
+    return old;
+  }
+  const detail = await fetchDetail(source.repo, source.number);
+  if (detail === NOT_FOUND) {
+    return old && { ...old, state: PrState.UNKNOWN, headSha: null };
+  }
+  if (!detail) {
+    return old;
+  }
+  return { id, source, lists: [], ...detail };
+}
+
+const NOT_FOUND = Symbol('not found');
+
+async function fetchDetail(repo: string, number: number) {
+  const result = await queueGh(['api', `repos/${repo}/pulls/${number}`, '--jq', DETAIL_JQ]);
+  if (result.exitCode !== 0) {
+    if (classifyGhFailure(result.stderr) === ListProblemCode.NOT_FOUND) {
+      return NOT_FOUND;
+    }
+    process.stderr.write(`could not read ${repo}#${number}: ${firstLine(result.stderr)}\n`);
+    return null;
+  }
+  const { merged, state, ...detail } = GhDetail.parse(JSON.parse(result.stdout));
+  return {
+    ...detail,
+    state: merged ? PrState.MERGED : state === 'open' ? PrState.OPEN : PrState.CLOSED
+  };
+}
+
+function problem({ stderr }: Collected, repo?: string): Problem {
+  const code = classifyGhFailure(stderr);
+  const messages: Record<ListProblemCode, string> = {
+    [ListProblemCode.SIGNED_OUT]: 'gh is not signed in; run gh auth login',
+    [ListProblemCode.RATE_LIMITED]: 'GitHub rate limit reached',
+    [ListProblemCode.OFFLINE]: "can't reach GitHub",
+    [ListProblemCode.NOT_FOUND]: `${repo ?? 'a repository'} was not found on GitHub`,
+    [ListProblemCode.FAILED]: firstLine(stderr)
+  };
+  return { code, message: messages[code] };
+}
+
+function idOf({ repo, entry }: Listing): string {
+  return rowId({ kind: ChangeSourceKind.PR, repo, number: entry.number, url: entry.url });
+}
+
+function jsonLines(text: string): unknown[] {
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as unknown);
+}
+
+function firstLine(text: string): string {
+  return text.trim().split('\n')[0] || 'gh failed';
+}

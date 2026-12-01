@@ -130,11 +130,11 @@ The "All guides" tab is the rows whose `guide` is not null; it has no `HomeList`
 
    A list is capped at 50 rows (per watched repo for Watched), newest first; there is no pagination in the POC.
 
-4. Details, one call per PR, **only when the cached row has a different `updatedAt` or no `headSha`**: `gh api repos/<o>/<r>/pulls/<n> --jq '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}'`. The same call is made for every PR guide on disk that is in none of the lists, unless its cached `state` is `merged`. A 404 sets `state: unknown` and keeps the row (a guide outlives its PR).
-5. Join the disk (`home/scanGuides.ts`): every `guides/*/*/latest.json` → that head's `change.json` (`source`, `title`, and the counts when `gh` gave none), `guide.json` (`generatedAt`, `session`, `sections.length`, `ticketCheck` verdicts) and `ticket.json` (`key`). A change directory whose files do not parse is skipped with one line on stderr; it never fails the command. For a row whose `headSha` differs from `guide.headSha`: `gh api repos/<o>/<r>/compare/<guide head>...<pr head> --jq '{status, aheadBy: .ahead_by}'`, cached per pair; `status: ahead` gives `commitsBehind`, anything else (a force-push or rebase) leaves it null. With `--cached` the join still runs, over the cached GitHub fields: that is how the app picks up a guide that has just been written without touching the network.
-6. `writeJson('cache/home.json')`, then print the same value.
+4. Details, one call per PR, **only when the cached row has a different `updatedAt` or no `headSha`**: `gh api repos/<o>/<r>/pulls/<n> --jq '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}'`. The same call is made for every PR guide on disk that is in none of the lists, unless its cached `state` is `merged`. A 404 sets `state: unknown` and keeps the row (a guide outlives its PR). Any other failure of a detail call keeps the cached row's fields (or the listing's, with `headSha` null), writes one line on stderr and sets no `problem`: the list itself was read.
+5. Join the disk (`home/scanGuides.ts`): every `guides/*/*/latest.json` → that head's `change.json` (`source`, `title`, and the counts when `gh` gave none), and `guide.json` (`generatedAt`, `session`, `sections.length`, `ticketCheck` verdicts, `ticketKey`, which is `ticket.json`'s `key`). A change directory whose files do not parse is skipped with one line on stderr; it never fails the command. For a row whose `headSha` differs from `guide.headSha`: `gh api repos/<o>/<r>/compare/<guide head>...<pr head> --jq '{status, aheadBy: .ahead_by}'`, cached per pair (the cached row's `commitsBehind` is reused while both heads are unchanged and it is not null); `status: ahead` gives `commitsBehind`, anything else (a force-push or rebase) leaves it null. With `--cached` the join still runs, over the cached GitHub fields: that is how the app picks up a guide that has just been written without touching the network.
+6. `writeJson('cache/home.json')`, then print the same value. Rows sort by `updatedAt`, then `guide.generatedAt`, newest first and unknown last, then by id.
 
-**Failures.** A list that fails does not fail the command: its `ListStatus.problem` is set, its `fetchedAt` stays at the last success, and its rows are the cached ones. `home/classifyGhFailure.ts` maps `gh`'s stderr to a code: `gh auth login` → `signed-out` (the test `runGh` already uses); `rate limit` or `HTTP 403`/`HTTP 429` with `secondary rate` → `rate-limited`; `error connecting to`, `dial tcp`, `no such host`, `timeout` → `offline`; `HTTP 404` on a watched repo → `not-found`, naming the repo; anything else → `failed` with the first stderr line. `gh` missing from `PATH` is `PREREQUISITE` (exit 3) unless `--cached`. Exit 0 in every other case.
+**Failures.** A list that fails does not fail the command: its `ListStatus.problem` is set, its `fetchedAt` stays at the last success, and its rows are the cached ones. Watched is read per repo: a repo that fails keeps its cached rows while the others' are fresh, and the list's `problem` takes the first failing repo's code with each distinct message. `home/classifyGhFailure.ts` maps `gh`'s stderr to a code: `gh auth login` → `signed-out` (the test `runGh` already uses); `rate limit` or `HTTP 403`/`HTTP 429` with `secondary rate` → `rate-limited`; `error connecting to`, `dial tcp`, `no such host`, `timeout` → `offline` (`runGhResult` gives up on a `gh` call after 30 s and reports it as a timeout); `HTTP 404` on a watched repo → `not-found`, naming the repo; anything else → `failed` with the first stderr line. `gh` missing from `PATH` is `PREREQUISITE` (exit 3) unless `--cached`. Exit 0 in every other case.
 
 **Assumption to verify in the live suite:** a push to a PR changes its `updated_at`, so step 4's cache never serves a stale head. If it does not hold, step 4 runs for every listed PR.
 
@@ -219,19 +219,21 @@ A `base..head` target keeps today's rule (rows 1–2); Home never generates for 
 
 ### 3.6 Module map added
 
-| Path                              | Exports                                                                                  |
-| --------------------------------- | ---------------------------------------------------------------------------------------- |
-| `home/listPrs.ts`                 | `listPrs(config, cache): Promise<{ rows, lists }>`: steps 3 and 4                        |
-| `home/scanGuides.ts`              | `scanGuides(home): Promise<GuideOnDisk[]>`: step 5's disk read                           |
-| `home/joinRows.ts`                | `joinRows(listed, guides, behind): HomeRow[]`: pure; ids, de-duplication, `lists`, order |
-| `home/classifyGhFailure.ts`       | `classifyGhFailure(stderr): ListProblemCode`: pure                                       |
-| `doctor/checkTool.ts`             | `checkTool(name): Promise<ToolReport>`                                                   |
-| `change/managedClone.ts`          | `managedClone(owner, repo, emit): Promise<string>`                                       |
-| `runners/children.ts`             | `track(child)`, `terminateAll(): Promise<void>`: resolves once every tracked child exits |
-| `runners/lifeline.ts`             | `watchLifeline(onClosed)`: calls `onClosed` once, at end-of-file on stdin                |
-| `commands/{prs,doctor,config}.ts` | `run(argv, emit)`                                                                        |
+| Path                              | Exports                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `home/listPrs.ts`                 | `listPrs(config, cache, guides): Promise<{ rows, lists }>`: steps 3 and 4; `cachedPrs(cache)` for `--cached` |
+| `home/countBehind.ts`             | `countBehind(rows, guides, cache, isCached): Promise<Map<id, number>>`: step 5's compare calls               |
+| `home/queueGh.ts`                 | `queueGh(args)`: `runGhResult` behind the limit of 6 `gh` processes                                          |
+| `home/scanGuides.ts`              | `scanGuides(home): Promise<GuideOnDisk[]>`: step 5's disk read                                               |
+| `home/joinRows.ts`                | `joinRows(listed, guides, behind): HomeRow[]`: pure; ids, de-duplication, `lists`, order                     |
+| `home/classifyGhFailure.ts`       | `classifyGhFailure(stderr): ListProblemCode`: pure                                                           |
+| `doctor/checkTool.ts`             | `checkTool(name): Promise<ToolReport>`                                                                       |
+| `change/managedClone.ts`          | `managedClone(owner, repo, emit): Promise<string>`                                                           |
+| `runners/children.ts`             | `track(child)`, `terminateAll(): Promise<void>`: resolves once every tracked child exits                     |
+| `runners/lifeline.ts`             | `watchLifeline(onClosed)`: calls `onClosed` once, at end-of-file on stdin                                    |
+| `commands/{prs,doctor,config}.ts` | `run(argv, emit)`                                                                                            |
 
-`home/` and `doctor/` may import `runners` and `storage`. `runGh` gains nothing: `listPrs` calls `spawnCollect('gh', …)` through a `runGhResult` beside it that returns the failure instead of throwing, as `runAcli` does.
+`home/` and `doctor/` may import `runners` and `storage`. `runGh` gains nothing: `listPrs` calls `spawnCollect('gh', …)` through a `runGhResult` beside it (`runners/runGhResult.ts`) that returns the failure instead of throwing, as `runAcli` does.
 
 ## 4. App: screens and navigation
 
@@ -474,7 +476,7 @@ Per [testing.md](./testing.md): named entities, seen failing, no skippable bodie
 
 ### Core e2e (fake `gh`, real `git`)
 
-New recordings under `core/e2e/fakes/recordings/`, each with its README line: `prs-lists` (both searches, one watched repo, the detail and compare calls), `prs-signed-out`, `prs-rate-limited`, `prs-offline`, `prs-watched-404`, `doctor-ready`, `doctor-gh-signed-out`, `generate-clone` (`generate-pr` plus a `gh repo clone` entry), `generate-hang` (a `claude` entry with the new `hang` flag: the fake logs the call, then sleeps until it is signalled). The fake gains one optional recording field, `cloneFrom`: before replying, it runs the real `git clone --no-checkout <cloneFrom> <last argument>` and copies the fixture's `origin` wiring, so a recorded `gh repo clone` leaves a real clone.
+New recordings under `core/e2e/fakes/recordings/`, each with its README line: `prs-lists` (both searches, two watched repos, the detail and compare calls), `prs-signed-out`, `prs-rate-limited`, `prs-offline`, `prs-watched-404`, `doctor-ready`, `doctor-gh-signed-out`, `generate-clone` (`generate-pr` plus a `gh repo clone` entry), `generate-hang` (a `claude` entry with the new `hang` flag: the fake logs the call, then sleeps until it is signalled). The fake gains one optional recording field, `cloneFrom`: before replying, it runs the real `git clone --no-checkout <cloneFrom> <last argument>` and copies the fixture's `origin` wiring, so a recorded `gh repo clone` leaves a real clone.
 
 | File                  | Asserts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
