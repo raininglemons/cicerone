@@ -1,8 +1,9 @@
 use serde_json::Value;
 
 use crate::support::{
-    Fixture, Rt, Tick, added_row, element, flush, holds, is_shown, open_section, press, read_tick,
-    reveal_fragment, reveal_new_line, shows_lines, tap, text, tick, tick_fragment,
+    Fixture, Rt, Tick, added_row, element, flush, holds, is_above_diff, is_shown, open_section,
+    press, read_tick, rect, reveal_fragment, reveal_new_line, shows_lines, tap, text, tick,
+    tick_fragment, wheel_diff,
 };
 
 const MANAGER: &str = "src/net/ConnectionManager.ts";
@@ -169,4 +170,62 @@ fn opening_another_section_starts_at_its_top() {
         fixture.section_title("connection-manager")
     );
     assert_eq!(diff_offset(&rt), Some(0.0));
+}
+
+#[test]
+fn the_notes_scroll_away_with_the_code_and_the_title_stays() {
+    let fixture = Fixture::new("the_notes_scroll_away_with_the_code_and_the_title_stays");
+    let mut rt = fixture.launch();
+    rt.set_viewport((1440.0, 600.0), 1.0);
+    open_section(&mut rt, "connection-lifecycle");
+    let (view, title) = (rect(&rt, "diff"), rect(&rt, "section-title"));
+    let notes = rect(&rt, "section-notes");
+    assert_eq!(notes[1], view[1], "the notes open at the top of the diff");
+    assert!(
+        rect(&rt, "df0")[1] >= notes[1] + notes[3],
+        "the first fragment starts below the notes"
+    );
+
+    wheel_diff(&mut rt, 400.0);
+
+    let notes = rect(&rt, "section-notes");
+    assert!(
+        is_above_diff(&rt, notes),
+        "the notes scrolled out: {notes:?}"
+    );
+    assert!(
+        is_shown(&rt, "diff/sticky"),
+        "the diff scrolled into its code"
+    );
+    assert_eq!(rect(&rt, "section-title"), title, "the title stays put");
+    assert_eq!(
+        text(&rt, "section-title"),
+        fixture.section_title("connection-lifecycle")
+    );
+}
+
+#[test]
+fn j_opens_the_next_section_at_its_notes() {
+    let fixture = Fixture::new("j_opens_the_next_section_at_its_notes");
+    let why = fixture
+        .guide()
+        .sections
+        .into_iter()
+        .find(|s| s.id.as_str() == "connection-manager")
+        .map(|s| s.why.as_str().to_owned())
+        .unwrap();
+    let mut rt = fixture.launch();
+    rt.set_viewport((1440.0, 600.0), 1.0);
+    open_section(&mut rt, "connection-lifecycle");
+    wheel_diff(&mut rt, 400.0);
+    assert!(is_above_diff(&rt, rect(&rt, "section-notes")));
+
+    press(&mut rt, 'j');
+
+    assert_eq!(
+        text(&rt, "section-title"),
+        fixture.section_title("connection-manager")
+    );
+    assert_eq!(rect(&rt, "section-notes")[1], rect(&rt, "diff")[1]);
+    assert!(holds(&text(&rt, "section-notes/why"), &why));
 }

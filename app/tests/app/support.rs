@@ -290,6 +290,24 @@ pub fn element_in(rt: &Rt, selector: &str, key: &str) -> Option<ElementInfo> {
         .find(|e| !e.exiting && e.key.as_deref() == Some(key) && is_under(e, selector))
 }
 
+pub fn rect(rt: &Rt, selector: &str) -> [f32; 4] {
+    element(rt, selector)
+        .unwrap_or_else(|| panic!("{selector} is not laid out"))
+        .rect
+}
+
+/// Whether `r` lies wholly above the diff's viewport, scrolled out at its top.
+pub fn is_above_diff(rt: &Rt, r: [f32; 4]) -> bool {
+    r[1] + r[3] <= rect(rt, "diff")[1]
+}
+
+/// Wheels the diff down by `dy` points, with the pointer over its code.
+pub fn wheel_diff(rt: &mut Rt, dy: f32) {
+    let view = rect(rt, "diff");
+    rt.wheel(view[0] + view[2] / 2.0, view[1] + view[3] - 40.0, -dy);
+    settle(rt);
+}
+
 pub fn is_shown(rt: &Rt, selector: &str) -> bool {
     element(rt, selector).is_some()
 }

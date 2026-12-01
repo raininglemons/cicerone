@@ -1,6 +1,8 @@
 use serde_json::{Value, json};
 
-use crate::support::{Fixture, added_row, element, holds, is_shown, tap, text, texts};
+use crate::support::{
+    Fixture, added_row, element, holds, is_above_diff, is_shown, rect, tap, text, texts,
+};
 
 /// A verdict as a person reads it, whatever the case or separator: "not-met" and "Not met" agree.
 fn squash(verdict: &str) -> String {
@@ -54,6 +56,28 @@ fn an_evidence_link_opens_the_fragment_that_holds_the_lines() {
         fixture.section_title("connection-manager")
     );
     assert!(is_shown(&rt, &added_row(manager, 10)));
+}
+
+#[test]
+fn an_evidence_link_lands_on_its_span_below_the_notes() {
+    let fixture = Fixture::new("an_evidence_link_lands_on_its_span_below_the_notes");
+    let file = fixture.fragment_index("connection-lifecycle", "src/net/ConnectionManager.ts");
+    let mut rt = fixture.launch();
+    rt.set_viewport((1440.0, 600.0), 1.0);
+
+    tap(&mut rt, "evidence-ac-2-0");
+
+    assert_eq!(
+        text(&rt, "section-title"),
+        fixture.section_title("connection-lifecycle")
+    );
+    let (view, line) = (rect(&rt, "diff"), rect(&rt, &added_row(file, 34)));
+    let below = element(&rt, "diff/sticky").map_or(view[1], |h| h.rect[1] + h.rect[3]);
+    assert!(
+        line[1] >= below && line[1] + line[3] <= view[1] + view[3],
+        "new line 34 is in view below the sticky header: {line:?} in {view:?}"
+    );
+    assert!(is_above_diff(&rt, rect(&rt, "section-notes")));
 }
 
 /// ac-1 with inline code in its criterion and note, and a second, long evidence link.

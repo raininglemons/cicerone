@@ -16,7 +16,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let main = match review.screen {
         Screen::Overview => overview(review, &k, cx),
-        Screen::Reader => reader(s, &k, cx),
+        Screen::Reader => reader(s, &k),
     };
     col()
         .w_full()

@@ -1,26 +1,16 @@
-use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, row, text};
+use rune::{El, TextStyle, Tx, col, memo, row, text};
 use rune_kit::diff::DiffView;
-use rune_kit::{IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, ScrollBar};
+use rune_kit::{Kit, Markdown, MarkdownStyle};
 
 use crate::components::{fold_row, fragment_header, link, markdown_text, pill, tag};
 use crate::guide::SectionRef;
 use crate::schema::{Section, SectionRole, ToolSection};
-use crate::state::{Review, State};
+use crate::state::{NOTES, Review, State};
 
 /// Takes the whole state: `DiffView` reads and writes `reader.diff` through it.
-pub fn reader(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
+pub fn reader(s: &State, k: &Kit) -> El {
     let review = s.review();
-    let mut header = col()
-        .key("section-header")
-        .w_full()
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .scroll_edge_fade(28.0)
-        .child(section_header(review, k));
-    if let Some([_, h]) = cx.layout_size("reader") {
-        header = header.max_h(h * 0.4);
-    }
-    let (kit, fold_kit, tag_kit) = (k.clone(), k.clone(), k.clone());
+    let (kit, fold_kit, tag_kit, notes_kit) = (k.clone(), k.clone(), k.clone(), k.clone());
     let diff = DiffView::new(
         |s: &State| &s.review().reader.diff,
         |s: &mut State| &mut s.review_mut().reader.diff,
@@ -29,6 +19,7 @@ pub fn reader(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
     .fold_content(move |s: &State, file, gap, _| fold_row(s.review(), file, gap, &fold_kit))
     .line_style(|s: &State, file, at| s.review().line_style(file, at))
     .annotation(move |s: &State, a| tag(s.review(), a, &tag_kit))
+    .leading(move |s: &State| notes(s.review(), &notes_kit))
     .scroll_bar(true)
     .build(s, k);
     col()
@@ -40,7 +31,7 @@ pub fn reader(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
         .pt(22.0)
         .pb(22.0)
         .gap(16.0)
-        .child(header.scroll_bar(k))
+        .child(section_header(review, k))
         .child(
             col()
                 .w_full()
@@ -62,39 +53,41 @@ pub fn numbered(review: &Review, id: &str) -> Option<(SectionRef, usize)> {
 }
 
 fn section_header(review: &Review, k: &Kit) -> El {
-    let at = review.reader.at;
-    let title = row()
+    let title = text(review.guide.title(review.reader.at))
+        .key("section-title")
+        .font(TextStyle {
+            size: 22.0,
+            weight: 600.0,
+            line_height: 0.0,
+            ..k.ty.body
+        })
+        .color(k.c.text_base)
+        .wrap()
+        .w_full();
+    col()
+        .key("section-header")
         .w_full()
         .gap(12.0)
-        .items_start()
-        .child(
-            text(review.guide.title(at))
-                .key("section-title")
-                .font(TextStyle {
-                    size: 22.0,
-                    weight: 600.0,
-                    line_height: 0.0,
-                    ..k.ty.body
-                })
-                .color(k.c.text_base)
-                .wrap()
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .child(fold_button(review.header_folded, k));
-    if review.header_folded {
-        return col().w_full().child(title);
-    }
-    let body = match at {
-        SectionRef::Guide(i) => guide_body(&review.guide.guide.sections[i], k),
-        SectionRef::Tool(tool) => prose(explanation(tool), k).key("explanation"),
-    };
-    col()
-        .w_full()
-        .gap(16.0)
         .child(position(review, k))
         .child(title)
-        .child(body)
+}
+
+/// The diff's leading content: it scrolls away with the code.
+fn notes(review: &Review, k: &Kit) -> El {
+    let at = review.reader.at;
+    memo(NOTES, at, || {
+        let body = match at {
+            SectionRef::Guide(i) => guide_body(&review.guide.guide.sections[i], k),
+            SectionRef::Tool(tool) => prose(explanation(tool), k).key("explanation"),
+        };
+        col()
+            .key(NOTES)
+            .w_full()
+            .px(20.0)
+            .pt(18.0)
+            .pb(22.0)
+            .child(body)
+    })
 }
 
 fn position(review: &Review, k: &Kit) -> El {
@@ -176,21 +169,6 @@ fn guide_body(section: &Section, k: &Kit) -> El {
         .items_start()
         .child(why)
         .child(checks)
-}
-
-fn fold_button(folded: bool, k: &Kit) -> El {
-    let (glyph, label) = if folded {
-        (k.glyph.chevron_down, "Show section notes")
-    } else {
-        (k.glyph.chevron_up, "Fold section notes")
-    };
-    IconButton::new(glyph)
-        .variant(IconButtonVariant::GhostMuted)
-        .label(label)
-        .shortcut("H")
-        .on_press(|s: &mut State| s.review_mut().toggle_header_fold())
-        .build(k)
-        .key("header-fold")
 }
 
 fn explanation(tool: ToolSection) -> &'static str {

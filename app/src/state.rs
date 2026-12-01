@@ -7,6 +7,8 @@ use crate::guide::{FragmentView, LoadError, Loaded, SectionRef};
 use crate::read::{Marks, Writer};
 use crate::schema::{Fragment, ReadMark, SectionRole, Strategy};
 
+pub const NOTES: &str = "section-notes";
+
 pub struct State {
     pub phase: Phase,
 }
@@ -38,7 +40,6 @@ pub struct Review {
     pub screen: Screen,
     pub reader: Reader,
     pub auto_collapse: bool,
-    pub header_folded: bool,
 }
 
 impl State {
@@ -76,15 +77,15 @@ impl Review {
                 tags: Vec::new(),
             },
             auto_collapse: true,
-            header_folded: false,
         };
         review.reader = review.reader_for(at);
         review
     }
 
+    /// Starts at the section's notes, which sit above its first fragment in the diff's scroll.
     pub fn open(&mut self, section: SectionRef, tx: &mut Tx) {
         if self.enter(section, tx) {
-            self.reader.diff.scroll_to_file(0, tx);
+            tx.scroll_to_instant(NOTES, 0.0, 0.0);
         }
     }
 
@@ -95,7 +96,6 @@ impl Review {
             return false;
         }
         self.reader = self.reader_for(section);
-        self.header_folded = false;
         let row = format!("section-{}", self.guide.id(section));
         tx.scroll_into_view_in("sections", row);
         true
@@ -154,10 +154,6 @@ impl Review {
             Some(owner) if owner != self.reader.at => LineStyle::Dimmed,
             _ => LineStyle::Normal,
         }
-    }
-
-    pub fn toggle_header_fold(&mut self) {
-        self.header_folded = !self.header_folded;
     }
 
     pub fn open_at(&mut self, section: SectionRef, file: usize, line: LineRef, tx: &mut Tx) {
