@@ -1,1 +1,1 @@
-connection limits: 1 per client
+connection limits: 1 per process
