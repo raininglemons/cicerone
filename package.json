@@ -1,0 +1,32 @@
+{
+  "name": "cicerone-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "core"
+  ],
+  "scripts": {
+    "build": "yarn workspace cicerone build",
+    "test": "yarn workspace cicerone test",
+    "test:e2e": "yarn workspace cicerone test:e2e",
+    "typecheck": "yarn workspace cicerone typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "@types/node": "^22.0.0",
+    "eslint": "^9.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^3.2.0"
+  },
+  "packageManager": "yarn@4.18.1+sha512.b2e1e7524f654f2749d32b4ebcb4622473cb5bcbc485df2007e12a154e50162a4d795526768bc5f5b8f81717bfd79deb2472813d86fb5ae2eb551fa9c872b08f",
+  "dependenciesMeta": {
+    "esbuild": {
+      "built": false
+    }
+  }
+}

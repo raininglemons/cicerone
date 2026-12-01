@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+target/
+.yarn/*
+!.yarn/patches
+!.yarn/releases
+.pnp.*
+*.log
+.DS_Store
+.env*
+!.env.example

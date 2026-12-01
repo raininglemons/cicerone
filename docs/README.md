@@ -1,0 +1,12 @@
+# Cicerone documentation
+
+| Doc                                      | Covers                                                                                          |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [spec.md](./spec.md)                     | The POC spec: success criteria, scope, domain model, pipeline, requirements, risks, build order |
+| [code-style.md](./code-style.md)         | How code is written here, in TypeScript and Rust                                                |
+| [testing.md](./testing.md)               | Unit tests worth writing; e2e tests that can fail; fakes and fixtures                           |
+| [agent-workflow.md](./agent-workflow.md) | How agents build and review changes: design first, worktrees, adversarial review, merge         |
+
+## Keeping these docs alive
+
+These docs describe structure and intent, not every file. A change that moves the architecture, a command or a contract updates the doc that describes it in the same commit. Prefer fixing a stale sentence over adding a new document. Where the spec and the code disagree, the code is wrong or the spec gets an explicit amendment with the reason.

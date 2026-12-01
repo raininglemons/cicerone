@@ -1,0 +1,19 @@
+{
+  "name": "cicerone",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": "dist/cli.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --project unit",
+    "test:e2e": "yarn build && vitest run --project e2e"
+  },
+  "dependencies": {
+    "zod": "^4.1.0"
+  }
+}
