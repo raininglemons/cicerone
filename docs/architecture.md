@@ -218,7 +218,7 @@ Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never
 3. `gh api repos/<o>/<r>/pulls/<n>/reviews --method POST --input -` with `{ commit_id, event, body, comments: [{ path, line, side, start_line?, body }] }` on stdin.
 4. Emit `done` with `reviewUrl`.
 
-`doctor` is designed in M6, with the first-launch screen that uses it.
+`prs`, `doctor`, `config`, `generate --lifeline` and the managed clone belong to M3b and are designed in [home-architecture.md](./home-architecture.md) §3, with the Home screen that uses them.
 
 ## 3. Storage layout
 
@@ -828,7 +828,7 @@ Recorded agent replies for this fixture are hand-built, modelled on the real str
 
 Tasks within a milestone own disjoint files, so each runs in its own worktree. **No two tasks of a milestone edit the same file.** "After" names a merge-order dependency; everything else is parallel. All tasks code against the signatures in §1, §6 and §7.
 
-How the command files stay unshared: A1 writes `cli.ts` once, with all five commands in its dispatch table, and creates `commands/gather.ts`, `generate.ts`, `ask.ts`, `refresh.ts` and `submit.ts` as stubs whose `run` throws `USAGE` "not implemented". The task that owns a command **replaces its stub file wholesale**; nobody edits `cli.ts` again until M6 adds `doctor`.
+How the command files stay unshared: A1 writes `cli.ts` once, with all five commands in its dispatch table, and creates `commands/gather.ts`, `generate.ts`, `ask.ts`, `refresh.ts` and `submit.ts` as stubs whose `run` throws `USAGE` "not implemented". The task that owns a command **replaces its stub file wholesale**; nobody edits `cli.ts` again until M3b adds `prs`, `doctor` and `config` (home-architecture §13, K1).
 
 ### M1 — spike (done)
 
@@ -869,21 +869,22 @@ One task, after M2b: `tickets/jira/**` (+ unit tests for `adfToMarkdown`), `core
 
 ### App milestones
 
-| Milestone | One line                                                                                                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| M3        | rune app, read-only: serde types from `cicerone.schema.json`; summary, ticket check, sections from `order`, fragments through `DiffView`; strategy toggle; line marks to `readstate.json`, ticks derived from them |
-| M4        | Replaces `commands/ask.ts`; `prompts/askPrompt.ts`, `ask.e2e.ts`; the app's ask box, streamed annotation and thread panel                                                                                          |
-| M5        | `matchLines`, `rebaseRanges`, `staleSections`, `prompts/refreshPrompt.ts`; replaces `commands/refresh.ts` and `commands/submit.ts`; `ReviewDraft` schema; new-head banner, draft comments, submit dialog           |
-| M6        | `doctor` (command, `DoctorReport` schema, first-launch screen); generation started from the app, which needs a managed clone (`locateRepo` gains a `CICERONE_HOME/repos/` fallback); packaging and signing         |
+| Milestone | One line                                                                                                                                                                                                                                                                            |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M3        | rune app, read-only: serde types from `cicerone.schema.json`; summary, ticket check, sections from `order`, fragments through `DiffView`; strategy toggle; line marks to `readstate.json`, ticks derived from them                                                                  |
+| M3b       | Home and in-app generation ([home-architecture.md](./home-architecture.md)): `prs`, `doctor`, `config`, `generate --lifeline`, a managed clone (`locateRepo` gains a `CICERONE_HOME/repos/` fallback); the app's Home, Setup and Progress screens, its process runner and the toast |
+| M4        | Replaces `commands/ask.ts`; `prompts/askPrompt.ts`, `ask.e2e.ts`; the app's ask box, streamed annotation and thread panel                                                                                                                                                           |
+| M5        | `matchLines`, `rebaseRanges`, `staleSections`, `prompts/refreshPrompt.ts`; replaces `commands/refresh.ts` and `commands/submit.ts`; `ReviewDraft` schema; new-head banner, draft comments, submit dialog                                                                            |
+| M6        | Packaging and signing; `cicerone <target>` opens the app; how the packaged app finds the CLIs (spec risk 16)                                                                                                                                                                        |
 
 ## Decisions recorded
 
-| Decision                                                                                                         | Settled by    |
-| ---------------------------------------------------------------------------------------------------------------- | ------------- |
-| `git fetch` from the PR's own remote is allowed: git is one of the spec's named CLIs                             | Coordinator   |
-| Until M6, Cicerone runs from a clone of the PR's repo or with `--repo-dir`; a managed clone arrives with the app | Coordinator   |
-| Amendments 8, 9, 12 and 16 are accepted as designed (12 together with the `ask` head check)                      | Design review |
-| A tail section follows the last section it uses instead of being pinned to the end (amendment 19), 2026-12-01    | Owner         |
+| Decision                                                                                                                                | Settled by    |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `git fetch` from the PR's own remote is allowed: git is one of the spec's named CLIs                                                    | Coordinator   |
+| Until M3b, Cicerone runs from a clone of the PR's repo or with `--repo-dir`; a managed clone arrives with Home (home-architecture §3.4) | Coordinator   |
+| Amendments 8, 9, 12 and 16 are accepted as designed (12 together with the `ask` head check)                                             | Design review |
+| A tail section follows the last section it uses instead of being pinned to the end (amendment 19), 2026-12-01                           | Owner         |
 
 ## Spec amendments
 

@@ -1,0 +1,543 @@
+# Cicerone Home and in-app generation (M3b)
+
+The design for milestone 3b: a Home screen that lists pull requests and guides, and generation started, watched and cancelled from the app. Requirements live in [spec.md](./spec.md) (H1–H9); the core is described in [architecture.md](./architecture.md) and the M3 app in [app-architecture.md](./app-architecture.md). This document extends both and never restates a shape that `core/src/schema/` owns, except the new ones it introduces (§3). Departures from the spec and from those two documents are listed under [Amendments](#14-amendments).
+
+Mockups, approved by the owner on 2026-12-01: `plans/Home.dc.html` (Home) and `plans/Start.dc.html` (setup check and generating progress, approved earlier). Where the two disagree, Home wins: its paste field and agent picker replace Start's "Open a pull request" form and "Recent guides" list.
+
+Not in M3b: Q&A (M4); `refresh`, staleness of read lines, draft comments and submit (M5); packaging, signing and `cicerone <pr>` opening the app (M6); a Settings screen (§15).
+
+## 1. Owner decisions
+
+All (owner, 2026-12-01).
+
+| #   | Decision                                                                                                                                                                                                                      |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A "← All PRs" link at the top of the reader's sidebar returns Home                                                                                                                                                            |
+| 2   | Several generations may run at once; each row shows its own progress; when one finishes a toast says so, and clicking it opens that guide                                                                                     |
+| 3   | Watched repos come from a small config file at first; the row's "Edit" opens it. Longer term this becomes a Settings screen that also holds custom reading orders and custom instructions for the agents' tone of voice (§15) |
+| 4   | "Mine" stays: it is how a reviewer self-reviews agent-written PRs                                                                                                                                                             |
+| 5   | The milestone runs straight after M3 and before M4                                                                                                                                                                            |
+
+## 2. Core and app
+
+The boundary of app-architecture §2 holds, with one change: the app now starts processes, and the only program it may start is `cicerone`.
+
+| Concern                                                                | Owner | Notes                                                                                                    |
+| ---------------------------------------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------- |
+| Every `gh`, `git`, `acli`, `claude` and `codex` call; the network      | core  | The app makes no network call and runs no agent CLI. It reaches GitHub only through `cicerone` → `gh`    |
+| Which PRs are listed, their head, counts and state; which guides exist | core  | `cicerone prs --json` (§3.1), cached by the core in `cache/home.json`                                    |
+| Read progress of a guide ("12 / 34 read")                              | app   | Derived from `readstate.json` and `fragments.json` as in M3; the core still never reads `readstate.json` |
+| A row's guide state and its one action                                 | app   | A pure function of the core's row, the read progress and the app's running generations (§7)              |
+| Running generations, their progress, cancelling                        | app   | Children of the app, one `cicerone generate --events --lifeline` each (§6)                               |
+| `config.json`                                                          | core  | Written by the user by hand, and by `cicerone config --init` when absent. The app never writes it        |
+| Files the app writes                                                   | app   | Still `readstate.json` only                                                                              |
+
+## 3. Core
+
+Four additions: `prs`, `doctor`, `config`, and three changes to `generate` that the app needs. New shapes go into `core/src/schema/` and into `SHARED` in `emitJsonSchema.ts`, so `cicerone.schema.json` carries them and the app's types are generated as in M3.
+
+```
+cicerone prs     --json [--cached]
+cicerone doctor  --json
+cicerone config  --json [--init]
+cicerone generate <target> … [--lifeline]
+```
+
+`prs`, `doctor` and `config` print exactly one line of JSON on stdout and take no `--events`. A failure is the usual `CiceroneError`: one human line on stderr and the exit code of architecture §4.
+
+### 3.1 `cicerone prs --json`
+
+**Output: `HomeData`** (`schema/HomeData.ts`).
+
+```ts
+export enum HomeList {
+  REVIEW_REQUESTED = 'review-requested',
+  MINE = 'mine',
+  WATCHED = 'watched'
+}
+export enum PrState {
+  OPEN = 'open',
+  CLOSED = 'closed',
+  MERGED = 'merged',
+  UNKNOWN = 'unknown'
+}
+export enum ListProblemCode {
+  SIGNED_OUT = 'signed-out',
+  RATE_LIMITED = 'rate-limited',
+  OFFLINE = 'offline',
+  NOT_FOUND = 'not-found',
+  FAILED = 'failed'
+}
+
+export const GuideSummary = z.strictObject({
+  dir: z.string().min(1), // absolute guide directory: what the app opens
+  headSha: sha,
+  generatedAt: z.iso.datetime(),
+  provider: z.enum(AgentProvider),
+  model: z.string(),
+  sectionCount: z.int().nonnegative(),
+  criteriaMet: z.int().nonnegative(),
+  criteriaTotal: z.int().nonnegative(),
+  commitsBehind: z.int().positive().nullable() // PR head is this many commits ahead of headSha; null when equal, unknown or not a descendant
+});
+
+export const HomeRow = z.strictObject({
+  id: z.string().min(1), // `<owner>__<repo>/pr-<n>` or `…/range-<head>`: the change directory under guides/
+  source: ChangeSource,
+  title: z.string(),
+  author: z.string().nullable(),
+  updatedAt: z.iso.datetime().nullable(), // GitHub's updated_at; null for a branch
+  isDraft: z.boolean(),
+  state: PrState, // `unknown` for a branch and for a PR gh could not read
+  headSha: sha.nullable(), // the PR's head on GitHub; null when not fetched
+  files: z.int().nonnegative().nullable(),
+  additions: z.int().nonnegative().nullable(),
+  deletions: z.int().nonnegative().nullable(),
+  ticketKey: z.string().nullable(), // from the guide's ticket.json; null without a guide
+  lists: z.array(z.enum(HomeList)), // the GitHub lists the row is in; may be empty for a row that only has a guide
+  guide: GuideSummary.nullable()
+});
+
+export const ListStatus = z.strictObject({
+  fetchedAt: z.iso.datetime().nullable(), // the last successful fetch; null when never
+  problem: z.strictObject({ code: z.enum(ListProblemCode), message: z.string() }).nullable()
+});
+
+export const HomeData = z.strictObject({
+  rows: z.array(HomeRow), // unique by id; newest `updatedAt` first, then `guide.generatedAt`
+  lists: z.strictObject({
+    [HomeList.REVIEW_REQUESTED]: ListStatus,
+    [HomeList.MINE]: ListStatus,
+    [HomeList.WATCHED]: ListStatus
+  }),
+  watchedRepos: z.array(z.string()) // from config, so the footer can name them
+});
+```
+
+The "All guides" tab is the rows whose `guide` is not null; it has no `HomeList` value and no `ListStatus`, because it never needs `gh`.
+
+**Steps** (`commands/prs.ts`, wiring `home/`):
+
+1. `loadConfig()`. An invalid `config.json` is `USAGE` (exit 2) naming the file and the key, as `readJson` does today.
+2. Read `cache/home.json` (shape `HomeData`). Absent or invalid → empty; it is a cache and is overwritten in step 6.
+3. Unless `--cached`, fetch the three lists, each on its own, at most 6 `gh` processes at a time. All calls are REST; `gh search` and `gh api` do not use GraphQL (which some sandboxes block, though it works on the Mac):
+
+   | List             | Call                                                                                                                                                                                                                             |
+   | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Review requested | `gh search prs --review-requested=@me --state=open --limit 50 --json number,title,repository,author,updatedAt,url,isDraft`                                                                                                       |
+   | Mine             | `gh search prs --author=@me --state=open --limit 50 --json number,title,repository,author,updatedAt,url,isDraft`                                                                                                                 |
+   | Watched          | Per repo in `config.watchedRepos`: `gh api 'repos/<o>/<r>/pulls?state=open&sort=updated&direction=desc&per_page=50' --jq '.[] \| {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}'` |
+
+   A list is capped at 50 rows (per watched repo for Watched), newest first; there is no pagination in the POC.
+
+4. Details, one call per PR, **only when the cached row has a different `updatedAt` or no `headSha`**: `gh api repos/<o>/<r>/pulls/<n> --jq '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}'`. The same call is made for every PR guide on disk that is in none of the lists, unless its cached `state` is `merged`. A 404 sets `state: unknown` and keeps the row (a guide outlives its PR).
+5. Join the disk (`home/scanGuides.ts`): every `guides/*/*/latest.json` → that head's `change.json` (`source`, `title`, and the counts when `gh` gave none), `guide.json` (`generatedAt`, `session`, `sections.length`, `ticketCheck` verdicts) and `ticket.json` (`key`). A change directory whose files do not parse is skipped with one line on stderr; it never fails the command. For a row whose `headSha` differs from `guide.headSha`: `gh api repos/<o>/<r>/compare/<guide head>...<pr head> --jq '{status, aheadBy: .ahead_by}'`, cached per pair; `status: ahead` gives `commitsBehind`, anything else (a force-push or rebase) leaves it null. With `--cached` the join still runs, over the cached GitHub fields: that is how the app picks up a guide that has just been written without touching the network.
+6. `writeJson('cache/home.json')`, then print the same value.
+
+**Failures.** A list that fails does not fail the command: its `ListStatus.problem` is set, its `fetchedAt` stays at the last success, and its rows are the cached ones. `home/classifyGhFailure.ts` maps `gh`'s stderr to a code: `gh auth login` → `signed-out` (the test `runGh` already uses); `rate limit` or `HTTP 403`/`HTTP 429` with `secondary rate` → `rate-limited`; `error connecting to`, `dial tcp`, `no such host`, `timeout` → `offline`; `HTTP 404` on a watched repo → `not-found`, naming the repo; anything else → `failed` with the first stderr line. `gh` missing from `PATH` is `PREREQUISITE` (exit 3) unless `--cached`. Exit 0 in every other case.
+
+**Assumption to verify in the live suite:** a push to a PR changes its `updated_at`, so step 4's cache never serves a stale head. If it does not hold, step 4 runs for every listed PR.
+
+### 3.2 `cicerone doctor --json`
+
+**Output: `DoctorReport`** (`schema/DoctorReport.ts`).
+
+```ts
+export enum ToolName {
+  GIT = 'git',
+  GH = 'gh',
+  NODE = 'node',
+  CLAUDE = 'claude',
+  CODEX = 'codex',
+  ACLI = 'acli'
+}
+
+export const ToolReport = z.strictObject({
+  name: z.enum(ToolName),
+  installed: z.boolean(),
+  version: z.string().nullable(),
+  signedIn: z.boolean().nullable(), // null: the tool has no sign-in, or it could not be checked
+  account: z.string().nullable(),
+  hint: z.string().nullable() // the command to run when something is missing
+});
+
+export const DoctorReport = z.strictObject({
+  tools: z.array(ToolReport), // one per ToolName, in the enum's order
+  ready: z.boolean()
+});
+```
+
+| Tool     | Installed and version | Signed in                                                                                                         |
+| -------- | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `git`    | `git --version`       | —                                                                                                                 |
+| `gh`     | `gh --version`        | `gh api user --jq .login` (REST); the login is `account`                                                          |
+| `node`   | `process.version`     | —                                                                                                                 |
+| `claude` | `claude --version`    | The CLI's own status command (`claude auth status`; verify on the Mac). If the installed version has none: `null` |
+| `codex`  | `codex --version`     | `codex login status` (verify on the Mac), else `null`                                                             |
+| `acli`   | `acli --version`      | `acli jira auth status`                                                                                           |
+
+- `ready` = `git` and `node` installed, `gh` signed in, and at least one of `claude` and `codex` installed and not known to be signed out. `acli` never affects it (Jira tickets only).
+- Sign-in is only ever asked of the CLI itself. `doctor` never reads a credential or session file and never makes a model call (spec, Constraints).
+- Each check has a 10 s timeout; a timeout reads as not signed in with the hint to run the status command by hand. `doctor` exits 0 whenever it can print a report.
+
+### 3.3 `cicerone config --json` and `config.json`
+
+`cicerone config --json` prints `{ path, config }` (`ConfigReport`): the absolute path of `CICERONE_HOME/config.json` and the parsed `Config` with defaults applied. With `--init` it first writes the file with every default spelled out when it is absent, so "Edit" opens something to edit. An invalid file is `USAGE`, naming the key.
+
+`Config` (`schema/Config.ts`, already in `cicerone.schema.json`) gains three keys, all optional with defaults, as architecture §7 "Configuration" requires:
+
+| Key            | Shape and default                                                                                               | Use                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `watchedRepos` | `string[]`, each `owner/repo` (`^[\w.-]+/[\w.-]+$`); default `[]`                                               | The Watched repos tab                                                                                 |
+| `agentChoices` | `{ provider, model: string \| null }[]`, at least one; default claude · opus, claude · sonnet, codex (no model) | The Home picker. The entry matching `agent.provider` and `agent.model` is preselected, else the first |
+| `repos`        | `Record<owner/repo, absolute path>`; default `{}`                                                               | A local clone to use for that repo instead of a managed one (§3.4)                                    |
+
+### 3.4 Changes to `generate`
+
+**`--lifeline`.** With it, `cicerone` treats end-of-file on stdin as a cancel: it terminates the child CLI it is running (`runners/children.ts` tracks every process `spawnLines` and `spawnCollect` start), emits `error` with the new `ErrorCode` `cancelled`, and exits 9. Nothing is left half-written that a later run trusts: `guide.json`, the commit marker, is written last. The app holds the child's stdin open and closes it to cancel, so one mechanism covers Cancel, quitting and a crash of the app (§6). Without the flag nothing reads stdin, so `cicerone generate < /dev/null` in a script is unaffected. `ask` reads its question from stdin, so M4 must frame the question before `ask` can take the flag.
+
+**Managed clone.** A PR opened from Home may be in a repo with no clone the app knows of. `locateRepo` resolves, in order:
+
+1. `--repo-dir`.
+2. The current directory, when it is a clone of the PR's repo (today's rule, minus its failure).
+3. The clone that owns the change's existing worktree (`git -C <worktree> rev-parse --git-common-dir`), so a guide is never regenerated from a second clone (`ensureWorktree` refuses that).
+4. `config.repos[<owner>/<repo>]`.
+5. `CICERONE_HOME/repos/<owner>__<repo>`. When absent, it is created with `gh repo clone <owner>/<repo> <tmp> -- --filter=blob:none --no-checkout` into a temp directory beside it, then renamed; a rename that loses a race uses the winner's clone. `gather` emits `progress` with the new `Stage` `clone` first.
+
+A `base..head` target keeps today's rule (rows 1–2); Home never generates for one.
+
+**Contract changes**, all additive: `Stage` gains `clone`; `ErrorCode` gains `cancelled` (exit 9); `generate` gains `--lifeline`. No event field changes: Home's progress is built from the existing `progress`, `activity`, `warning`, `done` and `error` events.
+
+### 3.5 Storage added
+
+| Path                     | Shape      | Written by                            | Read by      |
+| ------------------------ | ---------- | ------------------------------------- | ------------ |
+| `cache/home.json`        | `HomeData` | core (`prs`)                          | core (`prs`) |
+| `repos/<owner>__<repo>/` | git clone  | core (`gather`, first use)            | core         |
+| `config.json`            | `Config`   | the user; core (`config --init`) once | core         |
+
+### 3.6 Module map added
+
+| Path                              | Exports                                                                                  |
+| --------------------------------- | ---------------------------------------------------------------------------------------- |
+| `home/listPrs.ts`                 | `listPrs(config, cache): Promise<{ rows, lists }>`: steps 3 and 4                        |
+| `home/scanGuides.ts`              | `scanGuides(home): Promise<GuideOnDisk[]>`: step 5's disk read                           |
+| `home/joinRows.ts`                | `joinRows(listed, guides, behind): HomeRow[]`: pure; ids, de-duplication, `lists`, order |
+| `home/classifyGhFailure.ts`       | `classifyGhFailure(stderr): ListProblemCode`: pure                                       |
+| `doctor/checkTool.ts`             | `checkTool(name): Promise<ToolReport>`                                                   |
+| `change/managedClone.ts`          | `managedClone(owner, repo, emit): Promise<string>`                                       |
+| `runners/children.ts`             | `track(child)`, `terminateAll()`                                                         |
+| `runners/lifeline.ts`             | `watchLifeline(onClosed)`                                                                |
+| `commands/{prs,doctor,config}.ts` | `run(argv, emit)`                                                                        |
+
+`home/` and `doctor/` may import `runners` and `storage`. `runGh` gains nothing: `listPrs` calls `spawnCollect('gh', …)` through a `runGhResult` beside it that returns the failure instead of throwing, as `runAcli` does.
+
+## 4. App: screens and navigation
+
+| Screen   | Shows                                                                                       | Reached from                                                                   |
+| -------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Setup    | The setup check of the Start mockup: one line per tool, its hint, "Check again", "Continue" | Launch, when `doctor` is not `ready`; Home's setup status link                 |
+| Home     | The Home mockup                                                                             | Launch with no argument; Setup's "Continue"; "← All PRs"; Progress's back link |
+| Progress | The generating panel of the Start mockup for one row: six steps, elapsed time, Cancel       | A Generating row's "View progress"; starting a generation from the paste field |
+| Review   | M3's Overview and Reader, unchanged, plus "← All PRs" above the sidebar's Overview row      | A row's Continue; Enter on it; a toast; launch with a guide argument           |
+| Problem  | M3's problem screen, plus "← All PRs"                                                       | A guide that fails to load                                                     |
+
+- **`cicerone-app <path>` still opens that guide** (`Source::Path`), exactly as in M3. Home's data loads in the background, so "← All PRs" has something to show.
+- **No argument opens Home.** `Source::Newest` becomes `Source::Home`; `locate`'s newest-guide search and `LoadError::NoGuide` are removed. Home's "All guides" tab is how the newest guide is found now.
+- **Leaving a Review** (to Home, or to another guide from a toast) calls `writer.flush(2 s)` as quitting does, then drops the `Review`. Reopening rebuilds it from disk; ticks are there because they were flushed. Only one guide is loaded at a time.
+- **Opening a row's guide** runs M3's `locate` and `load` on `guide.dir`. That is file I/O from an event handler, as launch is today; app-architecture §5 already defers moving it off the UI thread until it measures slow.
+- **Keys on Home:** ↑ ↓ move the selection; Enter runs the selected row's action; `/` focuses the filter; ⌘L focuses the paste field; Escape leaves either field. The Review's keys are M3's.
+
+### Home, element by element
+
+| Mockup element                            | Behaviour                                                                                                                                                                                                                                             | Key                           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Paste field                               | Accepts `https://github.com/<o>/<r>/pull/<n>` or `<o>/<r>#<n>` (`home/target.rs`, pure). Anything else shows "Not a pull request" under the field and starts nothing                                                                                  | `pr-input`, `pr-input-error`  |
+| Agent picker                              | `config.agentChoices`; applies to generations started after it changes; resets at each launch like M3's toggles                                                                                                                                       | `agent`                       |
+| Open                                      | A row with that id that has a guide → opens the guide (its row says when it is behind). Otherwise starts a generation and shows Progress                                                                                                              | `open`                        |
+| Setup status ("gh, git and claude ready") | From `DoctorReport`: the ready tools named, or "Setup needs attention" in the warning colour. A link to Setup                                                                                                                                         | `setup-status`                |
+| Tabs with counts                          | Review requested, Mine, Watched repos (rows with that `HomeList`), All guides (rows with a guide). The count is the tab's rows before the filter                                                                                                      | `tab-<list>`, `tab-guides`    |
+| Filter                                    | Case-insensitive substring over number, title, repo and author, within the tab                                                                                                                                                                        | `filter`                      |
+| "Updated from GitHub 1 min ago"           | The tab's `ListStatus.fetchedAt`; "Refreshing…" while `prs` runs. Hidden on All guides                                                                                                                                                                | `fetched`                     |
+| Refresh                                   | Runs `cicerone prs --json`; disabled while one runs                                                                                                                                                                                                   | `refresh`                     |
+| Row                                       | "#n title"; "repo · by author · updated … · f files +a −d · ticket"; the state and its detail; one action (§7). Counts and the ticket are omitted when null. Rows are a `virtual_rows` list                                                           | `row-<id>`, `row-<id>/action` |
+| Footer                                    | The mockup's sentence, the watched repos named from `HomeData.watchedRepos`, and "Edit": runs `cicerone config --json --init`, then `tx.open_url` on the `file://` path. If rune cannot open a file URL, the path is shown as selectable text instead | `watched-edit`                |
+| List problem                              | One banner above the rows of a tab whose `ListStatus.problem` is set (§11)                                                                                                                                                                            | `list-problem`                |
+
+## 5. App: state model
+
+`State` stops being only a guide. `Phase` is the screen machine; everything that outlives a screen sits beside it.
+
+```rust
+// lib.rs
+pub struct Launch { pub source: Source, pub home: PathBuf, pub cicerone: Cicerone }
+pub fn app(source: Source) -> App<State>;            // Launch from the process environment, as today
+pub fn app_with(launch: Launch) -> App<State>;       // tests: their own home, binary and environment
+
+// guide/locate.rs
+pub enum Source { Path(PathBuf), Home }
+
+// state.rs
+pub struct State { pub phase: Phase, pub home: Home, pub runs: Runs, pub setup: Setup, pub toasts: Toasts, pub cicerone: Cicerone }
+pub enum Phase { Setup, Home, Progress(RowId), Problem(LoadError), Ready(Box<Review>) }   // Review as in M3
+impl State {
+    pub fn go_home(&mut self, tx: &mut Tx);          // flushes and drops a Review
+    pub fn open_guide(&mut self, dir: &Path, tx: &mut Tx);  // go_home's flush, then locate + load → Ready or Problem
+    pub fn act(&mut self, row: &RowId, tx: &mut Tx); // the row's one action (§7)
+}
+
+// home/mod.rs
+pub struct RowId(pub String);                        // HomeRow.id
+pub enum Tab { ReviewRequested, Mine, Watched, Guides }
+pub struct Home {
+    pub data: Option<HomeData>,                      // None until the first `prs` answers
+    pub fetch: Fetch,                                // Idle | Running(Job) | Failed(String)
+    pub progress: BTreeMap<RowId, ReadProgress>,     // fragments read / fragments, per row with a guide
+    pub tab: Tab, pub filter: String, pub selected: Option<RowId>, pub agent: usize, pub paste: String,
+    pub config: Option<ConfigReport>,
+}
+pub struct ReadProgress { pub read: usize, pub total: usize }
+impl Home { pub fn visible(&self) -> Vec<&HomeRow>; } // tab, then filter; the core's order
+
+// home/row_state.rs — pure
+pub enum RowState {
+    NoGuide,
+    Generating { step: usize, label: &'static str, elapsed: Duration, queued: bool },
+    Ready { read: usize, total: usize },
+    NewCommits { commits: Option<u32> },
+    AllRead { total: usize },
+}
+pub enum Action { Generate, ViewProgress, Continue, UpdateGuide }
+pub fn row_state(row: &HomeRow, progress: Option<&ReadProgress>, run: Option<&Run>, now: Instant) -> RowState;
+pub fn action(state: &RowState) -> Action;
+
+// home/target.rs — pure
+pub fn parse_target(text: &str) -> Option<(RowId, String)>;  // the row id and the canonical PR URL
+
+// runs.rs
+pub struct Run { pub url: String, pub title: String, pub status: RunStatus, pub started: Instant, pub steps: [Step; 6], pub warnings: Vec<String> }
+pub enum RunStatus { Queued, Running(Job), Done { guide_dir: PathBuf }, Failed { code: ErrorCode, message: String }, Cancelled }
+pub struct Step { pub state: StepState, pub detail: String }  // Pending | Now | Done
+pub struct Runs { /* BTreeMap<RowId, Run>, insertion order for the queue */ }
+impl Runs {
+    pub const MAX_RUNNING: usize = 3;
+    pub fn start(&mut self, id: RowId, url: String, title: String, agent: &AgentChoice, cicerone: &Cicerone, waker: &Waker);
+    pub fn cancel(&mut self, id: &RowId);
+    pub fn drain(&mut self) -> Vec<Finished>;        // poll: applies events, starts queued runs; what just ended
+    pub fn cancel_all(&mut self, timeout: Duration); // on_quit
+}
+```
+
+- **One run per row.** `start` on a row that has a `Queued` or `Running` run does nothing. A finished run (`Done`, `Failed`, `Cancelled`) stays until the row is acted on again or, for `Done`, until the row's `guide.headSha` shows the new guide.
+- **At most `MAX_RUNNING` (3) generations run;** the rest are `Queued` and start in the order they were asked for. The cap protects the reviewer's plan limits and one clone shared by several changes.
+- **Runs are not persisted.** A generation exists only as a child of the app instance that started it. After a relaunch every row's state comes from disk.
+- **`poll`** drains, in this order: the Review's writer (M3), `runs`, `home.fetch`, `setup`, the read-progress worker, `toasts` (expiry). It returns true when any changed, and once a second while a run is `Running` and Home or Progress is the screen (the elapsed time).
+
+**Read progress** (`home/progress.rs`). After each `HomeData` arrives, one `rune::task` worker reads, for every row with a guide, `<guide.dir>/fragments.json` and `<change>/readstate.json`, and sends back `ReadProgress` per row through `Marks::is_read` on each fragment's `lineKeys`: the same rule as the header's "23 / 41 read". It sends only numbers, so nothing `!Send` crosses threads. An unreadable `readstate.json` counts as nothing read and is left alone: only the Review's launch path moves one aside.
+
+## 6. App: the process runner
+
+`app/src/process/runner.rs` is the only file with `#[allow(clippy::disallowed_methods)]`, on the one function that calls `Command::new`. `app/clippy.toml`'s reason string is updated to name it.
+
+```rust
+pub struct Cicerone { pub bin: PathBuf, pub env: Vec<(OsString, OsString)> }  // $CICERONE_BIN, else `cicerone` on PATH
+pub enum Line { Out(String), Exit { code: Option<i32>, stderr_tail: String } }
+pub struct Job { /* Child, its ChildStdin (the lifeline), mpsc::Receiver<Line> */ }
+impl Cicerone { pub fn spawn(&self, args: &[&str], waker: Waker) -> io::Result<Job>; }
+impl Job {
+    pub fn drain(&mut self) -> Vec<Line>;            // poll: never blocks
+    pub fn cancel(&mut self);                        // closes stdin; idempotent
+    pub fn kill(&mut self);                          // Child::kill, for a child that ignored the lifeline
+}
+```
+
+- **It can only start `cicerone`.** The program is `Cicerone.bin`; callers pass arguments, as an array. No shell, no other binary, so the app still never runs an agent CLI (the invariant in CLAUDE.md is reworded, not relaxed: amendment 34).
+- **Off the UI thread.** `spawn` starts the child with piped stdin, stdout and stderr and two threads: one reads stdout by line into the channel and calls the waker; one drains stderr, keeping its last 4 KiB. `Exit` is sent once, after stdout closes and the child is reaped. Handlers and `poll` only call `drain`.
+- **Line-delimited JSON, parsed by the caller.** `Runs` parses each line as the generated `Event`; `Home`, `Setup` and the config report parse their single line as `HomeData`, `DoctorReport` and `ConfigReport`. A line that does not parse fails that job with "cicerone printed something this app does not understand (version mismatch?)" and the line's first 200 characters; it is never skipped.
+- **Arguments for a generation:** `generate <url> --events --lifeline --provider <p> [--model <m>]`.
+- **Cancel** closes the lifeline (§3.4); the core stops the agent CLI and exits 9. If no `Exit` arrives within 5 s the runner calls `kill`. The run becomes `Cancelled` when `Exit` arrives.
+- **Quitting** calls `runs.cancel_all(2 s)` after the writer's flush: every lifeline is closed, the app waits up to 2 s for the exits, then kills what is left. **Running generations do not survive the app.** If the app crashes, the pipes close with it and the same cancel happens. A generation worth keeping through a quit is started from the terminal.
+- **Stage to step** (`Run::apply`): `resolve`, `clone`, `diff` → 1 "Gathering the PR"; `ticket` → 2 "Finding the ticket"; `worktree` → 3 "Checking out the head read-only"; `agent` → 4 "Writing the guide"; `validate`, `repair` → 5 "Checking every changed line is covered"; `write` after `agent` → 6 "Opening the guide" (`gather` also emits `write`, before `agent`, which stays in step 3). A step's detail is the latest `progress.message` of its stages, replaced by the latest `activity.text` while step 4 is current. `warning` messages are listed under the steps.
+
+## 7. Guide state per row
+
+`row_state`, first match wins. `guide`, `headSha` and `commitsBehind` are the core's; read progress is the app's.
+
+| #   | Condition                                           | State and detail                                                                               | Action                       |
+| --- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------- |
+| 1   | A `Queued` or `Running` run for the row             | "Generating · <step label>", "step n of 6 · 1 min 20 s"; "Queued" while queued                 | View progress                |
+| 2   | `guide` is null                                     | "No guide yet"; a `Failed` run adds "Last attempt failed" and its message                      | Generate                     |
+| 3   | `headSha` is known and differs from `guide.headSha` | "New commits since your guide", "2 commits" (`commitsBehind`), or "The head changed" when null | Update guide                 |
+| 4   | Read progress is known and `read == total`          | "Read · review not submitted", "22 / 22 read"                                                  | Continue (M5: Submit review) |
+| 5   | Otherwise                                           | "Guide ready · 12 / 34 read", "16 sections · ticket 5/8 met"                                   | Continue                     |
+
+- **Stale means the PR's head on GitHub is not the guide's head.** It is a comparison of two SHAs the core supplies; the app does no git.
+- **"n of your read lines changed" needs M5.** Knowing it means diffing the new head and matching line keys, which is `refresh`'s job (architecture §5.10). Until M5 the detail is the commit count alone.
+- **Update guide, before M5,** runs `generate` on the PR, which gathers the new head and writes a new guide beside the old one. Ticks carry over by line key (amendment 17), but it is a new agent session and every section is rewritten. M5 switches the action to `cicerone refresh`.
+- **Submit review is M5's.** M3b shows state 4 and keeps the action Continue; M5 swaps the action and adds the draft-comment count.
+- **"about 2 min to generate"** in the mockup's No-guide row is not built: nothing measures it. The detail line is empty.
+- **A branch guide** (`source.kind: branch`) appears only under All guides, in state 4 or 5; M3b has no staleness for it.
+- **A closed or merged PR** keeps its row under All guides with the state appended to the first line ("merged"); rule 3 still applies if its head moved.
+
+## 8. Data flow
+
+**Launch.** `app_with` starts two jobs at once: `cicerone doctor --json` and `cicerone prs --json --cached`. The cached list paints Home in the time it takes Node to start; nothing is fetched yet. When it answers, the app starts `cicerone prs --json` (the fetch) and the read-progress worker. With a guide argument the same jobs run behind the Review.
+
+| Tab              | Rows                           | Source of truth                                        | Empty state                                                                             |
+| ---------------- | ------------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Review requested | `lists` has `review-requested` | `gh search prs --review-requested=@me`                 | "No reviews requested of you"                                                           |
+| Mine             | `lists` has `mine`             | `gh search prs --author=@me`                           | "You have no open pull requests"                                                        |
+| Watched repos    | `lists` has `watched`          | `gh api repos/…/pulls` per `config.watchedRepos`       | No repos configured: "Add repositories to watch" and Edit; else "No open pull requests" |
+| All guides       | `guide` is not null            | `guides/*/*/latest.json` on this Mac; needs no network | "No guides yet. Paste a pull request above"                                             |
+
+**Refresh cadence.** A fetch runs: after the cached list at launch; on Refresh; on arriving at Home when the last fetch started more than 5 minutes ago; every 5 minutes while Home is the screen. Never while a Review is open, and never two at once. After a generation ends, `cicerone prs --json --cached` re-joins the disk so the row shows its guide without a fetch.
+
+**Cost of a fetch.** Two search calls (GitHub allows 30 a minute), one list call per watched repo, and one detail call per PR whose `updatedAt` moved: about 20 calls cold for the mockup's 16 PRs, 3 to 5 warm, against 5 000 an hour.
+
+**Performance rules.** The app reads no list from disk itself and makes no network call: both go through `cicerone prs`. Rows are a `virtual_rows` list. JSON parsing of `HomeData` happens on the reader thread's line, handed over parsed; read progress is computed on a worker. Nothing on Home blocks a frame.
+
+## 9. The toast
+
+- **When:** a run ends as `Done` or `Failed`, on any screen. Not for `Cancelled`, and not for `Done` while that run's Progress screen is showing (it opens the guide directly instead).
+- **What:** "Guide ready · #3788 Move scene numbering into the script parser" or "Generation failed · #3788 …".
+- **Click:** `Done` → `open_guide(guide_dir)` (flushing and closing any open Review first). `Failed` → that row's Progress screen, which shows the error and "Try again".
+- **Lifetime:** `Done` leaves after 8 s or on its close button; `Failed` stays until clicked or closed. At most three show, newest at the bottom; older ones wait.
+- **Where:** bottom right, above the content. Keys `toast-<id>`, `toast-<id>/close`.
+
+Placement, stacking and the close affordance are not in either mockup: see §13.
+
+## 10. First launch
+
+There is no stored "first launch" flag. Setup shows first whenever `doctor` reports `ready: false`, and never otherwise; Home's status link opens it at any time.
+
+- Each tool is one row of the Start mockup: a dot (green ready, amber needs attention, grey optional and absent), the name, the version or account, and the hint command as selectable text. The app runs none of the hints.
+- "Check again" reruns `cicerone doctor --json`. "Continue" goes Home even when not ready: All guides works offline and signed out.
+- **`cicerone` itself missing** (`spawn` fails with not-found): Setup shows one row, "cicerone is not on PATH", with the install command and the `CICERONE_BIN` override. A guide passed as an argument still opens, since reading needs no process.
+
+## 11. Error states
+
+| Situation                                    | Where it shows                                                                                                                                                        | What the reviewer can do                         |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `gh` not signed in (`signed-out`)            | Banner on the three GitHub tabs: "gh is not signed in. Run `gh auth login`"; setup status turns amber. Cached rows stay, marked with their `fetchedAt`                | Setup; Refresh. All guides is unaffected         |
+| Rate limited (`rate-limited`)                | Banner: "GitHub rate limit reached. Showing the list from 12:04". The 5-minute timer keeps running; nothing retries faster                                            | Refresh later                                    |
+| Offline (`offline`)                          | Banner: "Can't reach GitHub. Showing the list from 12:04"                                                                                                             | Refresh. Continue works on every existing guide  |
+| A watched repo that 404s (`not-found`)       | Banner on Watched naming the repo; the other repos' rows still show                                                                                                   | Edit                                             |
+| `prs` itself fails (non-zero exit, bad line) | `Fetch::Failed`: a banner on every tab with the stderr tail; the last `HomeData` stays                                                                                | Refresh                                          |
+| Invalid `config.json`                        | The same banner, with the core's message (file and key) and Edit                                                                                                      | Edit, then Refresh                               |
+| Generation fails                             | The row returns to its previous state with "Last attempt failed"; a toast; Progress shows the failed step, the `error` message and code, the stderr tail, "Try again" | Try again; Setup when the code is `prerequisite` |
+| Generation cancelled                         | The row returns to its previous state, with no note and no toast                                                                                                      | —                                                |
+| A guide on disk whose PR 404s                | The row stays under All guides with `state: unknown`, shown as "not on GitHub"; rule 3 cannot fire (`headSha` is null)                                                | Continue reading; no Update                      |
+| A guide that fails to load                   | M3's Problem screen, with "← All PRs"                                                                                                                                 | Back; Generate from its row                      |
+| No `cicerone`, or Node missing               | Setup (§10)                                                                                                                                                           | Install, Check again                             |
+
+A banner's text is the core's `message`; the app adds only the time. The wording above is the intent, not a second copy the app holds.
+
+## 12. Tests
+
+Per [testing.md](./testing.md): named entities, seen failing, no skippable bodies, never an assertion on model output.
+
+### Core e2e (fake `gh`, real `git`)
+
+New recordings under `core/e2e/fakes/recordings/`, each with its README line: `prs-lists` (both searches, one watched repo, the detail and compare calls), `prs-signed-out`, `prs-rate-limited`, `prs-offline`, `prs-watched-404`, `doctor-ready`, `doctor-gh-signed-out`, `generate-clone` (`generate-pr` plus a `gh repo clone` entry), `generate-hang` (a `claude` entry with the new `hang` flag: the fake logs the call, then sleeps until it is signalled). The fake gains one optional recording field, `cloneFrom`: before replying, it runs the real `git clone --no-checkout <cloneFrom> <last argument>` and copies the fixture's `origin` wiring, so a recorded `gh repo clone` leaves a real clone.
+
+| File                  | Asserts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prs.e2e.ts`          | The ids in each list, by name; a PR in two lists is one row with both `lists`; after `generate` on the fixture PR, that row's `guide.headSha` is the fixture head and `guide.dir` the directory `generate` reported; with the recorded PR head moved, `commitsBehind` is the recorded `ahead_by`; a second run makes no detail call for a PR whose `updatedAt` is unchanged (the fake's call log); `--cached` makes no `gh` call at all and still shows a guide written since; `cache/home.json` equals stdout |
+| `prsFailures.e2e.ts`  | Each failure scenario: exit 0, that list's `problem.code`, the other lists intact, the failed list's rows equal to the cache's; a guide whose PR 404s is a row with `state: unknown` and its `guide`; an unparsable change directory is skipped and the rest listed                                                                                                                                                                                                                                            |
+| `doctor.e2e.ts`       | `ready` and each tool's `installed`/`signedIn` for `doctor-ready`; `gh` signed out → `ready: false` and the `gh auth login` hint; with `codex` absent from `PATH`, `installed: false` and `ready` still true; the call log holds no agent call other than `--version` and the status commands                                                                                                                                                                                                                  |
+| `config.e2e.ts`       | `--init` on an empty home writes a file that parses to the defaults and prints its path; a second `--init` leaves an edited file byte-identical; an invalid `watchedRepos` entry exits 2 naming the key                                                                                                                                                                                                                                                                                                        |
+| `lifeline.e2e.ts`     | `generate --events --lifeline` with `generate-hang`: closing stdin yields a last event `error`/`cancelled`, exit 9, no `guide.json`, and the fake's process is gone; without `--lifeline`, a closed stdin changes nothing (`generate-pr` completes)                                                                                                                                                                                                                                                            |
+| `managedClone.e2e.ts` | With no clone and `generate-clone`: a `progress` event with stage `clone`, `repos/raininglemons__cicerone` exists, the call log holds the `gh repo clone` argv; a second run makes no clone call; `config.repos` pointing at the fixture clone is used instead (no clone call); an existing worktree's own clone wins over `config.repos`                                                                                                                                                                      |
+
+Unit tests, only for the intricate pure pieces: `joinRows` (two lists, a guide with no listed PR, order), `classifyGhFailure` (each code, from recorded stderr text).
+
+### App, headless
+
+The suite keeps M3's shape: one binary, real files written by the built core. New in `tests/app/support.rs`: `home_fixture(scenario)` builds a `Launch` whose `home` is a fresh directory, whose `cicerone.bin` is the built `core/dist/cli.js`, and whose `cicerone.env` sets `PATH` (fakes first), `CICERONE_HOME`, `FAKE_SCENARIO`, `FAKE_LOG` and `FAKE_VARS`. The environment travels in `Launch`, never through `std::env::set_var`, because the tests share a process. A combined scenario `home` holds the `prs-lists` recordings and `generate-pr`'s. Tests wait by stepping frames until a named element appears, bounded, as M3's test 9 does.
+
+| #   | Test                                                        | Asserts                                                                                                                                                                                     |
+| --- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H1  | no argument opens Home with the lists                       | The `row-*` keys under each tab equal the scenario's ids by name; the tab counts beside them                                                                                                |
+| H2  | a guide argument still opens the guide, and All PRs returns | `title` is the fixture PR's; tapping `all-prs` shows `tab-guides`; the row for that guide reads "Guide ready"                                                                               |
+| H3  | each row shows its state and one action                     | For five named rows of a prepared home (no guide; guide part read; guide all read; guide with the PR head moved; a branch guide): the state text and the action label of each               |
+| H4  | Generate runs cicerone and the row follows it               | Tapping the no-guide row's action: the row reads "Generating" with a step label; later it reads "Guide ready"; the fake call log holds `generate`'s `claude` call with the picked `--model` |
+| H5  | a finished generation shows a toast that opens the guide    | After H4's run ends on Home: a `toast-*` naming the PR; tapping it shows that guide's `title`                                                                                               |
+| H6  | two generations run at once, each with its own progress     | Two rows read "Generating" at the same frame; both later read "Guide ready"; with `MAX_RUNNING` set to 1 by the test, the second reads "Queued" until the first ends                        |
+| H7  | Cancel stops the agent and writes no guide                  | With the `hang` recording: View progress, Cancel; the row is back to "No guide yet"; no `guide.json`; the fake `claude` process is gone                                                     |
+| H8  | pasting a PR opens its guide or starts one                  | `owner/repo#n` for a PR with a guide shows its `title`; for one without, Progress with step 1 current; "not a pr" shows `pr-input-error` and the call log gains nothing                     |
+| H9  | a signed-out gh keeps the cached list and says why          | After a good fetch, relaunch under `prs-signed-out`: the same row ids, `list-problem` naming `gh auth login`, and All guides without a banner                                               |
+| H10 | setup shows first when not ready                            | Under `doctor-gh-signed-out`: the Setup screen with the `gh` hint; `continue` shows Home                                                                                                    |
+| H11 | the filter and the keys choose a row                        | Typing a title word leaves exactly the named row; ↓ ↓ Enter opens the second visible row's guide                                                                                            |
+| H12 | ticks made in a guide show on Home                          | Open a guide, tick a named fragment, `all-prs`: the row reads "1 / 15 read"                                                                                                                 |
+
+Unit tests beside their modules: `row_state` (each rule, and the order when two apply), `parse_target` (both forms, trailing path, rejects), `Run::apply` (the early `write`, activity as step 4's detail), the runner (lines split across reads, `Exit` after the last line, `cancel` twice).
+
+Every assertion is seen failing against a deliberate break, listed in the merge record as app-architecture §7 does.
+
+## 13. Tasks
+
+Each task owns its files; no two tasks of the milestone edit the same file. K1 and P1 create stubs so later tasks replace files wholesale. "After" is a merge-order dependency; everything else runs in parallel.
+
+| Task | Scope                                                                                                                                                                                                                                                                       | Owns                                                                                                                                                                                                                                                                                     | After          | Tests                                                                     |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------- |
+| K1   | Core contract: `HomeData`, `DoctorReport`, `ConfigReport`, the three `Config` keys, `Stage.clone`, `ErrorCode.cancelled` and exit 9; `cli.ts` dispatch, usage text and the `--lifeline` hook; stubs for the three commands, `runners/lifeline.ts` and `runners/children.ts` | `core/src/schema/{HomeData,DoctorReport,ConfigReport,Config,Event,emitJsonSchema}.ts`, `core/schema/*.json`, `core/src/errors/exitCode.ts`, `core/src/cli.ts`; creates the stubs                                                                                                         | —              | `yarn gate:core`; the schema emission test                                |
+| K2   | `cicerone prs`                                                                                                                                                                                                                                                              | `core/src/commands/prs.ts`, `core/src/home/**`, `core/e2e/prs.e2e.ts`, `core/e2e/prsFailures.e2e.ts`, `recordings/prs-*/**`                                                                                                                                                              | K1             | `prs.e2e.ts`, `prsFailures.e2e.ts`; `joinRows`, `classifyGhFailure` units |
+| K3   | `cicerone doctor` and `cicerone config`                                                                                                                                                                                                                                     | `core/src/commands/{doctor,config}.ts`, `core/src/doctor/**`, `core/e2e/{doctor,config}.e2e.ts`, `recordings/doctor-*/**`                                                                                                                                                                | K1             | `doctor.e2e.ts`, `config.e2e.ts`                                          |
+| K4   | Lifeline and managed clone: child tracking, cancel, `locateRepo`'s order, the `clone` stage; the fake's `cloneFrom` and `hang`                                                                                                                                              | `core/src/runners/{children,lifeline,spawnLines,spawnCollect}.ts`, `core/src/change/{locateRepo,managedClone}.ts`, `core/src/commands/gather.ts`, `core/e2e/fakes/fake-cli.js`, `core/e2e/{lifeline,managedClone}.e2e.ts`, `recordings/generate-clone/**`, `recordings/generate-hang/**` | K1             | `lifeline.e2e.ts`, `managedClone.e2e.ts`                                  |
+| K5   | The combined `home` scenario and the recordings README lines for every new scenario                                                                                                                                                                                         | `recordings/home/**`, `recordings/README.md`                                                                                                                                                                                                                                             | K2, K3, K4     | Used by the app suite                                                     |
+| P1   | App foundations: `Launch`, `app_with`, `Source::Home`, the new `State` and `Phase`, `poll` and `on_quit` wiring, stubs for every new module with §5's and §6's signatures, the `clippy.toml` reason, `shell.rs` dispatching on `Phase`                                      | `app/src/{lib,main,state}.rs`, `app/src/guide/locate.rs`, `app/src/view/shell.rs`, `app/clippy.toml`; creates the stubs                                                                                                                                                                  | K1             | M3's suite still green; `locate` units updated                            |
+| P2   | The process runner                                                                                                                                                                                                                                                          | `app/src/process/**`                                                                                                                                                                                                                                                                     | P1             | Runner units, with `bin` set to `/bin/cat` or a script fixture            |
+| P3   | Runs: `Runs`, `Run::apply`, the queue, cancel, `cancel_all`                                                                                                                                                                                                                 | `app/src/runs.rs`                                                                                                                                                                                                                                                                        | P1             | `Run::apply` and queue units                                              |
+| P4   | Home model: `Home`, `row_state`, `parse_target`, read progress, fetch and cadence                                                                                                                                                                                           | `app/src/home/**`                                                                                                                                                                                                                                                                        | P1             | `row_state`, `parse_target` units                                         |
+| P5   | Home screen view and its keys                                                                                                                                                                                                                                               | `app/src/view/home.rs`, `app/src/components/{banner,tabs}.rs`, `app/src/keys.rs`                                                                                                                                                                                                         | P1             | —                                                                         |
+| P6   | Setup and Progress views                                                                                                                                                                                                                                                    | `app/src/view/{setup,progress}.rs`, `app/src/setup.rs`                                                                                                                                                                                                                                   | P1             | —                                                                         |
+| P7   | Navigation and toast: "← All PRs" in the sidebar and on the problem screen, `Toasts`, the toast view                                                                                                                                                                        | `app/src/view/{sidebar,problem,toast}.rs`, `app/src/toasts.rs`                                                                                                                                                                                                                           | P1, mockup M-1 | —                                                                         |
+| P8a  | The headless tests H1–H12 and `home_fixture`, written from this document; they compile and fail until the views land                                                                                                                                                        | `app/tests/app/{home,generation,setup}.rs`, `app/tests/app/support.rs`, `app/tests/app/main.rs`                                                                                                                                                                                          | P1, K5         | H1–H12                                                                    |
+| P8b  | See it fail: one break per assertion, fixes to tests that could not fail, the list for the merge record                                                                                                                                                                     | `app/tests/app/**` (same owner as P8a)                                                                                                                                                                                                                                                   | P2–P7, K2–K4   | The break list                                                            |
+| D1   | Docs that live outside `docs/`: CLAUDE.md's layout line for `app/` ("Never runs an agent CLI; starts only `cicerone`"), AGENTS.md if it mirrors it                                                                                                                          | `CLAUDE.md`, `AGENTS.md`                                                                                                                                                                                                                                                                 | —              | `yarn format:check`                                                       |
+
+- **Parallel sets.** K2, K3 and K4 after K1. P2, P3, P4, P5 and P6 after P1; P7 after P1 and its mockup. The core and app halves run side by side once K1 has merged (P1 needs the regenerated schema).
+- `shell.rs`, `state.rs` and `lib.rs` are P1's alone: the views P5–P7 fill are stubs P1 already dispatches to, and the model types P2–P4 fill are stubs P1 already wires into `poll` and `on_quit`. Nobody else edits those three files.
+- P8a stays on its branch, rebased as tasks land, and merges with P8b, so `main` is never red (as M3's T4a and T4b).
+- **Done when** `yarn gate` is green with H1–H12 passing, and (owner, on the Mac) Home lists the real review queue, a PR pasted from a repo with no local clone generates and opens, two generations run at once, and Cancel leaves no `claude` process behind.
+
+### Small mockups to approve before building
+
+Home and Start are approved. These pieces are in neither and are more than a banner or a button; each needs a small wireframe first (agent-workflow §1). None blocks the core tasks, P1–P4 or P8a's non-visual tests.
+
+| #   | Piece                                                                                                                                     | Blocks |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| M-1 | The toast: placement, stacking of several, the close affordance, the failed variant (§9)                                                  | P7     |
+| M-2 | Home's banners and empty states: the list-problem banner over cached rows, the four empty tabs, the loading state before the first answer | P5     |
+| M-3 | Setup and Progress as full screens: Start shows them as panels beside a form that Home replaced; also the failed step and "Try again"     | P6     |
+| M-4 | "← All PRs" in the sidebar, and the queued and "Last attempt failed" row details                                                          | P5, P7 |
+
+## 14. Amendments
+
+Numbering continues app-architecture.md's.
+
+| #   | Amendment                                                                                                                                                                                                             | Reason                                                                                                                                                      |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 33  | Home and in-app generation are milestone 3b, before Q&A; `doctor`, the first-launch check, generation from the app and the managed clone leave M6, which keeps packaging, signing and `cicerone <pr>` opening the app | Owner, 2026-12-01                                                                                                                                           |
+| 34  | The app starts processes, through one runner module that can start only `cicerone` (app-architecture §2 said M4 would add it; CLAUDE.md says the app "never runs an agent CLI", which still holds)                    | Generation, the lists and the setup check all need the core                                                                                                 |
+| 35  | With no argument the app opens Home, not the newest guide (`Source::Newest` → `Source::Home`; `LoadError::NoGuide` removed)                                                                                           | Home is where a guide is chosen                                                                                                                             |
+| 36  | `generate --lifeline`: stdin end-of-file cancels the run; new `ErrorCode` `cancelled`, exit 9                                                                                                                         | The app must stop an agent run it started, including when it quits or crashes; std offers no SIGTERM and killing only `cicerone` would orphan the agent CLI |
+| 37  | `locateRepo` falls back to the worktree's own clone, `config.repos`, then a managed blobless clone under `CICERONE_HOME/repos/`, made with `gh repo clone`; new `Stage` `clone`                                       | The app has no working directory that is a clone. `gh` clones with the user's own sign-in and protocol                                                      |
+| 38  | The core keeps a cache, `cache/home.json` (the spec's storage is otherwise guides only)                                                                                                                               | Home must paint without the network and survive a signed-out or rate-limited `gh`                                                                           |
+| 39  | `Config` gains `watchedRepos`, `agentChoices` and `repos`; `cicerone config --init` writes the file once                                                                                                              | Decision 3; the picker's entries must not be compiled in; a reviewer with a clone should not get a second one                                               |
+| 40  | The Start mockup's "Open a pull request" form (ticket field, separate model picker) and "Recent guides" are not built; in-app generation uses the detected ticket only (G3)                                           | The Home mockup, approved later, replaces them and has no ticket field. `--ticket` remains on the CLI                                                       |
+| 41  | The mockup's "about 2 min to generate" and "9 of your read lines changed" are not shown in M3b; Submit review shows as a state with the action Continue                                                               | Nothing measures the first; the second and Submit are M5's                                                                                                  |
+
+## 15. Later: Settings
+
+Not POC scope; recorded so M3b's config file does not paint it into a corner. Decision 3 (owner, 2026-12-01): the config file becomes a Settings screen that holds watched repos and two further things.
+
+- **Custom instructions for the agents' tone of voice.** Text the reviewer writes, kept in `config.json`, and put into the generation and Q&A prompts **inside tags, as data**, exactly as PR and ticket text are (spec, Agent adapter contract, rules). It may shape wording; it can never widen tools, turn off validation or change what the code decides. It joins `inputHash`, so changing it regenerates.
+- **Custom reading orders, each with its own prompt.** This is in tension with spec invariant 3, "reading order is derived": today both orders are a plain-code topological sort of the agent's `uses` edges, and the agent never states an order. A custom order would need one of two things: the agent producing a second, named set of edges that the core sorts by the same code; or the agent proposing an order that the core then validates (a permutation of the sections, `context` first, perhaps consistent with `uses`). The first keeps the invariant; the second relaxes it to "validated". **A future design question for the owner, not decided here.** Either way `guide.order` stays the only thing the app reads.
+
+## 16. Open questions for the owner
+
+1. **Quitting with generations running.** Designed: quitting cancels them, with no prompt (§6). The alternative is a confirmation, or letting them finish detached, which needs a way to find a run the app no longer owns. Is silent cancel acceptable for the POC?
+2. **Update guide before M5** runs a full `generate` at the new head: a new session, every section rewritten, ticks kept by line key (§7). The alternative is to show the state and leave the action disabled until M5's `refresh`. Which?
+3. **Blobless managed clone.** `--filter=blob:none` keeps the first clone of a large repo small, at the price of git fetching blobs during the diff and the checkout. If that is slow on Haystack, the fallback is a full clone, or pointing `config.repos` at the existing one. Worth one measurement on the Mac before K4 merges.
+4. **`claude auth status` and `codex login status`** are unverified on the installed versions (§3.2). If either is missing, that tool's sign-in reads "not checked" and the first generation is what reveals it.

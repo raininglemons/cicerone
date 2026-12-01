@@ -29,6 +29,7 @@ The POC is a TypeScript core CLI plus an installable desktop app built with rune
 | Generating the guide, ticket check, reading order, sections split by line, read state, Q&A by resuming the session | Agent-found bug reports (Claude Code `/code-review`, Copilot and Devin already do this) |
 | Posting line comments and the review verdict back to GitHub through `gh` | Merging, editing code from the viewer |
 | A rune desktop app, packaged and signed for macOS; state on disk under `~/.cicerone/` | Shared state, accounts, a hosted server, a web viewer, Windows and Linux packages |
+| A Home screen in the app: PRs awaiting the reviewer, their own, and those in watched repos, each with its guide state; generation started, watched and cancelled from the app (milestone 3b) | A Settings screen; custom reading orders; custom instructions for the agents' tone of voice (recorded as later work in [home-architecture.md](./home-architecture.md) §15) |
 
 **Constraints**
 
@@ -40,15 +41,17 @@ The POC is a TypeScript core CLI plus an installable desktop app built with rune
 
 **App and core**
 
-The work is split at the process boundary. The core owns everything that touches git, `gh`, `acli` or an agent CLI. The app owns display and read state, and never runs an agent CLI itself. They talk through files under `~/.cicerone/` plus streamed JSON lines over stdio.
+The work is split at the process boundary. The core owns everything that touches git, `gh`, `acli` or an agent CLI. The app owns display and read state, and never runs an agent CLI itself: the only program it starts is `cicerone`. They talk through files under `~/.cicerone/` plus streamed JSON lines over stdio.
 
 | Core command (TypeScript) | Writes or streams | App (rune) uses it for |
 | --- | --- | --- |
-| `cicerone generate <pr> [--ticket KEY] --events` | Progress events; then `change.json`, `guide.json`, `fragments.json` under `~/.cicerone/guides/<repo>/<pr>/<head>/` | Opening a PR; a progress screen while generation runs |
+| `cicerone generate <pr> [--ticket KEY] --events [--lifeline]` | Progress events; then `change.json`, `guide.json`, `fragments.json` under `~/.cicerone/guides/<repo>/<pr>/<head>/`. With `--lifeline`, closing its stdin cancels the run | Generating from Home; each row's progress and the progress screen; Cancel |
+| `cicerone prs --json [--cached]` | One JSON line: the PRs awaiting the reviewer, their own, and those in watched repos (through `gh`), joined with the guides on disk; cached in `~/.cicerone/cache/home.json` | The Home screen's lists and each row's guide state |
 | `cicerone ask <guide> --section <id> [--lines path:a-b] --thread <id>` | Streamed `{kind: 'text' \| 'activity' \| 'done'}` lines; thread saved to disk | Q&A under a section, or under selected lines |
 | `cicerone refresh <guide>` | New guide for the new head, with stale sections marked | The "new head" banner |
 | `cicerone submit <guide> --verdict …` | Posts the review through `gh` | The submit dialog |
-| `cicerone doctor --json` | Which of `git`, `gh`, `acli`, `claude`, `codex` are installed and signed in | A setup check on first launch |
+| `cicerone doctor --json` | Which of `git`, `gh`, `node`, `acli`, `claude`, `codex` are installed and signed in | The setup check, shown first whenever something required is missing |
+| `cicerone config --json [--init]` | The path of `~/.cicerone/config.json` and its parsed content; `--init` writes the defaults when the file is absent | Watched repos and their "Edit"; the agent and model picker |
 
 - **Fragments go over as patches.** rune-kit's `FileDiff` and `Hunk` are `#[non_exhaustive]`, so the app can't build them itself. The core writes each fragment as a small unified patch, and the app turns it into a `FileDiff` with `rune_kit::diff::parse`.
 - **One set of types.** The core generates a JSON Schema from its TypeScript types. The app's serde structs are generated from that schema (for example with `typify`), or checked against it in a test.
@@ -146,7 +149,7 @@ Dashed lines go back into the existing session. Solid lines are ordinary hand-of
 
 ## Functional requirements
 
-The POC needs all 19 MUSTs; the SHOULDs can slip. Each MUST traces back to a success criterion in the first section.
+The POC needs all 26 MUSTs; the SHOULDs can slip. Each MUST traces back to a success criterion in the first section; the Home rows (added with milestone 3b: owner, 2026-12-01) serve criteria 1 and 8 from inside the app.
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
@@ -182,6 +185,16 @@ The POC needs all 19 MUSTs; the SHOULDs can slip. Each MUST traces back to a suc
 | U2 | Regenerate only the stale sections by resuming the session with the new diff of those files | SHOULD |
 | **Submit** |  |  |
 | S1 | Post line comments and an approve / request-changes / comment review through `gh` | SHOULD |
+| **Home** |  |  |
+| H1 | List the open PRs that request the reviewer's review, the reviewer's own (kept for self-reviewing agent-written PRs: owner, 2026-12-01), those in watched repos, and every guide on the machine, all through `gh` and the guides on disk | MUST |
+| H2 | Show one guide state per row with exactly one action: no guide → Generate; generating (step, elapsed) → View progress; guide ready, n / m read → Continue; new commits since the guide → Update guide; all read, review not submitted → the state now, Submit review with S1 | MUST |
+| H3 | Start a generation from a row or from a pasted PR URL or `owner/repo#123`, with the agent and model picked in the app, without a local clone of the repo | MUST |
+| H4 | Several generations may run at once; each row shows its own progress; a run can be cancelled, which stops its agent CLI and writes no guide (owner, 2026-12-01) | MUST |
+| H5 | When a generation finishes, a toast says so; clicking it opens that guide (owner, 2026-12-01) | MUST |
+| H6 | A "← All PRs" link at the top of the reader's sidebar returns Home (owner, 2026-12-01); launching the app with a guide still opens that guide | MUST |
+| H7 | Check `git`, `gh`, `node`, `acli`, `claude` and `codex` with `cicerone doctor`; show the setup check first when a required one is missing or signed out, and from Home at any time | MUST |
+| H8 | Watched repos come from `~/.cicerone/config.json`; the list's "Edit" opens the file (owner, 2026-12-01) | SHOULD |
+| H9 | Keep the last lists on disk and show them, with the reason, when `gh` is signed out, rate limited or offline; filter the rows; ↑ ↓ Enter and ⌘L from the keyboard | SHOULD |
 
 ## What to borrow from ai-pr-review
 
@@ -269,6 +282,19 @@ The biggest risk is that the agent's `uses` edges are wrong, which would make bo
 | 14 | Line annotations holding long Q&A threads may make the diff list jump as rows change height | Collapse a thread to its latest answer inside the diff and open the full thread in a side panel; check in milestone 4 |
 | 15 | The installed app needs Node and `cicerone` on the machine | `cicerone doctor` on first launch says what's missing; porting the core to Rust stays an option once the POC proves the idea |
 
+**Home and in-app generation risks** (milestone 3b; design in [home-architecture.md](./home-architecture.md))
+
+| # | Risk | How the POC handles it |
+| --- | --- | --- |
+| 16 | An app started from Finder gets a short `PATH`, without the directories that hold `node`, `cicerone`, `gh` and the agent CLIs | Until milestone 6 the app is started from a terminal and inherits its `PATH`; `CICERONE_BIN` names the core. Milestone 6 settles how the packaged app finds them |
+| 17 | Several generations at once share one clone and the reviewer's plan limits | At most three run, the rest queue; each change has its own worktree; a failed run says why on its row and can be retried |
+| 18 | A cancelled or abandoned generation leaves an agent CLI running and spending | The app holds each run's stdin as a lifeline; closing it (Cancel, quit or a crash) makes the core stop the agent CLI. Running generations do not survive the app |
+| 19 | The first generation in a repo with no local clone must clone it, which is slow for a large repo | A blobless clone through `gh repo clone` under `~/.cicerone/repos/`, or an existing clone named in `config.json`; measure on Haystack |
+| 20 | GitHub's search API allows 30 calls a minute, and each PR's head and counts cost one more call | Two searches and one call per watched repo per refresh, every 5 minutes at most; a PR's details are fetched again only when its `updatedAt` moved; a rate-limited refresh shows the cached list |
+| 21 | The row's "New commits" state can say how many commits, but not how many read lines changed, before milestone 5 | Show the commit count only; "Update guide" regenerates at the new head until `refresh` exists, and ticks carry by line key |
+| 22 | Custom reading orders (a later Settings screen) conflict with invariant 3: order is derived in plain code from `uses`, never stated by the agent | Not POC scope. A design question for later: extra agent-written edges sorted by the same code, or an agent-proposed order the core validates |
+| 23 | `claude` and `codex` may have no command that reports sign-in without a model call | `doctor` asks only the CLI's own status command and reports "not checked" when there is none; it never reads credential files |
+
 ## Build order
 
 Build headless first and judge the guide as JSON on the acceptance PR. The viewer only gets built once the ordering is shown to work (the gate after milestone 2).
@@ -280,8 +306,13 @@ Build headless first and judge the guide as JSON on the acceptance PR. The viewe
       - **Gate:** if the order is wrong, fix question 1 (seed `uses` from the import graph) before going on.
 3. **rune app, read-only.** Scaffold with `rune-cli new`, pin the rune rev, and generate the serde types from the core's JSON Schema. Opens a guide folder and shows the summary, ticket check, and sections whose fragments render in rune-kit's `DiffView`. Has the strategy toggle and read ticks for sections and fragments, saved to `readstate.json`.
       - Done when: the acceptance PR can be read end to end, ticking every fragment; ticks survive a relaunch; and headless PNG renders of the summary and one section are checked in as references.
+
+**3b. Home and in-app generation** (owner, 2026-12-01: moved here from milestone 6, ahead of Q&A). With no argument the app opens Home: the review queue, the reviewer's own PRs, watched repos and every guide, each row with its guide state and one action. Generation starts from a row or a pasted PR, several at once, each cancellable, with a toast when one finishes. The setup check runs `cicerone doctor`. The core gains `cicerone prs`, `doctor`, `config`, `generate --lifeline` and a managed clone. Design and tasks: [home-architecture.md](./home-architecture.md).
+
+- Done when: on the owner's Mac, Home lists the real review queue; a PR pasted from a repo with no local clone generates and opens; two generations run at once; Cancel leaves no agent process behind; and "← All PRs" returns from the reader.
+
 4. **Q&A in the app.** Line selection and section-level ask call `cicerone ask`, the stream renders as a line annotation, and threads persist. Check risk 14. `cicerone ask` is an ACP client (owner, 2026-12-01), so any agent that speaks ACP can answer. Start with a spike that settles two things: an ACP agent can load the session the CLI wrote the guide in (invariant 7 and rule 5), and the Claude bridge runs the unmodified `claude` on the user's own sign-in without touching tokens (Constraints). If the Claude bridge fails either, Claude Q&A stays on `claude --resume` and ACP serves the other agents.
       - Done when: a question like "what did `AuthClient` stop doing?" gets an answer citing the right lines, with no ticket or summary pasted into the prompt.
-5. **Updates and submit.** `cicerone refresh` marks stale sections and carries read state forward by content; the app shows a new-head banner. Draft comments live as line annotations and go to GitHub through `cicerone submit`.
-6. **Install.** A first-launch screen runs `cicerone doctor`. Package and sign a macOS `.app` with `cargo-packager`, and start generation from the app with a PR URL.
+5. **Updates and submit.** `cicerone refresh` marks stale sections and carries read state forward by content; the app shows a new-head banner. Draft comments live as line annotations and go to GitHub through `cicerone submit`. Home's "Update guide" switches to `refresh` and says how many read lines changed; its "Submit review" action is wired (H2).
+6. **Install.** Package and sign a macOS `.app` with `cargo-packager`; `cicerone <pr-url>` opens the app on the guide; settle how the packaged app finds the CLIs (risk 16). The setup check and generation from the app arrived in milestone 3b.
       - Done when: the signed app runs on a second Mac that has only the CLIs installed, and reviews the acceptance PR start to finish.

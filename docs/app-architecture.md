@@ -2,7 +2,7 @@
 
 The design for the read-only rune app in `app/`. Requirements live in [spec.md](./spec.md) (R1–R5, risks 11–15); the files the app reads are defined in [architecture.md](./architecture.md) §3 and their shapes in `core/src/schema/`. This document never restates a shape. Where it departs from the spec or from architecture.md, the departure is listed under [Amendments](#10-amendments).
 
-Scope of M3: the Overview and Reader screens of the approved mockups, and expanding context around a fragment (R5, built after M3's tasks: amendment 30, §6 "Expanding context"). Not in M3: the Ask button and Q&A panel (M4), Submit and the new-head banner (M5), first launch (M6), and noticing a regenerated guide or a newer head while the app is open (M5, §5).
+Scope of M3: the Overview and Reader screens of the approved mockups, and expanding context around a fragment (R5, built after M3's tasks: amendment 30, §6 "Expanding context"). Not in M3: Home, first launch and generation from the app (M3b, [home-architecture.md](./home-architecture.md)), the Ask button and Q&A panel (M4), Submit and the new-head banner (M5), packaging (M6), and noticing a regenerated guide or a newer head while the app is open (M5, §5).
 
 ## 1. What the spike proved
 
@@ -21,13 +21,13 @@ Run in the Linux sandbox (2 CPUs, no GPU, rustc 1.97.0) on 2026-12-01. The spike
 
 ## 2. Core and app
 
-| Concern                                                     | Owner | Notes                                                                                                                                        |
-| ----------------------------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Order, allocation, coverage, patches, line keys, `alsoIn`   | core  | The app reads `guide.order` and `Fragment.lineKeys`; it never sorts sections or hashes a line                                                |
-| Fragment and section ticks, progress                        | app   | Derived from line marks (architecture §5.2)                                                                                                  |
-| Which fragment an evidence span or an `alsoIn` id points at | app   | A lookup over the parsed patches, for navigation only                                                                                        |
-| Process spawning                                            | core  | The app spawns nothing in M3. `app/clippy.toml` disallows `std::process::Command::new`; M4 adds one runner module with the single `#[allow]` |
-| Files written                                               | app   | `readstate.json` only (through a temp file beside it; and `readstate.json.bad`, or `.<n>.bad`, when it moves an unreadable one aside)        |
+| Concern                                                     | Owner | Notes                                                                                                                                                                                                 |
+| ----------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Order, allocation, coverage, patches, line keys, `alsoIn`   | core  | The app reads `guide.order` and `Fragment.lineKeys`; it never sorts sections or hashes a line                                                                                                         |
+| Fragment and section ticks, progress                        | app   | Derived from line marks (architecture §5.2)                                                                                                                                                           |
+| Which fragment an evidence span or an `alsoIn` id points at | app   | A lookup over the parsed patches, for navigation only                                                                                                                                                 |
+| Process spawning                                            | core  | The app spawns nothing in M3. `app/clippy.toml` disallows `std::process::Command::new`; M3b adds one runner module with the single `#[allow]`, which can start only `cicerone` (home-architecture §6) |
+| Files written                                               | app   | `readstate.json` only (through a temp file beside it; and `readstate.json.bad`, or `.<n>.bad`, when it moves an unreadable one aside)                                                                 |
 
 ## 3. Crate layout
 
@@ -146,7 +146,7 @@ A worktree file is read (`highlight::read_heads`, amendment 32) only when it is 
 ### Finding and loading a guide — `guide::locate`, `guide::load`
 
 1. `cicerone-app <path>`: a directory holding `guide.json` is a guide dir and its parent is the change dir; one holding `latest.json` is a change dir and the guide dir is `<path>/<headSha>`. Anything else → `Missing`.
-2. No argument (`Source::Newest`): the change dir under `$CICERONE_HOME/guides/*/*/` (default `~/.cicerone`) whose `latest.json` was modified last. None → `NoGuide`.
+2. No argument (`Source::Newest`): the change dir under `$CICERONE_HOME/guides/*/*/` (default `~/.cicerone`) whose `latest.json` was modified last. None → `NoGuide`. M3b replaces this with the Home screen (home-architecture §4, amendment 35).
 3. `load` reads the four files with the generated types and rejects a `guide.changeHead` or `fragments.changeHead` that differs from the directory name (`HeadMismatch`): a state that mixes two heads is never shown.
 4. Every `Fragment.sectionId` must be the id of a section in `guide.sections` or a `ToolSection` value; otherwise `Invalid` on `fragments.json`. A fragment the app has nowhere to show is never dropped silently (R1).
 5. Every patch is parsed once here (`rune_kit::diff::parse`); a patch that does not yield exactly one `FileDiff` is `Invalid`.
