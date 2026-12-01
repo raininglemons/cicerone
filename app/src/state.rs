@@ -105,6 +105,7 @@ impl Review {
         self.reader.diff.set_collapsed(file, read);
     }
 
+    /// The sidebar ring's only action, so a tick also moves on to the next unread section.
     pub fn set_section_read(&mut self, section: SectionRef, read: bool) {
         let fragments = self.guide.fragments(section);
         let count = fragments.len();
@@ -118,6 +119,17 @@ impl Review {
             for file in 0..count {
                 self.reader.diff.set_collapsed(file, read);
             }
+        }
+        if !read {
+            return;
+        }
+        let order = self.guide.order(self.strategy);
+        let next = next_unread(order, section, |s| {
+            let (read, all) = self.section_progress(s);
+            read == all
+        });
+        if let Some(next) = next {
+            self.open(next);
         }
     }
 
@@ -205,6 +217,20 @@ impl Review {
     }
 }
 
+/// The first section after `ticked` in `order`, wrapping to the top, that is not read.
+fn next_unread(
+    order: &[SectionRef],
+    ticked: SectionRef,
+    is_read: impl Fn(SectionRef) -> bool,
+) -> Option<SectionRef> {
+    let after = order.iter().position(|&s| s == ticked).map_or(0, |i| i + 1);
+    order[after..]
+        .iter()
+        .chain(&order[..after])
+        .copied()
+        .find(|&s| !is_read(s))
+}
+
 fn line_keys(fragment: &Fragment) -> impl Iterator<Item = &str> {
     fragment.line_keys.iter().map(|k| k.as_str())
 }
@@ -219,7 +245,15 @@ fn looks_like_test(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::looks_like_test;
+    use super::{looks_like_test, next_unread};
+    use crate::guide::SectionRef::{self, Guide, Tool};
+    use crate::schema::ToolSection;
+
+    const ORDER: [SectionRef; 4] = [Guide(2), Guide(0), Guide(1), Tool(ToolSection::Unexplained)];
+
+    fn read_except(unread: &[SectionRef]) -> impl Fn(SectionRef) -> bool {
+        move |s| !unread.contains(&s)
+    }
 
     #[test]
     fn a_test_file_name_or_directory_looks_like_a_test() {
@@ -245,5 +279,26 @@ mod tests {
         ] {
             assert!(!looks_like_test(path), "{path}");
         }
+    }
+
+    #[test]
+    fn the_next_unread_section_after_the_ticked_one_opens() {
+        let next = next_unread(
+            &ORDER,
+            Guide(0),
+            read_except(&[Guide(2), Tool(ToolSection::Unexplained)]),
+        );
+        assert_eq!(next, Some(Tool(ToolSection::Unexplained)));
+    }
+
+    #[test]
+    fn with_none_after_it_the_first_unread_from_the_top_opens() {
+        let next = next_unread(&ORDER, Guide(1), read_except(&[Guide(0)]));
+        assert_eq!(next, Some(Guide(0)));
+    }
+
+    #[test]
+    fn with_every_section_read_nothing_opens() {
+        assert_eq!(next_unread(&ORDER, Guide(1), read_except(&[])), None);
     }
 }
