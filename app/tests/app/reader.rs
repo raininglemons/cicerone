@@ -1,8 +1,8 @@
 use serde_json::Value;
 
 use crate::support::{
-    Fixture, Tick, added_row, flush, is_shown, open_section, read_tick, reveal_fragment,
-    reveal_new_line, shows_lines, tap, text, tick, tick_fragment,
+    Fixture, Rt, Tick, added_row, element, flush, holds, is_shown, open_section, press, read_tick,
+    reveal_fragment, reveal_new_line, shows_lines, tap, text, tick, tick_fragment,
 };
 
 const MANAGER: &str = "src/net/ConnectionManager.ts";
@@ -119,4 +119,54 @@ fn a_changed_line_reopens_a_read_fragment() {
         "the untouched fragment stays collapsed"
     );
     assert_eq!(tick(&rt, &read_tick(notes)), Tick::Checked);
+}
+
+#[test]
+fn a_check_renders_inline_code() {
+    let fixture = Fixture::new("a_check_renders_inline_code");
+    let guide = fixture.guide();
+    let lifecycle = guide
+        .sections
+        .iter()
+        .find(|s| s.id.as_str() == "connection-lifecycle");
+    assert!(lifecycle.unwrap().checks[0].contains("`opening`"));
+    let mut rt = fixture.launch();
+
+    open_section(&mut rt, "connection-lifecycle");
+
+    let check = text(&rt, "check-0");
+    assert!(
+        holds(&check, "A failing open() clears opening, so"),
+        "{check}"
+    );
+    assert!(!check.contains('`'), "{check}");
+}
+
+/// How far the diff list is scrolled, read off fragment 0's header row.
+fn diff_offset(rt: &Rt) -> Option<f32> {
+    element(rt, "df0").map(|row| row.scrolled[1])
+}
+
+#[test]
+fn opening_another_section_starts_at_its_top() {
+    let fixture = Fixture::new("opening_another_section_starts_at_its_top");
+    let reconnect = fixture.fragment_index("connection-lifecycle", "src/sync/reconnectLoop.ts");
+    let mut rt = fixture.launch();
+    // Short enough that the next section's diff overflows too and could keep this offset.
+    rt.set_viewport((1440.0, 600.0), 1.0);
+    open_section(&mut rt, "connection-lifecycle");
+    reveal_fragment(&mut rt, reconnect);
+    let scrolled = element(&rt, &format!("df{reconnect}")).map(|row| row.scrolled[1]);
+    assert!(
+        scrolled.is_some_and(|y| y > 0.0),
+        "the diff scrolled: {scrolled:?}"
+    );
+
+    press(&mut rt, 'j');
+
+    assert_eq!(
+        text(&rt, "section-title"),
+        fixture.section_title("connection-manager")
+    );
+    assert_eq!(diff_offset(&rt), Some(0.0));
 }

@@ -1,7 +1,10 @@
 use std::fs;
 
+use rune::Chrome;
+
 use crate::support::{
-    Fixture, fragment_paths, open_section, section_rows, shows_lines, sorted, tap, text,
+    Fixture, Rt, element, fragment_paths, open_section, press, section_rows, settle, shows_lines,
+    sorted, tap, text,
 };
 
 const CONSUMERS_FIRST: [&str; 8] = [
@@ -111,4 +114,54 @@ fn files_without_line_changes_have_their_own_section() {
     );
     assert!(shows_lines(&mut rt, logo), "the binary fragment is open");
     assert!(text(&rt, &format!("df{logo}.note")).contains("Binary file"));
+}
+
+#[test]
+fn the_title_clears_the_traffic_lights() {
+    let fixture = Fixture::new("the_title_clears_the_traffic_lights");
+    let mut rt = fixture.launch();
+    let lights = Chrome::DEFAULT.titlebar_inset();
+    rt.set_titlebar_inset(lights);
+    settle(&mut rt);
+
+    let title = element(&rt, "title").expect("the header's title");
+    assert!(
+        title.rect[0] > lights,
+        "the title starts at {}",
+        title.rect[0]
+    );
+}
+
+/// Whether the row is drawn whole inside the sidebar's scroll viewport.
+fn row_in_view(rt: &Rt, id: &str) -> bool {
+    let row = element(rt, &format!("section-{id}")).unwrap_or_else(|| panic!("no row {id}"));
+    row.visible[3] > 0.0 && (row.visible[3] - row.rect[3]).abs() < 0.5
+}
+
+#[test]
+fn the_sidebar_follows_the_open_section_only_out_of_view() {
+    let fixture = Fixture::new("the_sidebar_follows_the_open_section");
+    let mut rt = fixture.launch();
+    rt.set_viewport((1440.0, 600.0), 1.0);
+    settle(&mut rt);
+    assert!(
+        !row_in_view(&rt, "exports"),
+        "the window is short enough to hide a row"
+    );
+
+    for _ in CONSUMERS_FIRST {
+        press(&mut rt, 'j');
+    }
+    assert_eq!(text(&rt, "section-title"), fixture.section_title("exports"));
+    assert!(row_in_view(&rt, "exports"));
+
+    let y = |rt: &Rt| element(rt, "section-exports").unwrap().rect[1];
+    let before = y(&rt);
+    press(&mut rt, 'k');
+    assert!(row_in_view(&rt, "transport-rename"));
+    assert_eq!(
+        y(&rt),
+        before,
+        "a row already in view does not move the list"
+    );
 }

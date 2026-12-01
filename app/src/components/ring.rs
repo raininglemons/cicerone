@@ -1,4 +1,4 @@
-use rune::{Color, El, el, icon};
+use rune::{Color, El, Tx, el, icon};
 use rune_kit::Kit;
 
 use crate::guide::SectionRef;
@@ -28,7 +28,9 @@ pub fn ring(section: SectionRef, progress: (usize, usize), k: &Kit) -> El {
         .label("Section read")
         // Pointer only: in the sidebar's focus group the arrows step through the rows.
         .focusable(false)
-        .on_press(move |s: &mut State| s.review_mut().set_section_read(section, !done));
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            s.review_mut().set_section_read(section, !done, tx)
+        });
     let ring = if read > 0 && !done {
         ring.checked_mixed()
     } else {

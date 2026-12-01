@@ -2,7 +2,7 @@ use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::diff::DiffView;
 use rune_kit::{IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, ScrollBar};
 
-use crate::components::{fold_row, fragment_header, link, pill, tag};
+use crate::components::{fold_row, fragment_header, link, markdown_text, pill, tag};
 use crate::guide::SectionRef;
 use crate::schema::{Section, SectionRole, ToolSection};
 use crate::state::{Review, State};
@@ -15,6 +15,7 @@ pub fn reader(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
         .w_full()
         .min_h(0.0)
         .scroll(ScrollSpec::default())
+        .scroll_edge_fade(28.0)
         .child(section_header(review, k));
     if let Some([_, h]) = cx.layout_size("reader") {
         header = header.max_h(h * 0.4);
@@ -107,8 +108,8 @@ fn position(review: &Review, k: &Kit) -> El {
             .filter_map(|id| {
                 let (section, n) = numbered(review, id)?;
                 let label = format!("§{n} {}", review.guide.title(section));
-                let to = link(label, k, move |s: &mut State, _: &mut Tx| {
-                    s.review_mut().open(section)
+                let to = link(label, k, move |s: &mut State, tx: &mut Tx| {
+                    s.review_mut().open(section, tx)
                 });
                 Some(to.key(format!("uses-{id}")))
             })
@@ -156,7 +157,11 @@ fn guide_body(section: &Section, k: &Kit) -> El {
             .gap(8.0)
             .items_start()
             .child(prose("•", k))
-            .child(prose(check, k).grow(1.0).min_w(0.0))
+            .child(
+                markdown_text(check, k.ty.body.lh(21.7), k.c.text_weak, k)
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
     });
     let checks = col()
         .grow(1.0)

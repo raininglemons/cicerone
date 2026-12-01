@@ -138,7 +138,7 @@ fn section_row(review: &Review, section: SectionRef, n: usize, k: &Kit) -> El {
         .child(lines)
         .label(format!("{title}, {detail}"))
         .focus_selected(selected)
-        .on_press(move |s: &mut State| s.review_mut().open(section))
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| s.review_mut().open(section, tx))
         .role("listitem");
     let line = if selected {
         line.fill(k.c.layer_03)

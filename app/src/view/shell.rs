@@ -22,7 +22,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(k.c.bg_base)
-        .child(header(review, &k))
+        .child(header(review, cx.titlebar_inset(), &k))
         .child(
             row()
                 .w_full()

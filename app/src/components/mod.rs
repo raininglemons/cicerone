@@ -1,11 +1,13 @@
 mod fold;
 mod fragment_header;
 mod link;
+mod markdown_text;
 mod pill;
 mod ring;
 
 pub use fold::{fold_row, tag};
 pub use fragment_header::fragment_header;
 pub use link::link;
+pub use markdown_text::markdown_text;
 pub use pill::pill;
 pub use ring::ring;

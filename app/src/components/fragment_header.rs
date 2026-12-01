@@ -19,8 +19,8 @@ pub fn fragment_header(review: &Review, file: usize, k: &Kit) -> El {
     }
     let also = view.fragment.also_in.iter().filter_map(|id| {
         let (section, n) = numbered(review, id)?;
-        let to = link(format!("§{n}"), k, move |s: &mut State, _: &mut Tx| {
-            s.review_mut().open(section)
+        let to = link(format!("§{n}"), k, move |s: &mut State, tx: &mut Tx| {
+            s.review_mut().open(section, tx)
         });
         Some(to.key(format!("also-{id}")))
     });

@@ -97,10 +97,10 @@ pub enum Screen { Overview, Reader }
 pub struct Reader { pub at: SectionRef, pub diff: DiffState }    // always a real section: a guide has at least one
 pub struct Review { pub guide: Loaded, pub marks: Marks, pub writer: Writer, pub notice: Option<String>, pub strategy: Strategy, pub screen: Screen, pub reader: Reader }
 impl Review {
-    pub fn open(&mut self, section: SectionRef);                // builds reader.diff from fragments(), collapses read ones
+    pub fn open(&mut self, section: SectionRef, tx: &mut Tx);   // builds reader.diff from fragments(), collapses read ones, scrolls to its top
     pub fn open_at(&mut self, section: SectionRef, file: usize, line: LineRef, tx: &mut Tx);
     pub fn set_fragment_read(&mut self, file: usize, read: bool); // marks.set and writer.send with the same mark
-    pub fn set_section_read(&mut self, section: SectionRef, read: bool);
+    pub fn set_section_read(&mut self, section: SectionRef, read: bool, tx: &mut Tx);
     pub fn set_strategy(&mut self, strategy: Strategy);         // reader.at is kept
     pub fn drain_writer(&mut self) -> bool;                     // try_recv until None; an Err sets notice, an Ok clears it
 }
@@ -196,7 +196,7 @@ Window 1440×900, minimum 960×600, dark only (the mockups define no light theme
 
 | Mockup element                                     | Built with                                                                                                                                                                                                                                                                     | Key                                              |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
-| Title "#42 Make …"                                 | `text`; `change.source.number` and `change.title` (a branch source shows `base..head`)                                                                                                                                                                                         | `title`                                          |
+| Title "#42 Make …"                                 | `text`; `change.source.number` and `change.title` (a branch source shows `base..head`). The header's leading padding clears `Cx::titlebar_inset` (the macOS traffic lights over the full-size content) by 14 pt, and is 20 pt where that is 0                                  | `title`                                          |
 | "repo · head a1b2c3d · 7 files +184 −131 · ticket" | `text`; counts summed from `change.files`; the ticket key is a `link` that opens `ticket.url`                                                                                                                                                                                  | `subtitle`, `ticket-link`                        |
 | Progress bar and "23 / 41 read"                    | `rune_kit::Progress` + `text`; fragments read / fragments                                                                                                                                                                                                                      | `progress`                                       |
 | Ask, Submit review                                 | **Not built in M3**; M4 and M5 add them                                                                                                                                                                                                                                        | —                                                |
@@ -211,17 +211,19 @@ Window 1440×900, minimum 960×600, dark only (the mockups define no light theme
 
 Section numbers (`n`, and every `§n`) are positions in the list as displayed, so they change with the strategy.
 
+Opening another section (a row, `j`/`k`, a `uses`, `also` or fold link, a ring tick) starts its diff at the top; opening at a span (`open_at`, an evidence link) scrolls to that span instead. Either way, when the open section changes the sidebar scrolls its row into view, and does not move when the row is already in view. Reopening the section already open (from the Overview) keeps its place (§3).
+
 ### Overview (R1, R2, criterion 6)
 
 One `col().scroll()` with a kit scroll bar, content capped at 1000 pt.
 
-| Mockup element                                 | Built with                                                                                             | Key                              |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------- |
-| "Summary" and its paragraphs                   | `text` heading; `rune_kit::Markdown::new(guide.summary)`                                               | `summary`                        |
-| Reading-order card: strategy, reason, switch   | `rune_kit::Card`; `text`; `Button::new("Switch to …")` → `set_strategy`                                | `ordering`, `switch-order`       |
-| "Ticket check" + "KEY · …"                     | `text`; hidden when `ticketCheck` is empty                                                             | `ticket-check`                   |
-| Criterion row: verdict, text, note             | A three-column `row`; `components::pill` in the verdict colours; `text` for `criterion` and `note`     | `criterion-<criterionId>`        |
-| Evidence links "§4 ConnectionManager.ts 12–48" | `components::link` per evidence span → `locate_span` → `open_at`; plain text when no fragment holds it | `evidence-<criterionId>-<index>` |
+| Mockup element                                 | Built with                                                                                                                                                                                  | Key                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| "Summary" and its paragraphs                   | `text` heading; `rune_kit::Markdown::new(guide.summary)`                                                                                                                                    | `summary`                                          |
+| Reading-order card: strategy, reason, switch   | `rune_kit::Card`; `text`; `Button::new("Switch to …")` → `set_strategy`                                                                                                                     | `ordering`, `switch-order`                         |
+| "Ticket check" + "KEY · …"                     | `text`; hidden when `ticketCheck` is empty                                                                                                                                                  | `ticket-check`                                     |
+| Criterion row: verdict, text, note             | A three-column `row`; `components::pill` in the verdict colours; `components::markdown_text` (inline Markdown, as the Why) for `criterion` and `note`                                       | `criterion-<criterionId>`, `…/criterion`, `…/note` |
+| Evidence links "§4 ConnectionManager.ts 12–48" | `components::link` per evidence span → `locate_span` → `open_at`, truncated to the 200 pt column with an ellipsis, its full text the accessible label; plain text when no fragment holds it | `evidence-<criterionId>-<index>`                   |
 
 `locate_span`, in this order:
 
@@ -240,7 +242,7 @@ A column: the section header, then one `DiffView` that fills the rest and owns t
 | "Section 2 of 6 · uses §4 ConnectionManager"                   | `text` + a `link` per `uses` id → `open`                                                                               | `position`, `uses-<id>`        |
 | Section title                                                  | `text`                                                                                                                 | `section-title`                |
 | "Why" column                                                   | `Markdown` of `why`, then `Markdown` of `narrative`                                                                    | `why`, `narrative`             |
-| "Check here" column                                            | Plain bullets, one `text` per entry of `checks`. Not checkboxes: nothing persists them                                 | `check-<index>`                |
+| "Check here" column                                            | Plain bullets, one `components::markdown_text` per entry of `checks`. Not checkboxes: nothing persists them            | `check-<index>`                |
 | Fragments                                                      | One `DiffState` for the section, one file per fragment, `DiffView::new(…).file_header(…)`, unified, `scroll_bar(true)` | `diff`                         |
 | Fragment header: path, "fragment 1 of 2 · lines 18–41", +6 −14 | `components::fragment_header` inside `file_header`; counts from `FileDiff::additions/deletions`, lines from its hunks  | (row `df<index>`)              |
 | "also relevant to §4"                                          | A `link` per `alsoIn` id → `open`                                                                                      | `df<index>/inner/also-<id>`    |
@@ -254,14 +256,14 @@ A column: the section header, then one `DiffView` that fills the rest and owns t
 
 **Where rune-kit falls short of the mockup**
 
-| Gap                                                                                                                                           | What M3 does                                                                                                                                                                                                                                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DiffView` is its own virtual scroll list with no slot for leading content                                                                    | The section header sits above it and does not scroll with the code; it is capped at 40% of the pane and scrolls on its own when longer. It folds to its title line with a button (`header-fold`) or the `h` key, and opens again on each new section (owner, 2026-12-01) |
-| Files are contiguous full-width rows with a 44 pt sticky header                                                                               | Fragments are not separate rounded cards with gaps                                                                                                                                                                                                                       |
-| `list_nav` is a private module at this rev; `Tree` is for hierarchies                                                                         | The section list is flat `Sidebar` rows; keyboard movement is a few lines in `keys.rs` (amendment 21)                                                                                                                                                                    |
-| No slot for a fold row's content, no per-line style, and no fold row where a parsed patch hides lines on one side only or after its last hunk | Patched in the vendored rune-kit ([rune-patch.md](./rune-patch.md)). An exception to spec risk 12, which allows a fork only for a blocking bug (owner, 2026-12-01): what was easy is patched, the rest is in §13                                                         |
-| `DiffState` lexes the lines it has, hidden lines blank, so a block comment that opens or closes in a fold colours the wrong lines             | `Loaded::highlighter` lexes them in their whole file: the head side from the worktree, the base side rebuilt from it and `change.json`'s hunks (amendment 29)                                                                                                            |
-| The diff's "No changes" note cannot be set per file                                                                                           | Fixed at the source: amendment 19                                                                                                                                                                                                                                        |
+| Gap                                                                                                                                           | What M3 does                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DiffView` is its own virtual scroll list with no slot for leading content                                                                    | The section header sits above it and does not scroll with the code; it is capped at 40% of the pane and scrolls on its own when longer, its edges fading while text is hidden past them (`scroll_edge_fade`). It folds to its title line with a button (`header-fold`) or the `h` key, and opens again on each new section (owner, 2026-12-01) |
+| Files are contiguous full-width rows with a 44 pt sticky header                                                                               | Fragments are not separate rounded cards with gaps                                                                                                                                                                                                                                                                                             |
+| `list_nav` is a private module at this rev; `Tree` is for hierarchies                                                                         | The section list is flat `Sidebar` rows; keyboard movement is a few lines in `keys.rs` (amendment 21)                                                                                                                                                                                                                                          |
+| No slot for a fold row's content, no per-line style, and no fold row where a parsed patch hides lines on one side only or after its last hunk | Patched in the vendored rune-kit ([rune-patch.md](./rune-patch.md)). An exception to spec risk 12, which allows a fork only for a blocking bug (owner, 2026-12-01): what was easy is patched, the rest is in §13                                                                                                                               |
+| `DiffState` lexes the lines it has, hidden lines blank, so a block comment that opens or closes in a fold colours the wrong lines             | `Loaded::highlighter` lexes them in their whole file: the head side from the worktree, the base side rebuilt from it and `change.json`'s hunks (amendment 29)                                                                                                                                                                                  |
+| The diff's "No changes" note cannot be set per file                                                                                           | Fixed at the source: amendment 19                                                                                                                                                                                                                                                                                                              |
 
 ### Expanding context (R5) — `guide/context.rs`, `components/fold.rs`
 
@@ -321,7 +323,7 @@ The app suite reads real guides written by the built core, not hand-made ones.
 
 Unit tests, beside their modules, only where the logic is intricate: the writer's merge (newest `at` per key, ties, foreign keys, an unreadable file), `Marks` (derived ticks, no keys), `locate_span` (each numbered step, a renamed file's old side), `locate`.
 
-Six more, numbered after the table's last: two from the owner's collapse rule, one from the ring rule of §6 Shell, and three for expanding context (§6 "Expanding context", in `tests/app/folds.rs`).
+Twelve more, numbered after the table's last: two from the owner's collapse rule, one from the ring rule of §6 Shell, three for expanding context (§6 "Expanding context", in `tests/app/folds.rs`), and six from a live review of a 16-section guide on the owner's Mac.
 
 - **19. auto-collapse defaults:** on the fixture guide, (`connection-manager-tests`, `test/ConnectionManager.test.ts`) starts collapsed and (`connection-manager`, `src/net/ConnectionManager.ts`) starts open; with a copied `fragments.json` where one non-test fragment has `commentOnly: true`, that fragment starts collapsed; unticking `auto-collapse` opens both; ticking Read on an open fragment collapses it with auto-collapse off.
 - **20. a changed line reopens a read fragment:** tick (`connection-manager`, `src/net/ConnectionManager.ts`), flush, then in a copied guide directory replace one of that fragment's `lineKeys` (a line changed at a new head) and relaunch on the copy: the fragment is open and unticked, and an untouched read fragment stays collapsed.
@@ -329,37 +331,49 @@ Six more, numbered after the table's last: two from the owner's collapse rule, o
 - **22. a fold names the other section, and opening it leaves read state to the fragment:** in `connection-manager`, the fold after the hunk of `src/net/ConnectionManager.ts` that ends at new line 22 names the `connection-lifecycle` title and does not say "unchanged"; line 23 is not mounted until `fold/down` is tapped. Ticking Read and flushing then writes exactly that fragment's `lineKeys`, and `section-tick-connection-lifecycle` stays unticked.
 - **23. Whole file shows every line, Changes only restores the fragment:** `scope-<i>/segment1` mounts new lines 1 and 44; `scope-<i>/segment0` unmounts line 23 again (test 6's view) and the fragment stays unread.
 - **24. with the worktree off the head, folds only say what they hide:** in a copied home whose guide points at a worktree checked out at the base (`Fixture::move_worktree_off_head`), the same fold still names `connection-lifecycle`, and neither `fold/down` nor `scope-<i>/segment1` is shown.
+- **25. the title clears the traffic lights:** with the runtime's titlebar inset set to `Chrome::DEFAULT.titlebar_inset()`, `title` starts right of it.
+- **26. a criterion and its note render inline code:** in a copied guide whose `ac-1` criterion and note carry backticks, `criterion-ac-1/criterion` and `…/note` read the code without them.
+- **27. a check renders inline code:** `connection-lifecycle`'s `check-0` reads "clears opening" without the backticks its `checks` entry has.
+- **28. a long evidence link stays inside its card:** with a second `ac-1` span in `test/ConnectionManager.test.ts`, that link's laid-out text ends inside the row's padding and its label holds the whole "ConnectionManager.test.ts 1–12".
+- **29. opening another section starts at its top:** at 1440×600, with `connection-lifecycle` scrolled to `reconnectLoop.ts`, `j` opens `connection-manager` with fragment 0's header unscrolled.
+- **30. the sidebar follows the open section only out of view:** at 1440×600 the `exports` row starts hidden; after `j` to it the row is drawn whole, and `k` to `transport-rename` (in view) leaves the list where it was.
 
 ### Seen failing
 
 Done after T2–T8, C1 and R5 merged, not against T1's stubs (a `todo!()` fails every test for the same reason). Each break was applied on its own to the views and loaders, the whole suite run, and `app/src` restored; every test failed under its break at the assertion named, and only the tests in the last column failed with it.
 
-| #   | Break in `app/src`                                                                                    | Fails at                                 | Also fails            |
-| --- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------- | --------------------- |
-| 1   | `sidebar`: the tool section row drawn first                                                           | section ids                              | 2                     |
-| 2   | `set_strategy` ignores the pick                                                                       | definitions-first ids                    | —                     |
-| 3   | `load`: a fragment with `alsoIn` is also put into that section                                        | the key multiset (one key twice)         | 10 (the total)        |
-| 4   | Overview: the ordering card drops the reason                                                          | the reason text                          | —                     |
-| 5   | `open_at` scrolls without opening the section                                                         | `section-title` absent                   | —                     |
-| 6   | `load`: a split file's later fragments show the first fragment's patch                                | `connection-lifecycle` lacks new line 23 | 5                     |
-| 7   | `numbered` returns the section after the one named                                                    | the `connection-manager` title           | —                     |
-| 8   | `set_fragment_read` marks every line key but the last                                                 | read keys ≠ `lineKeys`                   | 9–11, 14–16, 19–21    |
-| 9   | The writer acks a write without making it and writes only on a flush job (which an idle writer skips) | `readstate.json` not written             | 8, 10, 11, 14, 16, 20 |
-| 10  | Launch reads marks from a path that does not exist                                                    | the tick after relaunch                  | 14, 16, 20            |
-| 11  | The writer's merge drops the newest-`at` check                                                        | "the newer untick wins"                  | —                     |
-| 12  | `set_section_read` marks only the section's first fragment                                            | the second fragment's tick               | —                     |
-| 13  | `load` drops binary fragments                                                                         | `no-line-changes` paths                  | 3, 10                 |
-| 14  | `Marks::is_read` when any key is read                                                                 | "half its lines are read"                | 20                    |
-| 15  | `j` and `k` swapped                                                                                   | the title after the first `j`            | —                     |
-| 16  | An unparsable `readstate.json` is read as empty and left in place                                     | `readstate.json.bad` absent              | —                     |
-| 17  | A missing `guide.json` reported as the guide directory                                                | the `Missing` path                       | —                     |
-| 18  | A fragment with an unknown section id is skipped                                                      | `Phase::Ready`, not `Invalid`            | —                     |
-| 19  | `starts_collapsed` ignores `commentOnly`                                                              | the comment-only fragment shows lines    | —                     |
-| 20  | `Marks::is_read` ignores keys it has no mark for                                                      | the changed fragment stays collapsed     | 14                    |
-| 21  | `set_section_read` never navigates                                                                    | the `connection-lifecycle` title         | —                     |
-| 22  | `step_fold` does nothing                                                                              | "↓10 shows line 23"                      | —                     |
-| 23  | Changes only leaves the fragment's whole file open                                                    | "line 23 is folded again"                | —                     |
-| 24  | `Review::expandable` ignores whether the worktree is at `changeHead`                                  | `fold/down` shown                        | —                     |
+| #   | Break in `app/src`                                                                                    | Fails at                                       | Also fails            |
+| --- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------- |
+| 1   | `sidebar`: the tool section row drawn first                                                           | section ids                                    | 2                     |
+| 2   | `set_strategy` ignores the pick                                                                       | definitions-first ids                          | —                     |
+| 3   | `load`: a fragment with `alsoIn` is also put into that section                                        | the key multiset (one key twice)               | 10 (the total)        |
+| 4   | Overview: the ordering card drops the reason                                                          | the reason text                                | —                     |
+| 5   | `open_at` scrolls without opening the section                                                         | `section-title` absent                         | —                     |
+| 6   | `load`: a split file's later fragments show the first fragment's patch                                | `connection-lifecycle` lacks new line 23       | 5                     |
+| 7   | `numbered` returns the section after the one named                                                    | the `connection-manager` title                 | —                     |
+| 8   | `set_fragment_read` marks every line key but the last                                                 | read keys ≠ `lineKeys`                         | 9–11, 14–16, 19–21    |
+| 9   | The writer acks a write without making it and writes only on a flush job (which an idle writer skips) | `readstate.json` not written                   | 8, 10, 11, 14, 16, 20 |
+| 10  | Launch reads marks from a path that does not exist                                                    | the tick after relaunch                        | 14, 16, 20            |
+| 11  | The writer's merge drops the newest-`at` check                                                        | "the newer untick wins"                        | —                     |
+| 12  | `set_section_read` marks only the section's first fragment                                            | the second fragment's tick                     | —                     |
+| 13  | `load` drops binary fragments                                                                         | `no-line-changes` paths                        | 3, 10                 |
+| 14  | `Marks::is_read` when any key is read                                                                 | "half its lines are read"                      | 20                    |
+| 15  | `j` and `k` swapped                                                                                   | the title after the first `j`                  | —                     |
+| 16  | An unparsable `readstate.json` is read as empty and left in place                                     | `readstate.json.bad` absent                    | —                     |
+| 17  | A missing `guide.json` reported as the guide directory                                                | the `Missing` path                             | —                     |
+| 18  | A fragment with an unknown section id is skipped                                                      | `Phase::Ready`, not `Invalid`                  | —                     |
+| 19  | `starts_collapsed` ignores `commentOnly`                                                              | the comment-only fragment shows lines          | —                     |
+| 20  | `Marks::is_read` ignores keys it has no mark for                                                      | the changed fragment stays collapsed           | 14                    |
+| 21  | `set_section_read` never navigates                                                                    | the `connection-lifecycle` title               | —                     |
+| 22  | `step_fold` does nothing                                                                              | "↓10 shows line 23"                            | —                     |
+| 23  | Changes only leaves the fragment's whole file open                                                    | "line 23 is folded again"                      | —                     |
+| 24  | `Review::expandable` ignores whether the worktree is at `changeHead`                                  | `fold/down` shown                              | —                     |
+| 25  | The header's leading padding ignores the titlebar inset                                               | `title` starts left of the inset               | —                     |
+| 26  | `markdown_text` draws its source as plain `text`                                                      | the criterion still has its backticks          | 27                    |
+| 28  | The evidence link is neither truncated nor sized to its column                                        | the link's text ends past the padding          | —                     |
+| 29  | `open` leaves the diff's scroll offset as the last section had it                                     | fragment 0 scrolled by 120                     | —                     |
+| 30  | `open` never scrolls the sidebar                                                                      | the `exports` row out of view                  | —                     |
+| 31  | `open` centres the open row in the sidebar instead of revealing it                                    | test 30: "a row already in view does not move" | —                     |
 
 ### Reference PNGs
 

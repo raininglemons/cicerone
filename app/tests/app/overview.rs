@@ -1,4 +1,6 @@
-use crate::support::{Fixture, added_row, holds, is_shown, tap, text, texts};
+use serde_json::{Value, json};
+
+use crate::support::{Fixture, added_row, element, holds, is_shown, tap, text, texts};
 
 /// A verdict as a person reads it, whatever the case or separator: "not-met" and "Not met" agree.
 fn squash(verdict: &str) -> String {
@@ -52,4 +54,60 @@ fn an_evidence_link_opens_the_fragment_that_holds_the_lines() {
         fixture.section_title("connection-manager")
     );
     assert!(is_shown(&rt, &added_row(manager, 10)));
+}
+
+/// ac-1 with inline code in its criterion and note, and a second, long evidence link.
+fn edit_ac_1(fixture: &Fixture) {
+    fixture.edit_guide(|guide| {
+        let ac_1 = &mut guide["ticketCheck"][0];
+        assert_eq!(ac_1["criterionId"], "ac-1");
+        ac_1["criterion"] = Value::from("Every client shares one `Connection` per process");
+        ac_1["note"] = Value::from("`ConnectionManager.shared()` returns one instance.");
+        let span =
+            json!({"path": "test/ConnectionManager.test.ts", "side": "new", "start": 1, "end": 12});
+        ac_1["evidence"].as_array_mut().unwrap().push(span);
+    });
+}
+
+#[test]
+fn a_criterion_and_its_note_render_inline_code() {
+    let fixture = Fixture::new("a_criterion_and_its_note_render_inline_code");
+    edit_ac_1(&fixture);
+    let rt = fixture.launch();
+
+    let criterion = text(&rt, "criterion-ac-1/criterion");
+    let note = text(&rt, "criterion-ac-1/note");
+    assert!(
+        holds(&criterion, "shares one Connection per process"),
+        "{criterion}"
+    );
+    assert!(
+        holds(&note, "ConnectionManager.shared() returns one instance."),
+        "{note}"
+    );
+    assert!(
+        !criterion.contains('`') && !note.contains('`'),
+        "{criterion} / {note}"
+    );
+}
+
+#[test]
+fn a_long_evidence_link_stays_inside_its_card() {
+    let fixture = Fixture::new("a_long_evidence_link_stays_inside_its_card");
+    edit_ac_1(&fixture);
+    let rt = fixture.launch();
+
+    let row = element(&rt, "criterion-ac-1").expect("the ac-1 row");
+    let link = element(&rt, "evidence-ac-1-1").expect("the second evidence link");
+    let label = link.label.clone().unwrap_or_default();
+    assert!(holds(&label, "ConnectionManager.test.ts 1–12"), "{label}");
+    let drawn = link.text_size.expect("the link's laid-out text")[0];
+    let (right, inside) = (
+        link.rect[0] + drawn,
+        row.rect[0] + row.rect[2] - row.inset[2],
+    );
+    assert!(
+        right <= inside,
+        "the link's text ends at {right}, past the row's padding at {inside}"
+    );
 }

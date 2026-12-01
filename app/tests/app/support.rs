@@ -166,6 +166,13 @@ impl Fixture {
         fs::write(&path, serde_json::to_vec_pretty(&set).unwrap()).unwrap();
     }
 
+    pub fn edit_guide(&self, edit: impl FnOnce(&mut Value)) {
+        let path = self.guide_dir.join("guide.json");
+        let mut guide: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        edit(&mut guide);
+        fs::write(&path, serde_json::to_vec_pretty(&guide).unwrap()).unwrap();
+    }
+
     /// Points the guide at a worktree checked out at the base, so it is not at `changeHead`.
     pub fn move_worktree_off_head(&self) {
         let home = self.guide_dir.ancestors().nth(4).unwrap();

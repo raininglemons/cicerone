@@ -83,13 +83,24 @@ impl Review {
         review
     }
 
-    pub fn open(&mut self, section: SectionRef) {
+    /// Opens `section` at its top; the section already open keeps its place.
+    pub fn open(&mut self, section: SectionRef, tx: &mut Tx) {
+        if self.enter(section, tx) {
+            self.reader.diff.scroll_to_file(0, tx);
+        }
+    }
+
+    /// True when `section` replaced the one open, whose scroll offset the diff would keep.
+    fn enter(&mut self, section: SectionRef, tx: &mut Tx) -> bool {
         self.screen = Screen::Reader;
         if section == self.reader.at {
-            return;
+            return false;
         }
         self.reader = self.reader_for(section);
         self.header_folded = false;
+        let row = format!("section-{}", self.guide.id(section));
+        tx.scroll_into_view_in("sections", row);
+        true
     }
 
     pub fn expandable(&self, file: usize) -> Option<(&FragmentView, &FileContext)> {
@@ -152,7 +163,7 @@ impl Review {
     }
 
     pub fn open_at(&mut self, section: SectionRef, file: usize, line: LineRef, tx: &mut Tx) {
-        self.open(section);
+        self.enter(section, tx);
         self.reader.diff.scroll_to_line(file, line, tx);
     }
 
@@ -164,7 +175,7 @@ impl Review {
     }
 
     /// The sidebar ring's only action, so a tick also moves on to the next unread section.
-    pub fn set_section_read(&mut self, section: SectionRef, read: bool) {
+    pub fn set_section_read(&mut self, section: SectionRef, read: bool, tx: &mut Tx) {
         let fragments = self.guide.fragments(section);
         let count = fragments.len();
         let keys = fragments
@@ -187,7 +198,7 @@ impl Review {
             read == all
         });
         if let Some(next) = next {
-            self.open(next);
+            self.open(next, tx);
         }
     }
 

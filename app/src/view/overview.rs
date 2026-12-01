@@ -1,7 +1,7 @@
 use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, Card, ControlSize, Kit, Markdown, MarkdownStyle, ScrollBar};
 
-use crate::components::{link, pill};
+use crate::components::{link, markdown_text, pill};
 use crate::schema::{LineSpan, Strategy, TicketCheck, TicketCheckVerdict};
 use crate::state::{Review, State};
 use crate::theme;
@@ -140,19 +140,11 @@ fn ticket_check(review: &Review, k: &Kit) -> Option<El> {
 fn criterion(review: &Review, check: &TicketCheck, rule_above: bool, k: &Kit) -> El {
     let id = check.criterion_id.as_str();
     let mut claim = col().grow(1.0).min_w(0.0).gap(4.0).child(
-        text(check.criterion.as_str())
-            .font(k.ty.body.lh(20.0))
-            .color(k.c.text_base)
-            .wrap()
-            .w_full(),
+        markdown_text(&check.criterion, k.ty.body.lh(20.0), k.c.text_base, k).key("criterion"),
     );
     if !check.note.is_empty() {
         claim = claim.child(
-            text(check.note.as_str())
-                .font(k.ty.text_small.lh(19.0))
-                .color(k.c.text_muted)
-                .wrap()
-                .w_full(),
+            markdown_text(&check.note, k.ty.text_small.lh(19.0), k.c.text_muted, k).key("note"),
         );
     }
     let evidence = check
@@ -208,6 +200,8 @@ fn evidence(review: &Review, span: &LineSpan, k: &Kit) -> El {
             s.review_mut().open_at(section, index, line, tx);
         },
     )
+    .truncate()
+    .w_full()
 }
 
 fn heading(label: &str, size: f32, k: &Kit) -> El {

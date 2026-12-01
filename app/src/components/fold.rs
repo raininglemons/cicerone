@@ -99,7 +99,7 @@ fn section_link(review: &Review, section: SectionRef, k: &Kit) -> El {
         Some((_, n)) => format!("§{n} {title}"),
         None => title.to_owned(),
     };
-    let open = move |s: &mut State, _: &mut Tx| s.review_mut().open(section);
+    let open = move |s: &mut State, tx: &mut Tx| s.review_mut().open(section, tx);
     link(label, k, open).font(k.ty.text_xsmall).key("section")
 }
 

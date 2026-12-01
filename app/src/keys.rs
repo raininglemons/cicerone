@@ -26,7 +26,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             let Some(next) = neighbour(review.guide.order(review.strategy), at, forward) else {
                 return false;
             };
-            review.open(next);
+            review.open(next, tx);
             true
         }
         Command::Fragment { forward } => reading && review.reader.diff.next_file(forward, tx),

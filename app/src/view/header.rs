@@ -5,7 +5,8 @@ use crate::components::link;
 use crate::schema::{ChangeSetSource, DiffLineKind};
 use crate::state::{Review, State};
 
-pub fn header(review: &Review, k: &Kit) -> El {
+/// `inset` is what the macOS traffic lights take of the window's top-left corner.
+pub fn header(review: &Review, inset: f32, k: &Kit) -> El {
     let mut about = col()
         .grow(1.0)
         .min_w(0.0)
@@ -46,7 +47,8 @@ pub fn header(review: &Review, k: &Kit) -> El {
         .key("header")
         .w_full()
         .gap(20.0)
-        .px(20.0)
+        .pl(20.0f32.max(inset + 14.0))
+        .pr(20.0)
         .py(12.0)
         .center_y()
         .fill(k.c.layer_01)
