@@ -1,12 +1,15 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers';
 
 const UNRECORDED = 97;
+const HANG_LIMIT_MS = 60_000;
 const [tool, ...argv] = process.argv.slice(2);
 
 function logCall(stdin, matched, exitCode) {
-  const call = { tool, argv, cwd: process.cwd(), stdin, matched, exitCode };
+  const call = { tool, argv, cwd: process.cwd(), stdin, matched, exitCode, pid: process.pid };
   appendFileSync(requireEnv('FAKE_LOG'), JSON.stringify(call) + '\n');
 }
 
@@ -79,6 +82,25 @@ function pick(recordings, vars, logPath) {
   });
 }
 
+function cloneInto(from, callArgv) {
+  const dashes = callArgv.indexOf('--');
+  const dest = dashes < 0 ? callArgv.at(-1) : callArgv[dashes - 1];
+  const git = (args) => execFileSync('git', args, { encoding: 'utf8' });
+  git(['clone', '--quiet', '--no-checkout', from, dest]);
+  const wiring = git([
+    '-C',
+    from,
+    'config',
+    '--null',
+    '--get-regexp',
+    '^(remote\\.origin\\.url|url\\..*\\.insteadof)$'
+  ]);
+  for (const entry of wiring.split('\0').filter((item) => item !== '')) {
+    const [key, value] = entry.split('\n');
+    git(['-C', dest, 'config', key, value]);
+  }
+}
+
 function main() {
   const scenario = requireEnv('FAKE_SCENARIO');
   const logPath = requireEnv('FAKE_LOG');
@@ -106,11 +128,18 @@ function main() {
     return;
   }
 
-  const { stderr = '', exitCode = 0 } = recordings[matched];
+  const { stderr = '', exitCode = 0, cloneFrom, hang = false } = recordings[matched];
   logCall(stdin, matched, exitCode);
+  if (cloneFrom !== undefined) {
+    cloneInto(substitute(cloneFrom, vars, argv), argv);
+  }
   process.stdout.write(stdout);
   process.stderr.write(stderr);
   process.exitCode = exitCode;
+  if (hang) {
+    // Stands for an agent run that never ends; the cap only stops a leaked fake outliving its test.
+    setTimeout(() => {}, HANG_LIMIT_MS);
+  }
 }
 
 main();

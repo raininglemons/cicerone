@@ -724,6 +724,8 @@ Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log 
 - A call matches an entry when the argument counts are equal and every element is equal, after `{{var}}` substitution; `"*"` matches any one argument (a schema, a uuid, a temp path).
 - `nth` (optional, 1-based) restricts the entry to the nth call that matches its `argv`; without it the entry answers every such call. This is how a repair round or an acli retry gets a different reply from the same arguments.
 - `stdoutFile` content has `{{var}}` substituted, plus `{{arg:--flag}}` for the argument that followed `--flag` in the call (so a recorded stream echoes the `--session-id` it was given).
+- `cloneFrom` (optional, `{{var}}` substituted) makes a recorded `gh repo clone` leave a real clone: before replying, the fake runs `git clone --no-checkout <cloneFrom> <dir>`, where `<dir>` is the argument before `--` (the last argument when there is none), and copies `remote.origin.url` and every `url.*.insteadOf` from `<cloneFrom>`, so the clone fetches from the fixture's bare origin as the fixture does.
+- `hang` (optional, `true`) stands for an agent run that never ends: after replying, the fake sleeps until it is signalled (at most 60 s, so a leaked fake does not outlive its test).
 - No matching entry: the fake prints `fake <tool>: no recording for <argv as JSON>` on stderr and exits 97.
 
 **Call log** (`FAKE_LOG`, one JSON object per line, appended before replying):
@@ -735,11 +737,12 @@ Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log 
   "cwd": "/…/worktrees/…",
   "stdin": "…",
   "matched": 0,
-  "exitCode": 0
+  "exitCode": 0,
+  "pid": 4242
 }
 ```
 
-`matched` is the entry's index, or `null` for an unrecorded call. The harness fails any test whose log holds a `null`, so a call that Cicerone swallowed still fails the test.
+`matched` is the entry's index, or `null` for an unrecorded call. `pid` is the fake's own process, so a test can check that a cancelled agent is gone. The harness's `stdin` may be a function that receives the call log and resolves to the text to write, so a test can hold stdin open until a call has started. The harness fails any test whose log holds a `null`, so a call that Cicerone swallowed still fails the test.
 
 ## 9. e2e harness (`core/e2e/`)
 

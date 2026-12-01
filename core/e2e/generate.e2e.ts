@@ -635,7 +635,9 @@ describe('generate recordings', () => {
     const checked: string[] = [];
     for (const scenario of scenarios.sort()) {
       expect(
-        (await recordingsOf(scenario, 'gh')).map((entry) => entry.argv),
+        (await recordingsOf(scenario, 'gh'))
+          .map((entry) => entry.argv)
+          .filter((argv) => argv.slice(0, 2).join(' ') !== 'repo clone'),
         scenario
       ).toEqual(gatherGh);
       const replies = [
@@ -688,6 +690,7 @@ describe('generate recordings', () => {
 
     expect(checked.sort()).toEqual([
       'generate-clamp/start.jsonl',
+      'generate-clone/start.jsonl',
       'generate-codex/start.jsonl',
       'generate-cycle/repair-1.jsonl',
       'generate-cycle/repair-2.jsonl',

@@ -1,0 +1,54 @@
+[
+  {
+    "argv": [
+      "repo",
+      "clone",
+      "raininglemons/cicerone",
+      "*",
+      "--",
+      "--filter=blob:none",
+      "--no-checkout"
+    ],
+    "cloneFrom": "{{repoDir}}",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "pr",
+      "view",
+      "{{prUrl}}",
+      "--json",
+      "number,title,body,url,baseRefName,headRefName,closingIssuesReferences"
+    ],
+    "stdoutFile": "pr-view.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/comments",
+      "--paginate",
+      "--jq",
+      ".[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}"
+    ],
+    "stdoutFile": "pr-comments.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "issue",
+      "view",
+      "12",
+      "--repo",
+      "raininglemons/cicerone",
+      "--json",
+      "number,title,body,url,state"
+    ],
+    "stdoutFile": "issue-12.json",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

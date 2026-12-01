@@ -93,7 +93,7 @@ describe('runWithFakes', () => {
       }
     ]);
     expect(run.calls).toEqual([
-      { tool: 'gh', argv, cwd, stdin: 'question', matched: 0, exitCode: 0 }
+      { tool: 'gh', argv, cwd, stdin: 'question', matched: 0, exitCode: 0, pid: expect.any(Number) }
     ]);
   });
 

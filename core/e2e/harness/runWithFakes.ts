@@ -18,7 +18,8 @@ const FakeCall = z.strictObject({
   cwd: z.string(),
   stdin: z.string(),
   matched: z.int().nullable(),
-  exitCode: z.int()
+  exitCode: z.int(),
+  pid: z.int()
 });
 export type FakeCall = z.infer<typeof FakeCall>;
 
@@ -35,7 +36,7 @@ export type RunOptions = {
   vars: Record<string, string>;
   cwd: string;
   home?: string | undefined;
-  stdin?: string;
+  stdin?: string | ((calls: () => Promise<FakeCall[]>) => Promise<string>);
   absent?: string[];
 };
 
@@ -73,7 +74,12 @@ async function makeBin(dir: string, absent: string[]): Promise<string> {
   return bin;
 }
 
-function spawnNode(args: string[], cwd: string, env: Record<string, string>, stdin: string) {
+function spawnNode(
+  args: string[],
+  cwd: string,
+  env: Record<string, string>,
+  stdin: Promise<string>
+) {
   return new Promise<{ exitCode: number; stdout: string; stderr: string }>((done, fail) => {
     const child = spawn(process.execPath, args, { cwd, env });
     let stdout = '';
@@ -83,7 +89,7 @@ function spawnNode(args: string[], cwd: string, env: Record<string, string>, std
     child.on('error', fail);
     child.stdin.on('error', () => undefined);
     child.on('close', (code) => done({ exitCode: code ?? 1, stdout, stderr }));
-    child.stdin.end(stdin);
+    void stdin.then((text) => child.stdin.end(text));
   });
 }
 
@@ -117,7 +123,11 @@ export async function runWithFakes(nodeArgs: string[], opts: RunOptions): Promis
     FAKE_LOG: logPath,
     FAKE_VARS: varsPath
   };
-  const result = await spawnNode(nodeArgs, opts.cwd, env, opts.stdin ?? '');
+  const stdin =
+    typeof opts.stdin === 'function'
+      ? opts.stdin(() => readCalls(logPath))
+      : Promise.resolve(opts.stdin ?? '');
+  const result = await spawnNode(nodeArgs, opts.cwd, env, stdin);
   const run = { ...result, calls: await readCalls(logPath), home };
   if (run.calls.some((call) => call.matched === null)) {
     throw new UnrecordedCall(run);

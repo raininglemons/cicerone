@@ -6,6 +6,7 @@ import { runGit } from '../runners/runGit.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
 import { locateRepo } from './locateRepo.js';
+import type { Target } from './parseTarget.js';
 
 const pr = {
   kind: ChangeSourceKind.PR,
@@ -22,6 +23,9 @@ beforeEach(async () => {
   await runGit(['init', '-q'], { cwd: dir });
 });
 
+const locate = (target: Target, repoDir: string) =>
+  locateRepo(target, { repoDir, repos: {} }, () => {});
+
 const setOrigin = (url: string) => runGit(['remote', 'add', 'origin', url], { cwd: dir });
 
 describe('locateRepo', () => {
@@ -36,13 +40,13 @@ describe('locateRepo', () => {
     'ssh://git@ssh.github.com:443/raininglemons/cicerone.git'
   ])('accepts a clone whose origin is %s', async (url) => {
     await setOrigin(url);
-    expect(await locateRepo(pr, dir)).toEqual({ dir, repo: 'raininglemons/cicerone' });
+    expect(await locate(pr, dir)).toEqual({ dir, repo: 'raininglemons/cicerone' });
   });
 
   it('finds the top level from a subdirectory', async () => {
     await setOrigin('git@github.com:raininglemons/cicerone.git');
     await mkdir(join(dir, 'src', 'net'), { recursive: true });
-    expect(await locateRepo(pr, join(dir, 'src', 'net'))).toEqual({
+    expect(await locate(pr, join(dir, 'src', 'net'))).toEqual({
       dir,
       repo: 'raininglemons/cicerone'
     });
@@ -54,7 +58,7 @@ describe('locateRepo', () => {
     'https://gitlab.com/raininglemons/cicerone.git'
   ])('refuses a clone of another repo (%s), naming the fix', async (url) => {
     await setOrigin(url);
-    await expect(locateRepo(pr, dir)).rejects.toMatchObject({
+    await expect(locate(pr, dir)).rejects.toMatchObject({
       code: ErrorCode.PREREQUISITE,
       message: expect.stringContaining('pass --repo-dir')
     });
@@ -62,16 +66,16 @@ describe('locateRepo', () => {
 
   it('refuses a directory that is not a clone', async () => {
     const plain = await mkdtemp(join(tmpdir(), 'cicerone-plain-'));
-    await expect(locateRepo(pr, plain)).rejects.toMatchObject({ code: ErrorCode.PREREQUISITE });
+    await expect(locate(pr, plain)).rejects.toMatchObject({ code: ErrorCode.PREREQUISITE });
   });
 
   it('names a range on a GitHub clone after its origin', async () => {
     await setOrigin('git@github.com:raininglemons/cicerone.git');
-    expect(await locateRepo(range, dir)).toEqual({ dir, repo: 'raininglemons/cicerone' });
+    expect(await locate(range, dir)).toEqual({ dir, repo: 'raininglemons/cicerone' });
   });
 
   it('names a range on a clone without a GitHub origin after its directory', async () => {
-    const repo = (await locateRepo(range, dir)).repo;
+    const repo = (await locate(range, dir)).repo;
     expect(repo).toMatch(/^local\/cicerone-locate-/);
   });
 });

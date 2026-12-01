@@ -1,6 +1,18 @@
-import { CiceroneError } from '../errors/CiceroneError.js';
-import { ErrorCode } from '../schema/Event.js';
+import type { Socket } from 'node:net';
 
-export const watchLifeline: (onClosed: () => void) => void = () => {
-  throw new CiceroneError(ErrorCode.INTERNAL, 'generate --lifeline is not implemented yet');
-};
+export function watchLifeline(onClosed: () => void): void {
+  let isClosed = false;
+  const close = () => {
+    if (!isClosed) {
+      isClosed = true;
+      onClosed();
+    }
+  };
+  const stdin = process.stdin;
+  stdin.on('end', close);
+  stdin.on('close', close);
+  stdin.on('error', close);
+  stdin.on('data', () => {});
+  // A pipe the app holds open must not keep cicerone alive once the command has finished.
+  (stdin as Partial<Socket>).unref?.();
+}

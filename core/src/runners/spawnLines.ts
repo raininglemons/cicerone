@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
+import { track } from './children.js';
 import { spawnError } from './spawnCollect.js';
 
 export type LineExit = { exitCode: number; stderr: string };
@@ -11,6 +12,7 @@ export function spawnLines(
   { cwd, stdin }: { cwd: string; stdin: string }
 ): { lines: AsyncIterable<string>; exit: Promise<LineExit> } {
   const child = spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  track(child);
   child.stdin.on('error', () => {});
   child.stdin.end(stdin);
   const stderr: Buffer[] = [];

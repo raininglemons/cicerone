@@ -13,6 +13,7 @@ import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode, EventKind, Stage } from '../schema/Event.js';
 import { Ticket } from '../schema/Ticket.js';
 import { guideDir, worktreeDir } from '../storage/guidePaths.js';
+import { loadConfig } from '../storage/loadConfig.js';
 import { writeJson } from '../storage/writeJson.js';
 import { findTicket } from '../tickets/findTicket.js';
 import { githubTicketSource } from '../tickets/github/githubTicketSource.js';
@@ -44,7 +45,8 @@ export async function gather(
     emit({ kind: EventKind.PROGRESS, stage, message });
 
   progress(Stage.RESOLVE, `resolving ${args.target}`);
-  const clone = await locateRepo(target, args.repoDir);
+  const { repos } = await loadConfig();
+  const clone = await locateRepo(target, { repoDir: args.repoDir, repos }, emit);
   const source =
     target.kind === ChangeSourceKind.PR
       ? prChangeSource(target, clone.dir)
