@@ -24,7 +24,7 @@ cd ../cicerone-wt/<branch> && corepack enable && yarn install --immutable
 
 ## 3. Plan, then build
 
-The implementer writes a short plan before editing: each requirement it covers, the files it expects to change, and a one-line style contract ("comment budget ~1/100 lines, one-liners, why-only; prettier per `.prettierrc`"). It then builds, runs `yarn typecheck && yarn lint && yarn test && yarn test:e2e`, and commits on its branch.
+The implementer writes a short plan before editing: each requirement it covers, the files it expects to change, and a one-line style contract ("comment budget ~1/100 lines, one-liners, why-only; prettier per `.prettierrc`"). It then builds, runs `yarn gate`, and commits on its branch.
 
 ## 4. Adversarial review, fresh context
 

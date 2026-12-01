@@ -18,6 +18,7 @@ Run `corepack enable` once per shell. In a sandbox that can't reach repo.yarnpkg
 - `yarn install --immutable`
 - `yarn typecheck` · `yarn lint` · `yarn format:check`
 - `yarn test` (unit) · `yarn test:e2e` (builds, then runs e2e)
+- `yarn gate` runs all of the above and fails on the first failure; a change merges only on a green `yarn gate`
 
 ## Rules
 
