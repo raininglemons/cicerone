@@ -12,6 +12,7 @@ fn load_error(rt: &mut Rt) -> Result<(&'static str, PathBuf), String> {
         Phase::Problem(LoadError::Invalid { path, .. }) => Ok(("Invalid", path.clone())),
         Phase::Problem(other) => Err(format!("{other:?}")),
         Phase::Ready(_) => Err("the guide loaded".into()),
+        _ => Err("no guide was opened".into()),
     })
 }
 

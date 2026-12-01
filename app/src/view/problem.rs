@@ -63,11 +63,6 @@ pub fn problem(error: &LoadError, k: &Kit) -> El {
 fn explain(error: &LoadError) -> (String, &Path, &'static str) {
     let regenerate = "Run cicerone generate on the pull request again, then reopen it.";
     match error {
-        LoadError::NoGuide { home } => (
-            "No guide has been generated under this Cicerone home.".to_owned(),
-            home,
-            "Run cicerone generate on a pull request, or open a guide's directory directly.",
-        ),
         LoadError::Missing { path } => (
             "A file the guide needs is missing.".to_owned(),
             path,

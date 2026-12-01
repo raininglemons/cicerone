@@ -14,7 +14,6 @@ pub use locate::{Paths, Source, locate};
 
 #[derive(Debug)]
 pub enum LoadError {
-    NoGuide { home: PathBuf },
     Missing { path: PathBuf },
     Invalid { path: PathBuf, why: String },
     HeadMismatch { path: PathBuf },

@@ -1,6 +1,10 @@
 pub mod header;
+pub mod home;
 pub mod overview;
 pub mod problem;
+pub mod progress;
 pub mod reader;
+pub mod setup;
 pub mod shell;
 pub mod sidebar;
+pub mod toast;

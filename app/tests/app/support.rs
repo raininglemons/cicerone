@@ -6,7 +6,9 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
+use cicerone_app::Launch;
 use cicerone_app::guide::Source;
+use cicerone_app::process::Cicerone;
 use cicerone_app::schema::{Fragment, FragmentSet, Guide, ReadMark, ReadState};
 use cicerone_app::state::State;
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Pick, Runtime};
@@ -218,9 +220,17 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// No `cicerone` exists at `bin`, so a reader test starts no process.
 pub fn launch(path: &Path) -> Rt {
-    let mut rt = cicerone_app::app(Source::Path(path.to_owned()))
-        .headless_runtime(SIZE, Env::new(true, 1.0));
+    let launch = Launch {
+        source: Source::Path(path.to_owned()),
+        home: run_dir().join("home"),
+        cicerone: Cicerone {
+            bin: run_dir().join("no-cicerone"),
+            env: Vec::new(),
+        },
+    };
+    let mut rt = cicerone_app::app_with(launch).headless_runtime(SIZE, Env::new(true, 1.0));
     rt.frame(0.0);
     settle(&mut rt);
     rt

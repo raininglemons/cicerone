@@ -1,19 +1,38 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use chrono::Utc;
-use rune::Tx;
+use rune::{Tx, Waker};
 use rune_kit::diff::{Annotation, DiffState, FileDiff, LineRef, LineStyle, Side, parse};
 
+use crate::Launch;
 use crate::guide::context::{Expansion, FileContext, Step};
-use crate::guide::{FragmentView, LoadError, Loaded, SectionRef};
-use crate::read::{Marks, Writer};
-use crate::schema::{Fragment, ReadMark, SectionRole, Strategy};
+use crate::guide::{FragmentView, LoadError, Loaded, SectionRef, Source, load, locate};
+use crate::home::{Action, Home, RowId, action, parse_target, row_state};
+use crate::process::Cicerone;
+use crate::read::{Marks, Writer, read_marks};
+use crate::runs::{Finished, Outcome, Runs};
+use crate::schema::{ChangeSource, Fragment, ReadMark, SectionRole, Strategy};
+use crate::setup::Setup;
+use crate::toasts::Toasts;
 
 pub const NOTES: &str = "section-notes";
 
 pub struct State {
     pub phase: Phase,
+    pub home: Home,
+    pub runs: Runs,
+    pub setup: Setup,
+    pub toasts: Toasts,
+    pub cicerone: Cicerone,
+    pub waker: Waker,
 }
 
 pub enum Phase {
+    Setup,
+    Home,
+    Progress(RowId),
     Problem(LoadError),
     Ready(Box<Review>),
 }
@@ -43,19 +62,199 @@ pub struct Review {
 }
 
 impl State {
+    pub fn launch(launch: Launch) -> State {
+        let Launch {
+            source,
+            home,
+            mut cicerone,
+        } = launch;
+        // First, so a CICERONE_HOME the caller put in `env` still wins.
+        cicerone
+            .env
+            .insert(0, ("CICERONE_HOME".into(), home.into_os_string()));
+        let waker: Waker = Arc::new(|| {});
+        let phase = match source {
+            Source::Home => Phase::Home,
+            Source::Path(path) => open(&path, &waker),
+        };
+        State {
+            phase,
+            home: Home::default(),
+            runs: Runs::default(),
+            setup: Setup::default(),
+            toasts: Toasts::default(),
+            cicerone,
+            waker,
+        }
+    }
+
+    /// The launch jobs start here because rune hands over the waker only after `launch`.
+    pub fn start(&mut self, waker: Waker) {
+        if let Phase::Ready(review) = &mut self.phase {
+            review.writer.set_waker(waker.clone());
+        }
+        self.waker = waker;
+        self.setup.check(&self.cicerone, &self.waker);
+        self.home.launch(&self.cicerone, &self.waker);
+        self.after_check(None);
+    }
+
+    pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = match &mut self.phase {
+            Phase::Ready(review) => review.drain_writer(),
+            _ => false,
+        };
+        let drained = self.runs.drain();
+        changed |= drained.changed || !drained.finished.is_empty();
+        for finished in drained.finished {
+            self.finish(finished, tx);
+        }
+        let on_home = matches!(self.phase, Phase::Home);
+        changed |= self
+            .home
+            .poll(&self.cicerone, &self.waker, now, on_home, tx);
+        let verdict = self.setup.ready();
+        if self.setup.poll() {
+            changed = true;
+            self.after_check(verdict);
+        }
+        changed |= self.toasts.poll(now, tx);
+        if self.runs.is_running() && matches!(self.phase, Phase::Home | Phase::Progress(_)) {
+            tx.wake_after(Duration::from_secs(1));
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn go_home(&mut self, _tx: &mut Tx) {
+        self.flush_review();
+        self.phase = Phase::Home;
+        self.home.arrive(&self.cicerone, &self.waker);
+    }
+
+    pub fn open_guide(&mut self, dir: &Path, _tx: &mut Tx) {
+        self.flush_review();
+        self.phase = open(dir, &self.waker);
+    }
+
+    pub fn act(&mut self, id: &RowId, tx: &mut Tx) {
+        let Some(row) = self.home.row(id) else {
+            return;
+        };
+        let state = row_state(
+            row,
+            self.home.progress.get(id),
+            self.runs.get(id),
+            Instant::now(),
+        );
+        match action(&state) {
+            Action::ViewProgress => self.phase = Phase::Progress(id.clone()),
+            Action::Continue => {
+                if let Some(guide) = &row.guide {
+                    let dir = PathBuf::from(guide.dir.as_str());
+                    self.open_guide(&dir, tx);
+                }
+            }
+            Action::Generate | Action::UpdateGuide => {
+                if let ChangeSource::Pr { url, .. } = &row.source {
+                    let (url, title) = (url.as_str().to_owned(), row.title.clone());
+                    self.generate(id.clone(), url, title);
+                }
+            }
+        }
+    }
+
+    pub fn open_pasted(&mut self, tx: &mut Tx) {
+        let Some((id, url)) = parse_target(&self.home.paste) else {
+            self.home.paste_error = true;
+            return;
+        };
+        self.home.paste_error = false;
+        let row = self.home.row(&id);
+        if let Some(guide) = row.and_then(|r| r.guide.as_ref()) {
+            let dir = PathBuf::from(guide.dir.as_str());
+            self.open_guide(&dir, tx);
+            return;
+        }
+        let title = row.map_or_else(|| url.clone(), |r| r.title.clone());
+        self.generate(id.clone(), url, title);
+        self.phase = Phase::Progress(id);
+    }
+
+    pub fn flush_review(&mut self) {
+        if let Phase::Ready(review) = &mut self.phase
+            && let Err(why) = review.writer.flush(Duration::from_secs(2))
+        {
+            eprintln!("cicerone-app: read state not saved before closing: {why}");
+        }
+    }
+
+    pub fn quit(&mut self) {
+        self.flush_review();
+        self.runs.cancel_all(Duration::from_secs(2));
+    }
+
+    fn generate(&mut self, id: RowId, url: String, title: String) {
+        let agent = self.home.agent_choice();
+        self.runs
+            .start(id, url, title, agent, &self.cicerone, &self.waker);
+    }
+
+    fn finish(&mut self, finished: Finished, tx: &mut Tx) {
+        let watching = matches!(&self.phase, Phase::Progress(id) if *id == finished.id);
+        match &finished.outcome {
+            Outcome::Done { guide_dir } => {
+                self.home.rejoin(&self.cicerone, &self.waker);
+                if watching {
+                    let dir = guide_dir.clone();
+                    self.open_guide(&dir, tx);
+                } else {
+                    self.toasts.push(&finished);
+                }
+            }
+            Outcome::Failed => self.toasts.push(&finished),
+            Outcome::Cancelled => {}
+        }
+    }
+
+    /// Setup comes first only when the launch check fails, and only in place of Home.
+    fn after_check(&mut self, before: Option<bool>) {
+        if before.is_none()
+            && self.setup.ready() == Some(false)
+            && matches!(self.phase, Phase::Home)
+        {
+            self.phase = Phase::Setup;
+        }
+    }
+
     /// For views and handlers below the shell, which exist only while a guide is loaded.
     pub fn review(&self) -> &Review {
         match &self.phase {
             Phase::Ready(review) => review,
-            Phase::Problem(_) => panic!("no guide is loaded"),
+            _ => panic!("no guide is loaded"),
         }
     }
 
     pub fn review_mut(&mut self) -> &mut Review {
         match &mut self.phase {
             Phase::Ready(review) => review,
-            Phase::Problem(_) => panic!("no guide is loaded"),
+            _ => panic!("no guide is loaded"),
         }
+    }
+}
+
+fn open(dir: &Path, waker: &Waker) -> Phase {
+    let opened = locate(dir).and_then(|paths| {
+        let readstate = paths.change_dir.join("readstate.json");
+        let guide = load(paths)?;
+        let (marks, notice) = read_marks(&readstate);
+        let mut writer = Writer::new(readstate);
+        writer.set_waker(waker.clone());
+        Ok(Review::new(guide, marks, writer, notice))
+    });
+    match opened {
+        Ok(review) => Phase::Ready(Box::new(review)),
+        Err(error) => Phase::Problem(error),
     }
 }
 

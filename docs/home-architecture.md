@@ -271,20 +271,25 @@ A `base..head` target keeps today's rule (rows 1–2); Home never generates for 
 
 ```rust
 // lib.rs
-pub struct Launch { pub source: Source, pub home: PathBuf, pub cicerone: Cicerone }
+pub struct Launch { pub source: Source, pub home: PathBuf, pub cicerone: Cicerone }  // `home` reaches every `cicerone` as CICERONE_HOME, unless `cicerone.env` sets it
 pub fn app(source: Source) -> App<State>;            // Launch from the process environment, as today
 pub fn app_with(launch: Launch) -> App<State>;       // tests: their own home, binary and environment
 
 // guide/locate.rs
 pub enum Source { Path(PathBuf), Home }
+pub fn locate(path: &Path) -> Result<Paths, LoadError>;  // a guide directory, or a change directory; no home search
 
 // state.rs
-pub struct State { pub phase: Phase, pub home: Home, pub runs: Runs, pub setup: Setup, pub toasts: Toasts, pub cicerone: Cicerone }
+pub struct State { pub phase: Phase, pub home: Home, pub runs: Runs, pub setup: Setup, pub toasts: Toasts, pub cicerone: Cicerone, pub waker: Waker }
 pub enum Phase { Setup, Home, Progress(RowId), Problem(LoadError), Ready(Box<Review>) }   // Review as in M3
 impl State {
-    pub fn go_home(&mut self, tx: &mut Tx);          // flushes and drops a Review
+    pub fn start(&mut self, waker: Waker);           // AppSpec::setup: setup.check and home.launch; Setup replaces Home if the first verdict is not ready
+    pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool;
+    pub fn go_home(&mut self, tx: &mut Tx);          // flushes and drops a Review, then home.arrive
     pub fn open_guide(&mut self, dir: &Path, tx: &mut Tx);  // go_home's flush, then locate + load → Ready or Problem
-    pub fn act(&mut self, row: &RowId, tx: &mut Tx); // the row's one action (§7)
+    pub fn act(&mut self, row: &RowId, tx: &mut Tx); // the row's one action (§7); Generate stays on Home
+    pub fn open_pasted(&mut self, tx: &mut Tx);      // Open: parse_target(home.paste) → the row's guide, or a run and Progress; else home.paste_error
+    pub fn flush_review(&mut self);                  // on_close; on_quit also runs.cancel_all(2 s)
 }
 
 // home/mod.rs
@@ -294,11 +299,36 @@ pub struct Home {
     pub data: Option<HomeData>,                      // None until the first `prs` answers
     pub fetch: Fetch,                                // Idle | Running(Job) | Failed(String)
     pub progress: BTreeMap<RowId, ReadProgress>,     // fragments read / fragments, per row with a guide
-    pub tab: Tab, pub filter: String, pub selected: Option<RowId>, pub agent: usize, pub paste: String,
+    pub tab: Tab, pub filter: String, pub selected: Option<RowId>, pub agent: usize, pub paste: String, pub paste_error: bool,
     pub config: Option<ConfigReport>,
 }
 pub struct ReadProgress { pub read: usize, pub total: usize }
-impl Home { pub fn visible(&self) -> Vec<&HomeRow>; } // tab, then filter; the core's order
+impl Home {
+    pub fn visible(&self) -> Vec<&HomeRow>;          // tab, then filter; the core's order
+    pub fn row(&self, id: &RowId) -> Option<&HomeRow>;
+    pub fn agent_choice(&self) -> Option<&AgentChoice>;  // None before the config arrives: the core's own default agent
+    pub fn launch(&mut self, cicerone: &Cicerone, waker: &Waker);   // `prs --json --cached` (and whatever loads `config`)
+    pub fn arrive(&mut self, cicerone: &Cicerone, waker: &Waker);   // the screen became Home: read progress again, fetch if stale
+    pub fn rejoin(&mut self, cicerone: &Cicerone, waker: &Waker);   // a run ended Done: `prs --json --cached`
+    pub fn poll(&mut self, cicerone: &Cicerone, waker: &Waker, now: f64, on_home: bool, tx: &mut Tx) -> bool;  // fetch, cadence, read progress
+}
+
+// setup.rs
+pub struct Setup { pub report: Option<DoctorReport> }
+impl Setup {
+    pub fn check(&mut self, cicerone: &Cicerone, waker: &Waker);   // `doctor --json`
+    pub fn poll(&mut self) -> bool;
+    pub fn ready(&self) -> Option<bool>;             // None until the first answer; a check again keeps the last verdict; Some(false) when `cicerone` is missing
+}
+
+// toasts.rs
+impl Toasts { pub fn push(&mut self, finished: &Finished); pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool; }
+
+// view/{home,setup,progress,toast}.rs, dispatched by shell.rs
+pub fn home(s: &State, k: &Kit, cx: &mut Cx<State>) -> El;
+pub fn setup(s: &State, k: &Kit, cx: &mut Cx<State>) -> El;
+pub fn progress(s: &State, id: &RowId, k: &Kit, cx: &mut Cx<State>) -> El;
+pub fn toasts(s: &State, k: &Kit, cx: &mut Cx<State>) -> Option<El>;  // laid over the screen; places itself
 
 // home/row_state.rs — pure
 pub enum RowState {
@@ -319,12 +349,17 @@ pub fn parse_target(text: &str) -> Option<(RowId, String)>;  // the row id and t
 pub struct Run { pub url: String, pub title: String, pub status: RunStatus, pub started: Instant, pub steps: [Step; 6], pub warnings: Vec<String> }
 pub enum RunStatus { Queued, Running(Job), Done { guide_dir: PathBuf }, Failed { code: ErrorCode, message: String }, Cancelled }
 pub struct Step { pub state: StepState, pub detail: String }  // Pending | Now | Done
-pub struct Runs { /* BTreeMap<RowId, Run>, insertion order for the queue */ }
+pub struct Runs { pub max_running: usize, /* BTreeMap<RowId, Run>, insertion order for the queue */ }  // max_running starts at MAX_RUNNING; H6 lowers it
+pub struct Finished { pub id: RowId, pub title: String, pub outcome: Outcome }
+pub enum Outcome { Done { guide_dir: PathBuf }, Failed, Cancelled }
+pub struct Drain { pub changed: bool, pub finished: Vec<Finished> }
 impl Runs {
     pub const MAX_RUNNING: usize = 3;
-    pub fn start(&mut self, id: RowId, url: String, title: String, agent: &AgentChoice, cicerone: &Cicerone, waker: &Waker);
+    pub fn get(&self, id: &RowId) -> Option<&Run>;
+    pub fn is_running(&self) -> bool;                // drives the once-a-second wake
+    pub fn start(&mut self, id: RowId, url: String, title: String, agent: Option<&AgentChoice>, cicerone: &Cicerone, waker: &Waker);  // None: no --provider, the core's default
     pub fn cancel(&mut self, id: &RowId);
-    pub fn drain(&mut self) -> Vec<Finished>;        // poll: applies events, starts queued runs; what just ended
+    pub fn drain(&mut self) -> Drain;                // poll: applies events, starts queued runs; what just ended
     pub fn cancel_all(&mut self, timeout: Duration); // on_quit
 }
 ```
@@ -332,7 +367,7 @@ impl Runs {
 - **One run per row.** `start` on a row that has a `Queued` or `Running` run does nothing. A finished run (`Done`, `Failed`, `Cancelled`) stays until the row is acted on again or, for `Done`, until the row's `guide.headSha` shows the new guide.
 - **At most `MAX_RUNNING` (3) generations run;** the rest are `Queued` and start in the order they were asked for. The cap protects the reviewer's plan limits and one clone shared by several changes.
 - **Runs are not persisted.** A generation exists only as a child of the app instance that started it. After a relaunch every row's state comes from disk.
-- **`poll`** drains, in this order: the Review's writer (M3), `runs`, `home.fetch`, `setup`, the read-progress worker, `toasts` (expiry). It returns true when any changed, and once a second while a run is `Running` and Home or Progress is the screen (the elapsed time).
+- **`poll`** drains, in this order: the Review's writer (M3), `runs`, `home` (its fetch and the read-progress worker), `setup`, `toasts` (expiry). A run that ends `Done` while its Progress screen shows opens its guide; otherwise `Done` and `Failed` go to `toasts`. It returns true when any changed, and once a second while a run is `Running` and Home or Progress is the screen (the elapsed time).
 
 **Read progress** (`home/progress.rs`). After each `HomeData` arrives, one `rune::task` worker reads, for every row with a guide, `<guide.dir>/fragments.json` and `<change>/readstate.json`, and sends back `ReadProgress` per row through `Marks::is_read` on each fragment's `lineKeys`: the same rule as the header's "23 / 41 read". It sends only numbers, so nothing `!Send` crosses threads. An unreadable `readstate.json` counts as nothing read and is left alone: only the Review's launch path moves one aside.
 
@@ -498,6 +533,7 @@ Each task owns its files; no two tasks of the milestone edit the same file. K1 a
 | D1   | Docs that live outside `docs/`: CLAUDE.md's layout line for `app/` ("Never runs an agent CLI; starts only `cicerone`"), AGENTS.md if it mirrors it                                                                                                                          | `CLAUDE.md`, `AGENTS.md`                                                                                                                                                                                                                                                                 | —              | `yarn format:check`                                                       |
 
 - **Parallel sets.** K2, K3 and K4 after K1. P2, P3, P4, P5 and P6 after P1; P7 after P1 and its mockup. The core and app halves run side by side once K1 has merged (P1 needs the regenerated schema).
+- P1 stubs no file inside a directory one task owns whole: `home/progress.rs` is P4's to add, and P5 adds `components/{banner,tabs}.rs` and their two lines in `components/mod.rs`, which no other task edits.
 - `shell.rs`, `state.rs` and `lib.rs` are P1's alone: the views P5–P7 fill are stubs P1 already dispatches to, and the model types P2–P4 fill are stubs P1 already wires into `poll` and `on_quit`. Nobody else edits those three files.
 - P8a stays on its branch, rebased as tasks land, and merges with P8b, so `main` is never red (as M3's T4a and T4b).
 - **Done when** `yarn gate` is green with H1–H12 passing, and (owner, on the Mac) Home lists the real review queue, a PR pasted from a repo with no local clone generates and opens, two generations run at once, and Cancel leaves no `claude` process behind.
