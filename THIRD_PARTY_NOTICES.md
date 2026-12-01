@@ -1,6 +1,6 @@
 # Third-party notices
 
-Parts of `core/src/guide/` (range clamping, the problem checks and line allocation) are adapted from [houshuang/ai-pr-review](https://github.com/houshuang/ai-pr-review) by Stian Haklev, used under the MIT License:
+Parts of `core/src/guide/` (range clamping, the problem checks and line allocation) and `core/src/prompts/` (data quoting, the diff rendering and the repair prompt) are adapted from [houshuang/ai-pr-review](https://github.com/houshuang/ai-pr-review) by Stian Haklev, used under the MIT License:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 >
