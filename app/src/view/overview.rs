@@ -193,14 +193,14 @@ fn evidence(review: &Review, span: &LineSpan, k: &Kit) -> El {
         .iter()
         .position(|&s| s == section)
         .map_or(0, |i| i + 1);
-    link(
-        format!("§{n} {file} {lines}"),
-        k,
-        move |s: &mut State, tx: &mut Tx| {
-            s.review_mut().open_at(section, index, line, tx);
-        },
-    )
-    .truncate()
+    let label = format!("§{n} {file} {lines}");
+    // Word joiners keep a wrapped range such as "34–43" on one line.
+    let shown = label.replace('–', "\u{2060}–\u{2060}");
+    link(shown, k, move |s: &mut State, tx: &mut Tx| {
+        s.review_mut().open_at(section, index, line, tx);
+    })
+    .label(label)
+    .wrap_anywhere()
     .w_full()
 }
 

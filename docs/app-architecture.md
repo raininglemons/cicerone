@@ -217,13 +217,13 @@ Opening another section (a row, `j`/`k`, a `uses`, `also` or fold link, a ring t
 
 One `col().scroll()` with a kit scroll bar, content capped at 1000 pt.
 
-| Mockup element                                 | Built with                                                                                                                                                                                  | Key                                                |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| "Summary" and its paragraphs                   | `text` heading; `rune_kit::Markdown::new(guide.summary)`                                                                                                                                    | `summary`                                          |
-| Reading-order card: strategy, reason, switch   | `rune_kit::Card`; `text`; `Button::new("Switch to …")` → `set_strategy`                                                                                                                     | `ordering`, `switch-order`                         |
-| "Ticket check" + "KEY · …"                     | `text`; hidden when `ticketCheck` is empty                                                                                                                                                  | `ticket-check`                                     |
-| Criterion row: verdict, text, note             | A three-column `row`; `components::pill` in the verdict colours; `components::markdown_text` (inline Markdown, as the Why) for `criterion` and `note`                                       | `criterion-<criterionId>`, `…/criterion`, `…/note` |
-| Evidence links "§4 ConnectionManager.ts 12–48" | `components::link` per evidence span → `locate_span` → `open_at`, truncated to the 200 pt column with an ellipsis, its full text the accessible label; plain text when no fragment holds it | `evidence-<criterionId>-<index>`                   |
+| Mockup element                                 | Built with                                                                                                                                                                                                                                                                                                                   | Key                                                |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| "Summary" and its paragraphs                   | `text` heading; `rune_kit::Markdown::new(guide.summary)`                                                                                                                                                                                                                                                                     | `summary`                                          |
+| Reading-order card: strategy, reason, switch   | `rune_kit::Card`; `text`; `Button::new("Switch to …")` → `set_strategy`                                                                                                                                                                                                                                                      | `ordering`, `switch-order`                         |
+| "Ticket check" + "KEY · …"                     | `text`; hidden when `ticketCheck` is empty                                                                                                                                                                                                                                                                                   | `ticket-check`                                     |
+| Criterion row: verdict, text, note             | A three-column `row`; `components::pill` in the verdict colours; `components::markdown_text` (inline Markdown, as the Why) for `criterion` and `note`                                                                                                                                                                        | `criterion-<criterionId>`, `…/criterion`, `…/note` |
+| Evidence links "§4 ConnectionManager.ts 12–48" | `components::link` per evidence span → `locate_span` → `open_at`, wrapped within the 200 pt column (inside a word only when the word alone is wider, never inside a range: word joiners hold "34–43" together), so the line range always shows; its plain text is the accessible label; plain text when no fragment holds it | `evidence-<criterionId>-<index>`                   |
 
 `locate_span`, in this order:
 
@@ -334,7 +334,7 @@ Twelve more, numbered after the table's last: two from the owner's collapse rule
 - **25. the title clears the traffic lights:** with the runtime's titlebar inset set to `Chrome::DEFAULT.titlebar_inset()`, `title` starts right of it.
 - **26. a criterion and its note render inline code:** in a copied guide whose `ac-1` criterion and note carry backticks, `criterion-ac-1/criterion` and `…/note` read the code without them.
 - **27. a check renders inline code:** `connection-lifecycle`'s `check-0` reads "clears opening" without the backticks its `checks` entry has.
-- **28. a long evidence link stays inside its card:** with a second `ac-1` span in `test/ConnectionManager.test.ts`, that link's laid-out text ends inside the row's padding and its label holds the whole "ConnectionManager.test.ts 1–12".
+- **28. a long evidence link wraps inside its card:** with a second `ac-1` span in `test/ConnectionManager.test.ts`, that link shows the whole "ConnectionManager.test.ts 1–12" uncut (`text_cut` false) and as its label, its laid-out text ends inside the row's padding, and it takes more than one line.
 - **29. opening another section starts at its top:** at 1440×600, with `connection-lifecycle` scrolled to `reconnectLoop.ts`, `j` opens `connection-manager` with fragment 0's header unscrolled.
 - **30. the sidebar follows the open section only out of view:** at 1440×600 the `exports` row starts hidden; after `j` to it the row is drawn whole, and `k` to `transport-rename` (in view) leaves the list where it was.
 
@@ -342,38 +342,38 @@ Twelve more, numbered after the table's last: two from the owner's collapse rule
 
 Done after T2–T8, C1 and R5 merged, not against T1's stubs (a `todo!()` fails every test for the same reason). Each break was applied on its own to the views and loaders, the whole suite run, and `app/src` restored; every test failed under its break at the assertion named, and only the tests in the last column failed with it.
 
-| #   | Break in `app/src`                                                                                    | Fails at                                       | Also fails            |
-| --- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------- |
-| 1   | `sidebar`: the tool section row drawn first                                                           | section ids                                    | 2                     |
-| 2   | `set_strategy` ignores the pick                                                                       | definitions-first ids                          | —                     |
-| 3   | `load`: a fragment with `alsoIn` is also put into that section                                        | the key multiset (one key twice)               | 10 (the total)        |
-| 4   | Overview: the ordering card drops the reason                                                          | the reason text                                | —                     |
-| 5   | `open_at` scrolls without opening the section                                                         | `section-title` absent                         | —                     |
-| 6   | `load`: a split file's later fragments show the first fragment's patch                                | `connection-lifecycle` lacks new line 23       | 5                     |
-| 7   | `numbered` returns the section after the one named                                                    | the `connection-manager` title                 | —                     |
-| 8   | `set_fragment_read` marks every line key but the last                                                 | read keys ≠ `lineKeys`                         | 9–11, 14–16, 19–21    |
-| 9   | The writer acks a write without making it and writes only on a flush job (which an idle writer skips) | `readstate.json` not written                   | 8, 10, 11, 14, 16, 20 |
-| 10  | Launch reads marks from a path that does not exist                                                    | the tick after relaunch                        | 14, 16, 20            |
-| 11  | The writer's merge drops the newest-`at` check                                                        | "the newer untick wins"                        | —                     |
-| 12  | `set_section_read` marks only the section's first fragment                                            | the second fragment's tick                     | —                     |
-| 13  | `load` drops binary fragments                                                                         | `no-line-changes` paths                        | 3, 10                 |
-| 14  | `Marks::is_read` when any key is read                                                                 | "half its lines are read"                      | 20                    |
-| 15  | `j` and `k` swapped                                                                                   | the title after the first `j`                  | —                     |
-| 16  | An unparsable `readstate.json` is read as empty and left in place                                     | `readstate.json.bad` absent                    | —                     |
-| 17  | A missing `guide.json` reported as the guide directory                                                | the `Missing` path                             | —                     |
-| 18  | A fragment with an unknown section id is skipped                                                      | `Phase::Ready`, not `Invalid`                  | —                     |
-| 19  | `starts_collapsed` ignores `commentOnly`                                                              | the comment-only fragment shows lines          | —                     |
-| 20  | `Marks::is_read` ignores keys it has no mark for                                                      | the changed fragment stays collapsed           | 14                    |
-| 21  | `set_section_read` never navigates                                                                    | the `connection-lifecycle` title               | —                     |
-| 22  | `step_fold` does nothing                                                                              | "↓10 shows line 23"                            | —                     |
-| 23  | Changes only leaves the fragment's whole file open                                                    | "line 23 is folded again"                      | —                     |
-| 24  | `Review::expandable` ignores whether the worktree is at `changeHead`                                  | `fold/down` shown                              | —                     |
-| 25  | The header's leading padding ignores the titlebar inset                                               | `title` starts left of the inset               | —                     |
-| 26  | `markdown_text` draws its source as plain `text`                                                      | the criterion still has its backticks          | 27                    |
-| 28  | The evidence link is neither truncated nor sized to its column                                        | the link's text ends past the padding          | —                     |
-| 29  | `open` leaves the diff's scroll offset as the last section had it                                     | fragment 0 scrolled by 120                     | —                     |
-| 30  | `open` never scrolls the sidebar                                                                      | the `exports` row out of view                  | —                     |
-| 31  | `open` centres the open row in the sidebar instead of revealing it                                    | test 30: "a row already in view does not move" | —                     |
+| #   | Break in `app/src`                                                                                    | Fails at                                                                 | Also fails            |
+| --- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------- |
+| 1   | `sidebar`: the tool section row drawn first                                                           | section ids                                                              | 2                     |
+| 2   | `set_strategy` ignores the pick                                                                       | definitions-first ids                                                    | —                     |
+| 3   | `load`: a fragment with `alsoIn` is also put into that section                                        | the key multiset (one key twice)                                         | 10 (the total)        |
+| 4   | Overview: the ordering card drops the reason                                                          | the reason text                                                          | —                     |
+| 5   | `open_at` scrolls without opening the section                                                         | `section-title` absent                                                   | —                     |
+| 6   | `load`: a split file's later fragments show the first fragment's patch                                | `connection-lifecycle` lacks new line 23                                 | 5                     |
+| 7   | `numbered` returns the section after the one named                                                    | the `connection-manager` title                                           | —                     |
+| 8   | `set_fragment_read` marks every line key but the last                                                 | read keys ≠ `lineKeys`                                                   | 9–11, 14–16, 19–21    |
+| 9   | The writer acks a write without making it and writes only on a flush job (which an idle writer skips) | `readstate.json` not written                                             | 8, 10, 11, 14, 16, 20 |
+| 10  | Launch reads marks from a path that does not exist                                                    | the tick after relaunch                                                  | 14, 16, 20            |
+| 11  | The writer's merge drops the newest-`at` check                                                        | "the newer untick wins"                                                  | —                     |
+| 12  | `set_section_read` marks only the section's first fragment                                            | the second fragment's tick                                               | —                     |
+| 13  | `load` drops binary fragments                                                                         | `no-line-changes` paths                                                  | 3, 10                 |
+| 14  | `Marks::is_read` when any key is read                                                                 | "half its lines are read"                                                | 20                    |
+| 15  | `j` and `k` swapped                                                                                   | the title after the first `j`                                            | —                     |
+| 16  | An unparsable `readstate.json` is read as empty and left in place                                     | `readstate.json.bad` absent                                              | —                     |
+| 17  | A missing `guide.json` reported as the guide directory                                                | the `Missing` path                                                       | —                     |
+| 18  | A fragment with an unknown section id is skipped                                                      | `Phase::Ready`, not `Invalid`                                            | —                     |
+| 19  | `starts_collapsed` ignores `commentOnly`                                                              | the comment-only fragment shows lines                                    | —                     |
+| 20  | `Marks::is_read` ignores keys it has no mark for                                                      | the changed fragment stays collapsed                                     | 14                    |
+| 21  | `set_section_read` never navigates                                                                    | the `connection-lifecycle` title                                         | —                     |
+| 22  | `step_fold` does nothing                                                                              | "↓10 shows line 23"                                                      | —                     |
+| 23  | Changes only leaves the fragment's whole file open                                                    | "line 23 is folded again"                                                | —                     |
+| 24  | `Review::expandable` ignores whether the worktree is at `changeHead`                                  | `fold/down` shown                                                        | —                     |
+| 25  | The header's leading padding ignores the titlebar inset                                               | `title` starts left of the inset                                         | —                     |
+| 26  | `markdown_text` draws its source as plain `text`                                                      | the criterion still has its backticks                                    | 27                    |
+| 28  | a: the evidence link does not wrap (`nowrap`); b: it truncates with an ellipsis instead               | a: the link's text ends past the padding; b: "the line range is cut off" | —                     |
+| 29  | `open` leaves the diff's scroll offset as the last section had it                                     | fragment 0 scrolled by 120                                               | —                     |
+| 30  | `open` never scrolls the sidebar                                                                      | the `exports` row out of view                                            | —                     |
+| 31  | `open` centres the open row in the sidebar instead of revealing it                                    | test 30: "a row already in view does not move"                           | —                     |
 
 ### Reference PNGs
 

@@ -92,13 +92,20 @@ fn a_criterion_and_its_note_render_inline_code() {
 }
 
 #[test]
-fn a_long_evidence_link_stays_inside_its_card() {
-    let fixture = Fixture::new("a_long_evidence_link_stays_inside_its_card");
+fn a_long_evidence_link_wraps_inside_its_card() {
+    let fixture = Fixture::new("a_long_evidence_link_wraps_inside_its_card");
     edit_ac_1(&fixture);
     let rt = fixture.launch();
 
     let row = element(&rt, "criterion-ac-1").expect("the ac-1 row");
     let link = element(&rt, "evidence-ac-1-1").expect("the second evidence link");
+    let shown = link
+        .text
+        .clone()
+        .unwrap_or_default()
+        .replace('\u{2060}', "");
+    assert!(holds(&shown, "ConnectionManager.test.ts 1–12"), "{shown}");
+    assert!(!link.text_cut, "the line range is cut off: {shown}");
     let label = link.label.clone().unwrap_or_default();
     assert!(holds(&label, "ConnectionManager.test.ts 1–12"), "{label}");
     let drawn = link.text_size.expect("the link's laid-out text")[0];
@@ -110,4 +117,6 @@ fn a_long_evidence_link_stays_inside_its_card() {
         right <= inside,
         "the link's text ends at {right}, past the row's padding at {inside}"
     );
+    let line = link.text_style.expect("the link's text style").line_height;
+    assert!(link.rect[3] > line * 1.5, "the link stays on one line");
 }
