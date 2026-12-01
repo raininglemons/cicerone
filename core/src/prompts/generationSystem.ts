@@ -37,7 +37,7 @@ A range is {path, side, start, end, note, importance} in the numbers printed in 
 - note: one line about what this range shows, or null.
 
 # Ordering
-The tool derives the reading order from uses. definitions-first reads a section after the sections it uses; consumers-first reads it before them. context sections always come first; test, mechanical and generated sections last.
+The tool derives the reading order from uses. definitions-first reads a section after the sections it uses; consumers-first reads it before them. context sections always come first. A test, mechanical or generated section is read right after the last section it uses, so give it uses: the sections whose code it tests, follows or regenerates. One that uses nothing goes last.
 - Choose consumers-first when responsibility moves between components: callers stop doing something that a new or changed component now does. The reviewer then sees what each caller lost before seeing where it went.
 - Otherwise choose definitions-first.
 - ordering.reason: one or two sentences tying the choice to this change.
