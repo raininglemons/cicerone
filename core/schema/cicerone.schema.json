@@ -1304,7 +1304,8 @@
             "open",
             "closed",
             "merged",
-            "unknown"
+            "unknown",
+            "unchecked"
           ]
         },
         "headSha": {

@@ -12,7 +12,9 @@ export enum PrState {
   OPEN = 'open',
   CLOSED = 'closed',
   MERGED = 'merged',
-  UNKNOWN = 'unknown'
+  // unknown: GitHub has no such PR; unchecked: not read from GitHub (yet, or a branch)
+  UNKNOWN = 'unknown',
+  UNCHECKED = 'unchecked'
 }
 
 export enum ListProblemCode {

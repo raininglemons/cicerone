@@ -107,16 +107,16 @@ export async function listPrs(
   };
 
   const listedIds = new Set([...fresh.keys(), ...stale.map((row) => row.id)]);
-  const detailed: Promise<ListedPr | null>[] = [...fresh].map(async ([id, { listing, lists }]) => ({
+  const detailed: Promise<ListedPr>[] = [...fresh].map(async ([id, { listing, lists }]) => ({
     ...(await freshRow(listing, cachedById.get(id))),
     lists
   }));
   for (const guide of guides) {
     if (guide.source.kind === ChangeSourceKind.PR && !listedIds.has(guide.id)) {
-      detailed.push(unlistedRow(guide.id, guide.source, cachedById.get(guide.id)));
+      detailed.push(unlistedRow(guide, guide.source, cachedById.get(guide.id)));
     }
   }
-  const rows = [...stale, ...(await Promise.all(detailed)).filter((row) => row !== null)];
+  const rows = [...stale, ...(await Promise.all(detailed))];
   return { rows, lists };
 }
 
@@ -192,17 +192,33 @@ async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<
 }
 
 async function unlistedRow(
-  id: string,
+  guide: GuideOnDisk,
   source: PrSource,
   cached: HomeRow | undefined
-): Promise<ListedPr | null> {
-  const old = cached ? { ...cached, lists: [] } : null;
-  if (old?.state === PrState.MERGED) {
+): Promise<ListedPr> {
+  const { id, title } = guide;
+  const old: ListedPr = cached
+    ? { ...cached, lists: [] }
+    : {
+        id,
+        source,
+        title,
+        author: null,
+        updatedAt: null,
+        isDraft: false,
+        state: PrState.UNCHECKED,
+        headSha: null,
+        files: null,
+        additions: null,
+        deletions: null,
+        lists: []
+      };
+  if (old.state === PrState.MERGED) {
     return old;
   }
   const detail = await fetchDetail(source.repo, source.number);
   if (detail === NOT_FOUND) {
-    return old && { ...old, state: PrState.UNKNOWN, headSha: null };
+    return { ...old, state: PrState.UNKNOWN, headSha: null };
   }
   if (!detail) {
     return old;

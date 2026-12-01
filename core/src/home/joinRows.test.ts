@@ -89,7 +89,7 @@ describe('joinRows', () => {
     expect(row).toMatchObject({
       id: 'pr-2',
       title: 'guide title pr-2',
-      state: PrState.UNKNOWN,
+      state: PrState.UNCHECKED,
       headSha: null,
       files: 4,
       ticketKey: 'HAY-1',

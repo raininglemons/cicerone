@@ -59,7 +59,8 @@ export enum PrState {
   OPEN = 'open',
   CLOSED = 'closed',
   MERGED = 'merged',
-  UNKNOWN = 'unknown'
+  UNKNOWN = 'unknown', // GitHub answered 404: the PR is gone
+  UNCHECKED = 'unchecked' // not read from GitHub: a branch, or a PR guide no call has read yet
 }
 export enum ListProblemCode {
   SIGNED_OUT = 'signed-out',
@@ -88,7 +89,7 @@ export const HomeRow = z.strictObject({
   author: z.string().nullable(),
   updatedAt: z.iso.datetime().nullable(), // GitHub's updated_at; null for a branch
   isDraft: z.boolean(),
-  state: PrState, // `unknown` for a branch and for a PR gh could not read
+  state: PrState, // `unchecked` for a branch and for a PR guide gh has not read; `unknown` only after a 404
   headSha: sha.nullable(), // the PR's head on GitHub; null when not fetched
   files: z.int().nonnegative().nullable(),
   additions: z.int().nonnegative().nullable(),
@@ -130,7 +131,7 @@ The "All guides" tab is the rows whose `guide` is not null; it has no `HomeList`
 
    A list is capped at 50 rows (per watched repo for Watched), newest first; there is no pagination in the POC.
 
-4. Details, one call per PR, **only when the cached row has a different `updatedAt` or no `headSha`**: `gh api repos/<o>/<r>/pulls/<n> --jq '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}'`. The same call is made for every PR guide on disk that is in none of the lists, unless its cached `state` is `merged`. A 404 sets `state: unknown` and keeps the row (a guide outlives its PR). Any other failure of a detail call keeps the cached row's fields (or the listing's, with `headSha` null), writes one line on stderr and sets no `problem`: the list itself was read.
+4. Details, one call per PR, **only when the cached row has a different `updatedAt` or no `headSha`**: `gh api repos/<o>/<r>/pulls/<n> --jq '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}'`. The same call is made for every PR guide on disk that is in none of the lists, unless its cached `state` is `merged`. A 404 sets `state: unknown` and keeps the row (a guide outlives its PR). Any other failure of a detail call keeps the cached row's fields (or the listing's, with `headSha` null; for an unlisted guide with no cached row, `state: unchecked`), writes one line on stderr and sets no `problem`: the list itself was read.
 5. Join the disk (`home/scanGuides.ts`): every `guides/*/*/latest.json` → that head's `change.json` (`source`, `title`, and the counts when `gh` gave none), and `guide.json` (`generatedAt`, `session`, `sections.length`, `ticketCheck` verdicts, `ticketKey`, which is `ticket.json`'s `key`). A change directory whose files do not parse is skipped with one line on stderr; it never fails the command. For a row whose `headSha` differs from `guide.headSha`: `gh api repos/<o>/<r>/compare/<guide head>...<pr head> --jq '{status, aheadBy: .ahead_by}'`, cached per pair (the cached row's `commitsBehind` is reused while both heads are unchanged and it is not null); `status: ahead` gives `commitsBehind`, anything else (a force-push or rebase) leaves it null. With `--cached` the join still runs, over the cached GitHub fields: that is how the app picks up a guide that has just been written without touching the network.
 6. `writeJson('cache/home.json')`, then print the same value. Rows sort by `updatedAt`, then `guide.generatedAt`, newest first and unknown last, then by id.
 
@@ -419,7 +420,7 @@ impl Job {
 | 1   | A `Queued` or `Running` run for the row             | "Generating · <step label>", "step n of 6 · 1 min 20 s"; "Queued" while queued                                                       | View progress; Cancel while queued         |
 | 2   | `guide` is null                                     | "No guide yet"; a `Failed` run adds "Last attempt failed" and its message                                                            | Generate; Try again after a failed run     |
 | 3   | `headSha` is known and differs from `guide.headSha` | "New commits since your guide", "2 commits" (`commitsBehind`), or "The head changed" when null; a `Failed` run adds its note as in 2 | Update guide; Try again after a failed run |
-| 4   | A PR row whose `state` is `unknown`                 | "Not on GitHub", "PR not found; the guide still opens"                                                                               | Continue                                   |
+| 4   | `state` is `unknown` (GitHub answered 404)          | "Not on GitHub", "PR not found; the guide still opens"                                                                               | Continue                                   |
 | 5   | Read progress is known and `read == total`          | "Read · review not submitted", "22 / 22 read"                                                                                        | Continue (M5: Submit review)               |
 | 6   | Otherwise                                           | "Guide ready · 12 / 34 read" (no count until read progress is known), "16 sections · ticket 5/8 met"                                 | Continue                                   |
 
@@ -428,9 +429,9 @@ impl Job {
 - **Update guide, before M5,** runs `generate` on the PR, which gathers the new head and writes a new guide beside the old one. Ticks carry over by line key (amendment 17), but it is a new agent session and every section is rewritten. M5 switches the action to `cicerone refresh`.
 - **Submit review is M5's.** M3b shows state 4 and keeps the action Continue; M5 swaps the action and adds the draft-comment count.
 - **"about 2 min to generate"** in the mockup's No-guide row is not built: nothing measures it. The detail line is empty.
-- **A branch guide** (`source.kind: branch`) appears only under All guides, in state 5 or 6; M3b has no staleness for it, and its `unknown` state never reads "Not on GitHub".
+- **A branch guide** (`source.kind: branch`) appears only under All guides, in state 5 or 6; M3b has no staleness for it, and its state is `unchecked`.
 - **Try again and Update guide** both start `generate` on the PR, as Generate does; Cancel cancels the queued run. A `Cancelled` run leaves no note.
-- **`unknown` is ambiguous in `prs`'s output.** A guide-only row the core has not read from GitHub yet (a `--cached` run with no cache, or a detail call that failed with no cached row) is also `unknown`, so it reads "Not on GitHub" until a fetch reads it. Telling the two apart needs a change to `HomeRow`.
+- **`unchecked` is not `unknown`.** A guide-only row the core has not read from GitHub (a `--cached` run with no cache, or a detail call that failed with no cached row, as on a first launch with `gh` signed out) is `unchecked`: it shows as state 5 or 6 with no GitHub-derived detail, never "Not on GitHub".
 - **A closed or merged PR** keeps its row under All guides with the state appended to the first line ("merged"); rule 3 still applies if its head moved.
 
 ## 8. Data flow
@@ -497,7 +498,7 @@ New recordings under `core/e2e/fakes/recordings/`, each with its README line: `p
 | File                  | Asserts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prs.e2e.ts`          | The ids in each list, by name; a PR in two lists is one row with both `lists`; after `generate` on the fixture PR, that row's `guide.headSha` is the fixture head and `guide.dir` the directory `generate` reported; with the recorded PR head moved, `commitsBehind` is the recorded `ahead_by`; a second run makes no detail call for a PR whose `updatedAt` is unchanged (the fake's call log); `--cached` makes no `gh` call at all and still shows a guide written since; `cache/home.json` equals stdout |
-| `prsFailures.e2e.ts`  | Each failure scenario: exit 0, that list's `problem.code`, the other lists intact, the failed list's rows equal to the cache's; a guide whose PR 404s is a row with `state: unknown` and its `guide`; an unparsable change directory is skipped and the rest listed                                                                                                                                                                                                                                            |
+| `prsFailures.e2e.ts`  | Each failure scenario: exit 0, that list's `problem.code`, the other lists intact, the failed list's rows equal to the cache's; a guide whose PR 404s is a row with `state: unknown` and its `guide`; with `gh` signed out and no cache, a guide's row is `state: unchecked`; an unparsable change directory is skipped and the rest listed                                                                                                                                                                    |
 | `doctor.e2e.ts`       | `ready` and each tool's `installed`/`signedIn` for `doctor-ready`; `gh` signed out → `ready: false` and the `gh auth login` hint; with `codex` absent from `PATH`, `installed: false` and `ready` still true; the call log holds no agent call other than `--version` and the status commands                                                                                                                                                                                                                  |
 | `config.e2e.ts`       | `--init` on an empty home writes a file that parses to the defaults and prints its path; a second `--init` leaves an edited file byte-identical; an invalid `watchedRepos` entry exits 2 naming the key                                                                                                                                                                                                                                                                                                        |
 | `lifeline.e2e.ts`     | `generate --events --lifeline` with `generate-hang`: closing stdin yields a last event `error`/`cancelled`, exit 9, no `guide.json`, and the fake's process is gone; without `--lifeline`, a closed stdin changes nothing (`generate-pr` completes)                                                                                                                                                                                                                                                            |

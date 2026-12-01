@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use super::ReadProgress;
 use crate::runs::{Run, RunStatus, STEP_LABELS, StepState};
-use crate::schema::{ChangeSource, HomeRow, HomeRowState};
+use crate::schema::{HomeRow, HomeRowState};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowState {
@@ -68,7 +68,7 @@ pub fn row_state(
             failed,
         };
     }
-    if matches!(row.source, ChangeSource::Pr { .. }) && row.state == HomeRowState::Unknown {
+    if row.state == HomeRowState::Unknown {
         return RowState::NotOnGitHub;
     }
     match progress {
@@ -289,20 +289,23 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_guide_is_never_called_missing_from_github() {
+    fn a_pr_or_branch_never_read_from_github_shows_its_guide_as_usual() {
+        let unread = row(json!({ "state": "unchecked", "headSha": null, "lists": [] }));
         let branch = row(json!({
             "id": "acme__widgets/range-feature",
             "source": { "kind": "branch", "repo": "acme/widgets", "base": "main", "head": "feature" },
-            "state": "unknown",
+            "state": "unchecked",
             "headSha": null,
             "updatedAt": null,
             "lists": []
         }));
 
-        let state = row_state(&branch, Some(&HALF), None, Instant::now());
+        let pr = row_state(&unread, Some(&ALL), None, Instant::now());
+        let range = row_state(&branch, Some(&HALF), None, Instant::now());
 
+        assert_eq!(pr, RowState::AllRead { total: 22 });
         assert_eq!(
-            state,
+            range,
             RowState::Ready {
                 progress: Some(HALF)
             }

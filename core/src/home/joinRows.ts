@@ -51,7 +51,7 @@ export function joinRows(
       author: null,
       updatedAt: null,
       isDraft: false,
-      state: PrState.UNKNOWN,
+      state: PrState.UNCHECKED,
       headSha: null,
       files: guide.files,
       additions: guide.additions,

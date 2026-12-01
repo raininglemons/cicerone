@@ -145,4 +145,17 @@ describe('cicerone prs when gh fails', () => {
     expect(run.calls.map((call) => call.argv[1])).toContain('repos/acme/gone/pulls/2');
     expect(run.stderr).toContain(BROKEN);
   });
+
+  it('marks a guide gh has never read as unchecked, not unknown, while gh is signed out', async () => {
+    await generate();
+
+    const data = homeData(await prs('prs-signed-out'));
+
+    expect(data.rows.find((row) => row.id === 'raininglemons__cicerone/pr-7')).toMatchObject({
+      state: 'unchecked',
+      headSha: null,
+      lists: [],
+      guide: { headSha: fixture.vars.headSha }
+    });
+  });
 });
