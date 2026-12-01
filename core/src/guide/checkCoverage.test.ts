@@ -46,7 +46,8 @@ const fragment = (sectionId: string, ...keys: string[]): Fragment => ({
   path: 'src/pool.ts',
   patch: '',
   lineKeys: keys,
-  alsoIn: []
+  alsoIn: [],
+  commentOnly: false
 });
 
 describe('checkCoverage', () => {

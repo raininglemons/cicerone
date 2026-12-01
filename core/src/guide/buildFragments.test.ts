@@ -143,7 +143,8 @@ describe('buildFragments', () => {
         path: file.path,
         patch: renderPatch(file, []),
         lineKeys: lineKeys(file),
-        alsoIn: []
+        alsoIn: [],
+        commentOnly: false
       }))
     );
   });

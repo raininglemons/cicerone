@@ -9,6 +9,7 @@ import type { Section } from '../schema/Section.js';
 import { lineId } from './allocateLines.js';
 import { claimsLine } from './claimsLine.js';
 import { isValidSpan } from './hunkSpans.js';
+import { isCommentOnly } from './isCommentOnly.js';
 import { lineKeys } from './lineKeys.js';
 import { renderPatch } from './renderPatch.js';
 import { sliceHunks } from './sliceHunks.js';
@@ -18,10 +19,12 @@ function fragment(
   file: ChangedFile,
   patch: string,
   keys: string[],
-  alsoIn: string[]
+  alsoIn: string[],
+  lines: DiffLine[]
 ): Fragment {
   const key = createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
-  return { key, sectionId, path: file.path, patch, lineKeys: keys, alsoIn };
+  const commentOnly = isCommentOnly(file.path, lines);
+  return { key, sectionId, path: file.path, patch, lineKeys: keys, alsoIn, commentOnly };
 }
 
 function fileFragments(
@@ -38,7 +41,7 @@ function fileFragments(
       .filter(({ line }) => line.kind !== DiffLineKind.CTX)
   );
   if (changed.length === 0) {
-    return [fragment(ToolSection.NO_LINE_CHANGES, file, renderPatch(file, []), keys, [])];
+    return [fragment(ToolSection.NO_LINE_CHANGES, file, renderPatch(file, []), keys, [], [])];
   }
   const ownerOf = (line: DiffLine) =>
     owners.get(lineId(file.path, line)) ?? ToolSection.UNEXPLAINED;
@@ -64,7 +67,8 @@ function fileFragments(
     );
     const alsoIn = definitionsFirst.filter((id) => id !== owner && claimants.has(id));
     const ownedKeys = keys.filter((_, i) => lineOwners[i] === owner);
-    return fragment(owner, file, renderPatch(file, hunks), ownedKeys, alsoIn);
+    const lines = owned.map(({ line }) => line);
+    return fragment(owner, file, renderPatch(file, hunks), ownedKeys, alsoIn, lines);
   });
 }
 

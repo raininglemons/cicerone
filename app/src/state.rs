@@ -2,9 +2,9 @@ use chrono::Utc;
 use rune::Tx;
 use rune_kit::diff::{DiffState, LineRef};
 
-use crate::guide::{LoadError, Loaded, SectionRef};
+use crate::guide::{FragmentView, LoadError, Loaded, SectionRef};
 use crate::read::{Change, Marks, Writer};
-use crate::schema::{Fragment, ReadMark, Strategy};
+use crate::schema::{Fragment, ReadMark, SectionRole, Strategy};
 
 pub struct State {
     pub phase: Phase,
@@ -34,6 +34,7 @@ pub struct Review {
     pub strategy: Strategy,
     pub screen: Screen,
     pub reader: Reader,
+    pub auto_collapse: bool,
 }
 
 impl State {
@@ -68,6 +69,7 @@ impl Review {
                 at,
                 diff: DiffState::new(Vec::new()),
             },
+            auto_collapse: true,
         };
         review.reader.diff = review.diff_for(at);
         review
@@ -110,6 +112,32 @@ impl Review {
                 self.reader.diff.set_collapsed(file, read);
             }
         }
+    }
+
+    pub fn set_auto_collapse(&mut self, on: bool) {
+        self.auto_collapse = on;
+        let collapsed: Vec<bool> = self
+            .guide
+            .fragments(self.reader.at)
+            .iter()
+            .map(|f| self.starts_collapsed(f))
+            .collect();
+        for (file, collapsed) in collapsed.into_iter().enumerate() {
+            self.reader.diff.set_collapsed(file, collapsed);
+        }
+    }
+
+    pub fn starts_collapsed(&self, view: &FragmentView) -> bool {
+        let fragment = &view.fragment;
+        if self.is_read(fragment) {
+            return true;
+        }
+        let in_test_section =
+            self.guide.guide.sections.iter().any(|s| {
+                s.id.as_str() == fragment.section_id.as_str() && s.role == SectionRole::Test
+            });
+        self.auto_collapse
+            && (in_test_section || looks_like_test(&fragment.path) || fragment.comment_only)
     }
 
     pub fn set_strategy(&mut self, strategy: Strategy) {
@@ -162,7 +190,7 @@ impl Review {
         let fragments = self.guide.fragments(section);
         let mut diff = DiffState::new(fragments.iter().map(|f| f.diff.clone()).collect());
         for (file, f) in fragments.iter().enumerate() {
-            if self.is_read(&f.fragment) {
+            if self.starts_collapsed(f) {
                 diff.set_collapsed(file, true);
             }
         }
@@ -172,4 +200,43 @@ impl Review {
 
 fn line_keys(fragment: &Fragment) -> impl Iterator<Item = &str> {
     fragment.line_keys.iter().map(|k| k.as_str())
+}
+
+fn looks_like_test(path: &str) -> bool {
+    let mut parts = path.rsplit('/');
+    let name = parts.next().unwrap_or_default();
+    name.contains(".test.")
+        || name.contains(".spec.")
+        || parts.any(|dir| matches!(dir, "__tests__" | "test" | "tests"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::looks_like_test;
+
+    #[test]
+    fn a_test_file_name_or_directory_looks_like_a_test() {
+        for path in [
+            "src/pool.test.ts",
+            "pool.spec.tsx",
+            "src/__tests__/pool.ts",
+            "test/ConnectionManager.ts",
+            "core/tests/fixtures/a.json",
+        ] {
+            assert!(looks_like_test(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_only_mentions_test_does_not() {
+        for path in [
+            "src/test.ts",
+            "src/testing/pool.ts",
+            "src/contest/pool.ts",
+            "src/pool.tests",
+            "docs/latest.md",
+        ] {
+            assert!(!looks_like_test(path), "{path}");
+        }
+    }
 }

@@ -12,6 +12,7 @@ export const Fragment = z.strictObject({
   path: z.string().min(1),
   patch: z.string(),
   lineKeys: z.array(z.string().min(1)).min(1),
-  alsoIn: z.array(z.string())
+  alsoIn: z.array(z.string()),
+  commentOnly: z.boolean().default(false)
 });
 export type Fragment = z.infer<typeof Fragment>;

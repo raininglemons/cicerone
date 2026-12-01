@@ -779,6 +779,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "commentOnly": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
