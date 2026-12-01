@@ -35,6 +35,7 @@ pub struct Review {
     pub screen: Screen,
     pub reader: Reader,
     pub auto_collapse: bool,
+    pub header_folded: bool,
 }
 
 impl State {
@@ -70,6 +71,7 @@ impl Review {
                 diff: DiffState::new(Vec::new()),
             },
             auto_collapse: true,
+            header_folded: false,
         };
         review.reader.diff = review.diff_for(at);
         review
@@ -84,6 +86,11 @@ impl Review {
             at: section,
             diff: self.diff_for(section),
         };
+        self.header_folded = false;
+    }
+
+    pub fn toggle_header_fold(&mut self) {
+        self.header_folded = !self.header_folded;
     }
 
     pub fn open_at(&mut self, section: SectionRef, file: usize, line: LineRef, tx: &mut Tx) {

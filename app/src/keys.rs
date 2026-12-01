@@ -7,6 +7,7 @@ enum Command {
     Section { forward: bool },
     Fragment { forward: bool },
     ToggleRead,
+    FoldHeader,
     Overview,
 }
 
@@ -30,6 +31,12 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Command::Fragment { forward } => reading && review.reader.diff.next_file(forward, tx),
         Command::ToggleRead => reading && toggle_read(review, tx),
+        Command::FoldHeader => {
+            if reading {
+                review.toggle_header_fold();
+            }
+            reading
+        }
         Command::Overview if reading && review.reader.diff.selection().is_some() => {
             review.reader.diff.set_selection(None);
             true
@@ -56,6 +63,7 @@ fn command(ev: &KeyEvent) -> Option<Command> {
         "]" => Some(Command::Fragment { forward: true }),
         "[" => Some(Command::Fragment { forward: false }),
         "x" | "X" => Some(Command::ToggleRead),
+        "h" | "H" => Some(Command::FoldHeader),
         "o" | "O" => Some(Command::Overview),
         _ => None,
     }
