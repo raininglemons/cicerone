@@ -15,8 +15,12 @@ Each implementation task runs in its own git worktree off `main`:
 ```
 git worktree add ../cicerone-wt/<branch> -b <branch> origin/main
 cd ../cicerone-wt/<branch> && corepack enable && yarn install --immutable
+export CARGO_TARGET_DIR=$HOME/.cargo-target/cicerone
 ```
 
+- Every worktree shares that `CARGO_TARGET_DIR`, so only the first pays for rune: `gate:app` takes about 7 minutes on a cold target directory and about 30 s warm. Run cargo inside `app/`, not with `--manifest-path` from the root: rustup picks the toolchain from the current directory, and only `app/rust-toolchain.toml` pins 1.97.0.
+- App prerequisites: rustup (it installs the pinned 1.97.0 on first use); on Linux `libxkbcommon-dev` and `libwayland-dev`. No GPU, except for rune's `--snap`, `--tree` and `--script`, which need a Vulkan adapter on Linux (a software one is enough: `mesa-vulkan-drivers`).
+- **Sandbox only:** rustup cannot reach the network and 1.97.0 is installed under the name `stable`, so the pin fails with a download error until this is run once: `ln -s stable-x86_64-unknown-linux-gnu ~/.rustup/toolchains/1.97.0-x86_64-unknown-linux-gnu`. Headless `--snap` there needs `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`.
 - Yarn's cache is per checkout (`enableGlobalCache: false`); an install in a new worktree fetches what it needs. Never copy or symlink `node_modules` between checkouts.
 - Gitignored files a worktree needs are listed in `.worktreeinclude`.
 - Branches: `feature/…`, `fix/…`, `chore/…`. Commits: conventional (`feat(core): …`).

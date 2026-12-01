@@ -13,7 +13,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "gate": "yarn typecheck && yarn lint && yarn format:check && yarn test && yarn test:e2e"
+    "gate:core": "yarn typecheck && yarn lint && yarn format:check && yarn test && yarn test:e2e",
+    "gate:app": "cd app && cargo fmt --check && CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cargo-target/cicerone} cargo clippy --all-targets -- -D warnings && CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cargo-target/cicerone} cargo test",
+    "gate": "yarn gate:core && yarn gate:app"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

@@ -1,7 +1,11 @@
+use std::path::PathBuf;
+
+use cicerone_app::guide::Source;
+
 fn main() {
-    let dir = rune::tooling::extra_args()
-        .first()
-        .expect("usage: cicerone-app <guide dir>")
-        .into();
-    cicerone_app::app(dir).run();
+    let source = match rune::tooling::extra_args().first() {
+        Some(path) => Source::Path(PathBuf::from(path)),
+        None => Source::Newest,
+    };
+    cicerone_app::app(source).run();
 }
