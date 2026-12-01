@@ -37,12 +37,12 @@ const SECTION_IDS = [
 const DEFINITIONS_FIRST = [
   'transport-rename',
   'connection-manager',
+  'exports',
   'auth-client-call-site',
+  'connection-manager-tests',
   'token-refresh-call-site',
   'sync-worker-call-site',
-  'connection-lifecycle',
-  'connection-manager-tests',
-  'exports'
+  'connection-lifecycle'
 ];
 const CONSUMERS_FIRST = [
   'token-refresh-call-site',
@@ -50,8 +50,8 @@ const CONSUMERS_FIRST = [
   'sync-worker-call-site',
   'connection-lifecycle',
   'connection-manager',
-  'transport-rename',
   'connection-manager-tests',
+  'transport-rename',
   'exports'
 ];
 const PR_BODY_MARKER = 'PR-BODY-MARKER-5f1c';

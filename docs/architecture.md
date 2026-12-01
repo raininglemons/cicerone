@@ -384,7 +384,7 @@ A `Problem` is `{ kind, sectionId: string | null, path: string | null, message }
 
 Input: the draft's sections; a section's **index** is its position in the agent's array. An edge `A → B` exists when `A.uses` contains `B` (unknown ids and self-references are ignored here; `guideProblems` reports them).
 
-1. **Bands.** head = `context`; body = `core`, `supporting`; tail = `test`, `mechanical`, `generated`. An edge whose ends are in different bands is ignored for ordering and for cycles: pinning already decides it.
+1. **Bands.** head = `context`; body = `core`, `supporting`; tail = `test`, `mechanical`, `generated`. An edge whose ends are in different bands is never a cycle edge and is ignored by the sort; only a tail section's uses of body sections are read again, to place it (step 4).
 2. **Cycles are broken once, before any sort** (`breakCycles`), per band:
    1. `findCycles(nodes, edges)`: Tarjan's strongly connected components, visiting nodes and edges in index order. It returns each component of two or more sections, members in index order, components ordered by first member.
    2. Inside each component, drop every edge `A → B` with `index(A) < index(B)` and record it in `brokenEdges` as `{ from: A, to: B }`. What remains inside a component only points from a later section to an earlier one, so it cannot cycle. Edges with an end outside the component are never touched.
@@ -397,10 +397,12 @@ Input: the draft's sections; a section's **index** is its position in the agent'
 | body | used before user   | user before used (edges reversed) | index                                                           |
 | tail | used before user   | same as `definitionsFirst`        | role rank (`test` 0, `mechanical` 1, `generated` 2), then index |
 
-4. Each list is head, then body, then tail. Tool sections are not in either list; the app renders `no-line-changes` then `unexplained` after the last section.
-5. **Tests after the code they exercise.** A test section follows every body section because of banding. When it `uses` a `mechanical` or `generated` section, the tail's own sort puts it after that one; otherwise tests lead the tail. The tail is sorted definitions-first under both strategies so that this holds when the viewer flips the toggle.
+4. **A tail section follows the last section it uses.** Each list starts as head then body. Tail sections are then placed one at a time in the tail's sorted order. For each, take the sections it `uses` that are already in this strategy's list (body sections and tail sections placed before it) and insert it after the last of them, past the tail sections already placed after that one (and any placed after those in turn), so earlier-placed ones stay first. A tail section that uses none of them (it uses nothing, or only head or unknown ids) goes to the end. Edges from a body section to a tail section play no part. Tool sections are not in either list; the app renders `no-line-changes` then `unexplained` after the last section.
+5. **Tests after the code they exercise.** A test lands right after the last code it uses, so a thread's callers and tests sit next to its definitions rather than after unrelated work. Because the tail sorts tests before `mechanical` and `generated`, a test and a mechanical section that follow the same section keep that order; a test that `uses` a mechanical section follows it. The tail is sorted definitions-first under both strategies; under `consumersFirst` a tail section follows whichever of its dependencies comes last in that list.
 
 Worked case for the unit test: `api`(0) uses `pool`; `pool`(1) uses `conn`; `conn`(2) uses `pool`, all `core`. The component is {`pool`, `conn`}; `pool → conn` is dropped (1 < 2) and recorded; `api → pool` and `conn → pool` stay. `definitionsFirst` = `pool`, `api`, `conn`; `consumersFirst` = `api`, `conn`, `pool`.
+
+Worked case for tail placement, agent order with uses: `docs` (context); `zod-bounds`; `process-entry-bounds` uses `zod-bounds`; `merge-key-functions`; `objectid-key` (supporting); `config-callers` (mechanical) uses `objectid-key`, `merge-key-functions`; `episode-scope-set` (supporting); `parser-linear`; `fdx-doctype`; `bounds-tests` (test) uses `zod-bounds`, `process-entry-bounds`; `merge-tests` (test) uses `merge-key-functions`, `objectid-key`; `parser-tests` (test) uses `parser-linear`, `fdx-doctype`; unmarked sections are `core`. `definitionsFirst` = `docs`, `zod-bounds`, `process-entry-bounds`, `bounds-tests`, `merge-key-functions`, `objectid-key`, `merge-tests`, `config-callers`, `episode-scope-set`, `parser-linear`, `fdx-doctype`, `parser-tests`. `consumersFirst` is the same with `process-entry-bounds` before `zod-bounds`.
 
 `consumersFirst` is a sort on reversed edges, not `definitionsFirst` reversed: unrelated sections keep the agent's order under both strategies.
 
@@ -881,6 +883,7 @@ One task, after M2b: `tickets/jira/**` (+ unit tests for `adfToMarkdown`), `core
 | `git fetch` from the PR's own remote is allowed: git is one of the spec's named CLIs                             | Coordinator   |
 | Until M6, Cicerone runs from a clone of the PR's repo or with `--repo-dir`; a managed clone arrives with the app | Coordinator   |
 | Amendments 8, 9, 12 and 16 are accepted as designed (12 together with the `ask` head check)                      | Design review |
+| A tail section follows the last section it uses instead of being pinned to the end (amendment 19), 2026-12-01    | Owner         |
 
 ## Spec amendments
 
@@ -904,6 +907,7 @@ One task, after M2b: `tickets/jira/**` (+ unit tests for `adfToMarkdown`), `core
 | 16  | `refresh` re-anchors ranges deterministically by matching changed lines (§5.10) before any agent call                                                                    | U1 must hold without a model, and line numbers move even in files whose content did not change                             |
 | 17  | `ReadState` is keyed by changed-line key and lives at the change level (`<change>/readstate.json`); fragment and section ticks are derived; the core never touches it    | A tick must survive a regeneration that regroups unchanged lines (criterion 5); no carry-forward step is left to get wrong |
 | 18  | A cycle in `uses` is broken once per band before sorting, by dropping the lower-index-uses-higher edges inside each strongly connected component                         | Both strategies must sort the same graph, and an edge outside the cycle must never be the one dropped                      |
+| 19  | Tail sections (`test`, `mechanical`, `generated`) are not pinned to the end: each follows the last section it uses; one using nothing goes last (§5.6)                   | Keeps each thread's callers and tests next to the definitions they use instead of after unrelated work                     |
 
 ## Open questions for the owner
 

@@ -36,7 +36,7 @@ describe('deriveOrder', () => {
     expect(order.consumersFirst).toEqual(['first', 'user', 'lib', 'last']);
   });
 
-  it('pins context first and the tail last, sorting both definitions-first under either strategy', () => {
+  it('puts context first and a tail section that uses only another tail section after it', () => {
     const { order } = deriveOrder([
       section('unit-tests', ['codemod'], SectionRole.TEST),
       section('model'),
@@ -86,7 +86,7 @@ describe('deriveOrder', () => {
     expect(order.consumersFirst).toEqual(['zeta', 'alpha', 'mu']);
   });
 
-  it('ignores edges across bands', () => {
+  it('breaks no cycle across bands and ignores edges into the head or from body to tail', () => {
     const { order, brokenEdges } = deriveOrder([
       section('impl', ['background', 'impl-test']),
       section('impl-test', ['impl'], SectionRole.TEST),
@@ -141,9 +141,102 @@ describe('deriveOrder', () => {
     expect(order.definitionsFirst).toEqual([
       'why-a-singleton',
       'singleton',
+      'singleton-tests',
       'api-call-sites',
-      'worker-call-sites',
-      'singleton-tests'
+      'worker-call-sites'
     ]);
+  });
+
+  it('places each tail section after the last section it uses, tests before mechanical', () => {
+    const { order } = deriveOrder([
+      section('docs', [], SectionRole.CONTEXT),
+      section('zod-bounds'),
+      section('process-entry-bounds', ['zod-bounds']),
+      section('merge-key-functions'),
+      section('objectid-key', [], SectionRole.SUPPORTING),
+      section('config-callers', ['objectid-key', 'merge-key-functions'], SectionRole.MECHANICAL),
+      section('episode-scope-set', [], SectionRole.SUPPORTING),
+      section('parser-linear'),
+      section('fdx-doctype'),
+      section('bounds-tests', ['zod-bounds', 'process-entry-bounds'], SectionRole.TEST),
+      section('merge-tests', ['merge-key-functions', 'objectid-key'], SectionRole.TEST),
+      section('parser-tests', ['parser-linear', 'fdx-doctype'], SectionRole.TEST)
+    ]);
+    expect(order.definitionsFirst).toEqual([
+      'docs',
+      'zod-bounds',
+      'process-entry-bounds',
+      'bounds-tests',
+      'merge-key-functions',
+      'objectid-key',
+      'merge-tests',
+      'config-callers',
+      'episode-scope-set',
+      'parser-linear',
+      'fdx-doctype',
+      'parser-tests'
+    ]);
+    expect(order.consumersFirst).toEqual([
+      'docs',
+      'process-entry-bounds',
+      'zod-bounds',
+      'bounds-tests',
+      'merge-key-functions',
+      'objectid-key',
+      'merge-tests',
+      'config-callers',
+      'episode-scope-set',
+      'parser-linear',
+      'fdx-doctype',
+      'parser-tests'
+    ]);
+  });
+
+  it('puts a tail section that uses nothing last', () => {
+    const { order } = deriveOrder([
+      section('lint', [], SectionRole.MECHANICAL),
+      section('parser'),
+      section('printer'),
+      section('parser-tests', ['parser'], SectionRole.TEST)
+    ]);
+    expect(order.definitionsFirst).toEqual(['parser', 'parser-tests', 'printer', 'lint']);
+    expect(order.consumersFirst).toEqual(['parser', 'parser-tests', 'printer', 'lint']);
+  });
+
+  it('puts a test that uses a mechanical section after it', () => {
+    const { order } = deriveOrder([
+      section('model'),
+      section('view'),
+      section('codemod-tests', ['codemod'], SectionRole.TEST),
+      section('codemod', ['model'], SectionRole.MECHANICAL)
+    ]);
+    expect(order.definitionsFirst).toEqual(['model', 'codemod', 'codemod-tests', 'view']);
+    expect(order.consumersFirst).toEqual(['model', 'codemod', 'codemod-tests', 'view']);
+  });
+
+  it('keeps a tail section and its own users together ahead of a later one at the same point', () => {
+    const { order } = deriveOrder([
+      section('model'),
+      section('view'),
+      section('snapshot', ['model'], SectionRole.GENERATED),
+      section('codemod', ['model'], SectionRole.MECHANICAL),
+      section('codemod-tests', ['codemod'], SectionRole.TEST)
+    ]);
+    const expected = ['model', 'codemod', 'codemod-tests', 'snapshot', 'view'];
+    expect(order.definitionsFirst).toEqual(expected);
+    expect(order.consumersFirst).toEqual(expected);
+  });
+
+  it('puts a tail section that uses only a head section last', () => {
+    const { order } = deriveOrder([
+      section('background', [], SectionRole.CONTEXT),
+      section('docs-snapshot', ['background'], SectionRole.GENERATED),
+      section('impl'),
+      section('other'),
+      section('impl-tests', ['impl'], SectionRole.TEST)
+    ]);
+    const expected = ['background', 'impl', 'impl-tests', 'other', 'docs-snapshot'];
+    expect(order.definitionsFirst).toEqual(expected);
+    expect(order.consumersFirst).toEqual(expected);
   });
 });

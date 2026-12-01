@@ -118,7 +118,7 @@ type Thread = { sectionId: string; forkSessionId: string; messages: { role: 'use
 
 1. **Exactly once.** Every `add` and `del` line in the `ChangeSet` belongs to exactly one `Fragment`. If the agent's ranges overlap, a fixed rule decides (see Pipeline). Any line left over fails validation.
 2. **Ranges are real.** Every `LineRange` falls inside a changed hunk at `headSha` (`new` side) or `baseSha` (`old` side).
-3. **Reading order is derived.** The `uses` edges must form a DAG. `definitions-first` is a topological sort of `uses`; `consumers-first` is the same sort reversed. `context` sections always come first and `test`, `mechanical` and `generated` sections last. The viewer can flip the strategy without regenerating.
+3. **Reading order is derived.** The `uses` edges must form a DAG. `definitions-first` is a topological sort of `uses`; `consumers-first` is the same sort reversed. `context` sections always come first. A `test`, `mechanical` or `generated` section follows the last section it uses; one that uses nothing comes last. The viewer can flip the strategy without regenerating.
 4. **Bound to one head.** A guide belongs to one `headSha`. On a new head, the sections whose files have a different `patchFingerprint` (the patch content without line positions) are marked stale.
 5. **Session kept.** A guide without a resumable `sessionId` is invalid. The Q&A requirement depends on it.
 
@@ -141,7 +141,7 @@ Dashed lines go back into the existing session. Solid lines are ordinary hand-of
 
 1. Topologically sort sections by `uses` (a section comes after the sections whose code it uses). This is `definitions-first`.
 2. Reverse that order to get `consumers-first`.
-3. Then, in either strategy, pin `context` sections to the start, and `test`, `mechanical` and `generated` sections to the end. A test section goes after the code it exercises.
+3. Then, in either strategy, pin `context` sections to the start, and place each `test`, `mechanical` and `generated` section immediately after the last section it uses, so a test sits after the code it exercises. One that uses nothing goes to the end.
 
 ## Functional requirements
 
