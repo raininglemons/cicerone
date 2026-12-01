@@ -1,0 +1,11 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "claude-version.txt"
+  },
+  {
+    "argv": ["auth", "status"],
+    "stderr": "error: unknown command 'auth'\n",
+    "exitCode": 1
+  }
+]

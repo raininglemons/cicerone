@@ -36,6 +36,7 @@ export type RunOptions = {
   cwd: string;
   home?: string | undefined;
   stdin?: string;
+  absent?: string[];
 };
 
 export class UnrecordedCall extends Error {
@@ -61,12 +62,12 @@ function which(name: string): string {
   throw new Error(`${name} is not on PATH`);
 }
 
-async function makeBin(dir: string): Promise<string> {
+async function makeBin(dir: string, absent: string[]): Promise<string> {
   const bin = join(dir, 'bin');
   await mkdir(bin);
   await symlink(which('git'), join(bin, 'git'));
   await symlink(process.execPath, join(bin, 'node'));
-  for (const tool of FAKE_TOOLS) {
+  for (const tool of FAKE_TOOLS.filter((name) => !absent.includes(name))) {
     await symlink(join(fakesDir, 'bin', tool), join(bin, tool));
   }
   return bin;
@@ -107,7 +108,7 @@ export async function runWithFakes(nodeArgs: string[], opts: RunOptions): Promis
   const varsPath = join(runDir, 'vars.json');
   await writeFile(varsPath, JSON.stringify({ ...opts.vars, home }));
   const env = {
-    PATH: await makeBin(runDir),
+    PATH: await makeBin(runDir, opts.absent ?? []),
     HOME: runDir,
     CICERONE_HOME: home,
     ...gitEnv,

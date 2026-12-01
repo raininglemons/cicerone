@@ -1,0 +1,10 @@
+{
+  "loggedIn": false,
+  "authMethod": "none",
+  "apiProvider": "firstParty",
+  "analyticsDisabled": false,
+  "projectsDirectory": "/Users/reviewer/.claude/projects",
+  "configDirectory": "/Users/reviewer/.claude",
+  "loginExpiresAt": null,
+  "consoleProfileSignInOffered": true
+}

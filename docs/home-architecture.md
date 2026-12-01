@@ -167,18 +167,19 @@ export const DoctorReport = z.strictObject({
 });
 ```
 
-| Tool     | Installed and version | Signed in                                                                                                         |
-| -------- | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `git`    | `git --version`       | —                                                                                                                 |
-| `gh`     | `gh --version`        | `gh api user --jq .login` (REST); the login is `account`                                                          |
-| `node`   | `process.version`     | —                                                                                                                 |
-| `claude` | `claude --version`    | The CLI's own status command (`claude auth status`; verify on the Mac). If the installed version has none: `null` |
-| `codex`  | `codex --version`     | `codex login status` (verify on the Mac), else `null`                                                             |
-| `acli`   | `acli --version`      | `acli jira auth status`                                                                                           |
+| Tool     | Installed and version | Signed in                                                                                                                                                                                   |
+| -------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git`    | `git --version`       | —                                                                                                                                                                                           |
+| `gh`     | `gh --version`        | `gh api user --jq .login` (REST); the login is `account`                                                                                                                                    |
+| `node`   | `process.version`     | —                                                                                                                                                                                           |
+| `claude` | `claude --version`    | `claude auth status`: JSON on stdout with `loggedIn` and `email` (the `account`), exit 1 when signed out (seen on 2.1.333). Any other output, as from a version without the command: `null` |
+| `codex`  | `codex --version`     | `codex login status`: "Logged in using …" or "Not logged in" (exit 1), on stdout or stderr; anything else `null`. `account` stays null: the text can carry part of an API key               |
+| `acli`   | `acli --version`      | `acli jira auth status`, by exit code; `account` stays null                                                                                                                                 |
 
 - `ready` = `git` and `node` installed, `gh` signed in, and at least one of `claude` and `codex` installed and not known to be signed out. `acli` never affects it (Jira tickets only).
 - Sign-in is only ever asked of the CLI itself. `doctor` never reads a credential or session file and never makes a model call (spec, Constraints).
 - Each check has a 10 s timeout; a timeout reads as not signed in with the hint to run the status command by hand. `doctor` exits 0 whenever it can print a report.
+- `hint` is the install command for a missing tool, the sign-in command (`gh auth login`, `claude auth login`, `codex login`, `acli jira auth login`) for one signed out, and the status command (`gh auth status`, `claude auth status`, …) when the sign-in could not be read.
 
 ### 3.3 `cicerone config --json` and `config.json`
 
@@ -540,4 +541,4 @@ Not POC scope; recorded so M3b's config file does not paint it into a corner. De
 1. **Quitting with generations running.** Designed: quitting cancels them, with no prompt (§6). The alternative is a confirmation, or letting them finish detached, which needs a way to find a run the app no longer owns. Is silent cancel acceptable for the POC?
 2. **Update guide before M5** runs a full `generate` at the new head: a new session, every section rewritten, ticks kept by line key (§7). The alternative is to show the state and leave the action disabled until M5's `refresh`. Which?
 3. **Blobless managed clone.** `--filter=blob:none` keeps the first clone of a large repo small, at the price of git fetching blobs during the diff and the checkout. If that is slow on Haystack, the fallback is a full clone, or pointing `config.repos` at the existing one. Worth one measurement on the Mac before K4 merges.
-4. **`claude auth status` and `codex login status`** are unverified on the installed versions (§3.2). If either is missing, that tool's sign-in reads "not checked" and the first generation is what reveals it.
+4. **`claude auth status` and `codex login status`** (§3.2): the signed-out JSON of `claude auth status` was seen on claude 2.1.333, and "Logged in using ChatGPT" on the owner's codex-cli 0.167.0; claude's signed-in `email` field is still to confirm on the Mac. Where either command is missing, that tool's sign-in reads "not checked" (owner, 2026-12-01) and the first generation is what reveals it.

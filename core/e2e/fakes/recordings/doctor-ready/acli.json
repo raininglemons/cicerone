@@ -1,0 +1,10 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "acli-version.txt"
+  },
+  {
+    "argv": ["jira", "auth", "status"],
+    "stdoutFile": "acli-auth-status.txt"
+  }
+]

@@ -1,0 +1,10 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "gh-version.txt"
+  },
+  {
+    "argv": ["api", "user", "--jq", ".login"],
+    "stdoutFile": "gh-user.txt"
+  }
+]

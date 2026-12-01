@@ -1,0 +1,11 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "codex-version.txt"
+  },
+  {
+    "argv": ["login", "status"],
+    "stderr": "Not logged in\n",
+    "exitCode": 1
+  }
+]
