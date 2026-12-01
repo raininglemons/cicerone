@@ -11,7 +11,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --project unit",
-    "test:e2e": "yarn build && vitest run --project e2e"
+    "test:e2e": "yarn build && vitest run --project e2e",
+    "schema": "yarn build && node --input-type=module -e \"import('./dist/schema/emitJsonSchema.js').then((m) => m.emitJsonSchema('schema'))\""
   },
   "dependencies": {
     "zod": "^4.1.0"

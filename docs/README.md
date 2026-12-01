@@ -3,6 +3,7 @@
 | Doc                                      | Covers                                                                                          |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | [spec.md](./spec.md)                     | The POC spec: success criteria, scope, domain model, pipeline, requirements, risks, build order |
+| [architecture.md](./architecture.md)     | The design: module map, data flow, storage, CLI and events, algorithms, adapters, plan          |
 | [code-style.md](./code-style.md)         | How code is written here, in TypeScript and Rust                                                |
 | [testing.md](./testing.md)               | Unit tests worth writing; e2e tests that can fail; fakes and fixtures                           |
 | [agent-workflow.md](./agent-workflow.md) | How agents build and review changes: design first, worktrees, adversarial review, merge         |

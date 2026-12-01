@@ -3,3 +3,4 @@ dist/
 target/
 yarn.lock
 docs/spec.md
+core/schema/

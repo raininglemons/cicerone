@@ -28,4 +28,4 @@ For every reviewer of a change here. Conventions live in CLAUDE.md and `docs/`; 
 
 ## Paths to skip
 
-`yarn.lock`, `.yarn/`, `dist/`, `target/`, generated serde types in `app/`, and recorded CLI replies under `core/e2e/fakes/recordings/` (review the README entry beside them instead).
+`yarn.lock`, `.yarn/`, `dist/`, `target/`, the generated JSON Schema under `core/schema/`, generated serde types in `app/`, and recorded CLI replies under `core/e2e/fakes/recordings/` (review the README entry beside them instead).
