@@ -1,6 +1,8 @@
 mod load;
 mod loaded;
 mod locate;
+#[cfg(test)]
+mod sample;
 
 use std::path::PathBuf;
 
