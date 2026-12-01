@@ -45,6 +45,18 @@ type SelectFn<S> = Rc<dyn Fn(&mut S, Option<LineRange>, &mut Tx)>;
 type CommentFn<S> = Rc<dyn Fn(&mut S, LineRange, &mut Tx)>;
 type CommentFilterFn = Rc<dyn Fn(usize, LineRef) -> bool>;
 type VisibleFileFn<S> = Rc<dyn Fn(&mut S, usize)>;
+type FoldContentFn<S> = Rc<dyn Fn(&S, usize, usize, u32) -> El>;
+type LineStyleFn<S> = Rc<dyn Fn(&S, usize, LineRef) -> LineStyle>;
+
+/// How a line draws, from [`DiffView::line_style`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LineStyle {
+    #[default]
+    Normal,
+    /// Greyed: drawn as an unchanged line in muted text, for lines shown only as context,
+    /// such as changes another review covers.
+    Dimmed,
+}
 
 #[derive(Clone, Copy)]
 struct GutterDrag {
@@ -62,6 +74,8 @@ trait DiffBind {
     fn file_header(&self, s: &dyn Any, f: usize, collapsed: bool) -> Option<El>;
     fn header_action(&self, s: &dyn Any, f: usize) -> Option<El>;
     fn annotation(&self, s: &dyn Any, a: &Annotation) -> Option<El>;
+    fn fold_content(&self, s: &dyn Any, f: usize, gap: usize, hidden: u32) -> Option<El>;
+    fn line_style(&self, s: &dyn Any, f: usize, at: LineRef) -> LineStyle;
     fn bind_list(&self, list: El, count: usize, view: Rc<View>) -> El;
     fn bind_number_drag(&self, el: El, drag: GutterDrag) -> El;
     fn bind_plus(&self, el: El, f: usize, at: LineRef) -> El;
@@ -81,6 +95,8 @@ struct DiffHandlers<S> {
     on_comment: Option<CommentFn<S>>,
     comment_filter: Option<CommentFilterFn>,
     on_visible_file: Option<VisibleFileFn<S>>,
+    fold_content: Option<FoldContentFn<S>>,
+    line_style: Option<LineStyleFn<S>>,
 }
 
 impl<S: 'static> DiffBind for DiffHandlers<S> {
@@ -103,6 +119,16 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
     fn annotation(&self, s: &dyn Any, a: &Annotation) -> Option<El> {
         let s = s.downcast_ref::<S>().expect("diff view state type mismatch");
         self.annotation.as_ref().map(|build| build(s, a))
+    }
+
+    fn fold_content(&self, s: &dyn Any, f: usize, gap: usize, hidden: u32) -> Option<El> {
+        let s = s.downcast_ref::<S>().expect("diff view state type mismatch");
+        self.fold_content.as_ref().map(|build| build(s, f, gap, hidden))
+    }
+
+    fn line_style(&self, s: &dyn Any, f: usize, at: LineRef) -> LineStyle {
+        let s = s.downcast_ref::<S>().expect("diff view state type mismatch");
+        self.line_style.as_ref().map_or(LineStyle::Normal, |style| style(s, f, at))
     }
 
     fn bind_list(&self, list: El, count: usize, view: Rc<View>) -> El {
@@ -227,6 +253,8 @@ impl<S: 'static> DiffView<S> {
                 on_comment: None,
                 comment_filter: None,
                 on_visible_file: None,
+                fold_content: None,
+                line_style: None,
             },
         }
     }
@@ -295,6 +323,22 @@ impl<S: 'static> DiffView<S> {
     /// ```
     pub fn file_header(mut self, f: impl Fn(&S, usize, bool) -> El + 'static) -> Self {
         self.handlers.file_header = Some(Rc::new(f));
+        self
+    }
+
+    /// Replace what a folded range of unchanged lines shows (called with the app state, the
+    /// file's index, the range's index as [`DiffState::expand`] takes it, and the lines it
+    /// hides). `DiffView` keeps the row, its height and fill, and holds the content to the
+    /// view's left edge; the hunk header and expand buttons are left to `f`. Built every commit.
+    pub fn fold_content(mut self, f: impl Fn(&S, usize, usize, u32) -> El + 'static) -> Self {
+        self.handlers.fold_content = Some(Rc::new(f));
+        self
+    }
+
+    /// Style each line by its file and number: [`LineStyle::Dimmed`] draws it greyed. A row
+    /// rebuilds when its style changes.
+    pub fn line_style(mut self, f: impl Fn(&S, usize, LineRef) -> LineStyle + 'static) -> Self {
+        self.handlers.line_style = Some(Rc::new(f));
         self
     }
 
@@ -414,6 +458,7 @@ struct Cell<'a> {
     text: &'a str,
     changes: &'a [Range<usize>],
     no_newline: bool,
+    dimmed: bool,
 }
 
 impl Cell<'_> {
@@ -425,6 +470,11 @@ impl Cell<'_> {
             (_, Some(n), None) => (Side::Old, n),
             _ => (Side::New, 1),
         }
+    }
+
+    /// The kind its colours come from: a dimmed line draws as unchanged.
+    fn tint(&self) -> LineKind {
+        if self.dimmed { LineKind::Context } else { self.kind }
     }
 
 }
@@ -518,6 +568,7 @@ impl View {
         match r {
             Row::File(f) => self.file_header(s, st, f as usize, false),
             Row::Note(f) => memo(key, (self.look.version, st.rev, st.view_width().to_bits(), self.labels_version), || self.note(st, f as usize)),
+            Row::Gap { f, gap } if let Some(custom) = self.bind.fold_content(s, f as usize, gap as usize, st.hidden(f as usize, gap as usize).unwrap_or(0)) => self.custom_gap(st, custom),
             Row::Gap { f, gap } => memo(key, (self.look.version, st.rev, st.view_width().to_bits(), self.fold_row, self.labels_version), || match self.fold_row {
                 FoldRow::Summary => self.gap(st, f as usize, gap as usize),
                 FoldRow::LineInfo => self.line_info(st, f as usize, gap as usize),
@@ -532,10 +583,20 @@ impl View {
                     st.selection().map(|s| s.start.side),
                     self.comment_sides(st, r),
                     self.labels_version,
+                    self.styles(s, st, r),
                 );
                 memo(key, version, || self.line(s, st, i))
             }
         }
+    }
+
+    fn styles(&self, s: &dyn Any, st: &DiffState, r: Row) -> (LineStyle, LineStyle) {
+        let style = |c: Option<Cell<'_>>| {
+            let Some((side, n)) = c.map(|c| c.source()) else { return LineStyle::Normal };
+            self.bind.line_style(s, r.file(), LineRef::new(side, n))
+        };
+        let (a, b) = self.cells(st, r);
+        (style(a), style(b))
     }
 
     fn annotated(&self, st: &DiffState, r: Row) -> bool {
@@ -546,12 +607,12 @@ impl View {
     fn cells<'a>(&self, st: &'a DiffState, r: Row) -> (Option<Cell<'a>>, Option<Cell<'a>>) {
         let of = |f: u32, h: u32, i: u32| {
             let l = &st.files()[f as usize].hunks[h as usize].lines[i as usize];
-            Cell { kind: l.kind, old: l.old, new: l.new, text: &l.text, changes: &l.changes, no_newline: l.no_newline }
+            Cell { kind: l.kind, old: l.old, new: l.new, text: &l.text, changes: &l.changes, no_newline: l.no_newline, dimmed: false }
         };
         match r {
             Row::Ctx { f, old, new } => {
                 let text = st.side_line(f as usize, Side::New, new).or_else(|| st.side_line(f as usize, Side::Old, old)).unwrap_or("");
-                let c = Cell { kind: LineKind::Context, old: Some(old), new: Some(new), text, changes: &[], no_newline: false };
+                let c = Cell { kind: LineKind::Context, old: Some(old), new: Some(new), text, changes: &[], no_newline: false, dimmed: false };
                 (Some(c), None)
             }
             Row::Line { f, h, i } => (Some(of(f, h, i)), None),
@@ -563,7 +624,13 @@ impl View {
     fn line(&self, s: &dyn Any, st: &DiffState, i: usize) -> El {
         let r = st.rows[i];
         let f = r.file();
-        let (a, b) = self.cells(st, r);
+        let (mut a, mut b) = self.cells(st, r);
+        let (style_a, style_b) = self.styles(s, st, r);
+        for (c, style) in [(&mut a, style_a), (&mut b, style_b)] {
+            if let Some(c) = c {
+                c.dimmed = style == LineStyle::Dimmed;
+            }
+        }
         let Some(a) = a else { return col() };
         let line = match st.mode() {
             DiffMode::Unified => self.unified(st, i, f, a),
@@ -631,7 +698,7 @@ impl View {
     fn unified(&self, st: &DiffState, i: usize, f: usize, c: Cell<'_>) -> El {
         let l = &self.look;
         let selected = st.row_selected(i, None);
-        let tints = l.tints(c.kind);
+        let tints = l.tints(c.tint());
         let fill = if selected { l.selected } else { tints.map_or(l.bg, |t| t.line) };
         let digits = st.digits(f);
         let copy = match c.kind {
@@ -646,10 +713,10 @@ impl View {
             .key("gutter")
             .self_stretch()
             .items_stretch()
-            .fill(l.gutter_fill(c.kind, selected))
-            .child(self.bar(c.kind))
-            .child(self.number(st, i, f, c.old, Side::Old, c.kind, selected, digits).key("no"))
-            .child(self.number(st, i, f, c.new, Side::New, c.kind, selected, digits).key("nn"));
+            .fill(l.gutter_fill(c.tint(), selected))
+            .child(self.bar(c.tint()))
+            .child(self.number(st, i, f, c.old, Side::Old, c.tint(), selected, digits).key("no"))
+            .child(self.number(st, i, f, c.new, Side::New, c.tint(), selected, digits).key("nn"));
         if let Some(at) = self.unified_comment_target(f, c) {
             gutter = gutter.child(self.plus(f, at).absolute(BAR + 2.0 * l.number_w(digits) - 10.0, l.plus_y()));
         }
@@ -682,12 +749,12 @@ impl View {
                 return h.fill(l.empty_bg);
             };
             // An unchanged line shows on both sides as context.
-            let kind = c.kind;
+            let kind = c.tint();
             let selected = st.row_selected(i, Some(side));
             let fill = if selected { l.selected } else { l.tints(kind).map_or(l.bg, |t| t.line) };
             let n = if side == Side::Old { c.old } else { c.new };
             let mut cell = c;
-            if kind == LineKind::Context
+            if c.kind == LineKind::Context
                 && let Some(line) = n
             {
                 cell.text = st.side_line(f, side, line).unwrap_or(c.text);
@@ -772,15 +839,15 @@ impl View {
             (Side::New, _, Some(n)) => (Side::New, n),
             _ => c.source(),
         };
-        let syntax: Vec<(Range<usize>, Color)> = st
-            .highlights_for(f, src, n, c.text)
-            .into_iter()
-            .map(|(r, p)| (r, l.syntax.paint(p)))
-            .collect();
-        let word = l.tints(c.kind).map(|t| t.word);
+        let syntax: Vec<(Range<usize>, Color)> = if c.dimmed {
+            Vec::new()
+        } else {
+            st.highlights_for(f, src, n, c.text).into_iter().map(|(r, p)| (r, l.syntax.paint(p))).collect()
+        };
+        let word = l.tints(c.tint()).map(|t| t.word);
         let spans = layer(c.text.len(), &syntax, word.map_or(&[][..], |_| c.changes), word);
         let (shown, spans, pads) = tabbed(c.text, spans, st.wraps());
-        let mut t = rich(shown, spans).font(l.font).color(l.text).key("text");
+        let mut t = rich(shown, spans).font(l.font).color(if c.dimmed { l.faint } else { l.text }).key("text");
         t = if st.wraps() { t.w_full() } else { t.single_line() };
         if copy {
             t = t.selectable(true).selection_color(l.selection);

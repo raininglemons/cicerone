@@ -251,11 +251,15 @@ pub(super) fn gaps(f: &FileDiff) -> Vec<Gap> {
     for h in &f.hunks {
         let first = h.first_u64(Side::Old);
         let target = max_end.map_or(first, |limit| first.min(limit));
-        out.push(Gap { old: clamp(old), new: clamp(new), len: Some(clamp(target.saturating_sub(old))) });
+        let len = target.saturating_sub(old);
+        // A patch of some of a diff's changes can hide lines on one side only.
+        let len = if f.expandable() { len } else { len.max(h.first_u64(Side::New).saturating_sub(new)) };
+        out.push(Gap { old: clamp(old), new: clamp(new), len: Some(clamp(len)) });
         old = h.end_u64(Side::Old);
         new = h.end_u64(Side::New);
     }
-    let len = max_end.map(|limit| clamp(limit.saturating_sub(old)));
+    let new_end = f.line_counts().map(|(_, n)| u64::from(n) + 1);
+    let len = max_end.map(|limit| clamp(limit.saturating_sub(old).max(new_end.map_or(0, |end| end.saturating_sub(new)))));
     out.push(Gap { old: clamp(old), new: clamp(new), len: if f.hunks.is_empty() { Some(0) } else { len } });
     out
 }

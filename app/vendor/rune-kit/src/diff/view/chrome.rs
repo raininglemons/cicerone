@@ -89,6 +89,16 @@ impl View {
         row().w_full().h(GAP_H).items_center().fill(l.gap_bg).role("group").label(label).child(inner)
     }
 
+    /// A folded range drawing what [`DiffView::fold_content`](super::DiffView::fold_content) built.
+    pub(super) fn custom_gap(&self, st: &DiffState, content: El) -> El {
+        let mut inner = row().key("inner").h(GAP_H).items_center().child(content);
+        inner = match self.view_w(st, false) {
+            Some(w) => inner.w(w).sticky_left(0.0),
+            None => inner.w_full(),
+        };
+        row().w_full().h(GAP_H).items_center().fill(self.look.gap_bg).role("group").child(inner)
+    }
+
     /// A file with no lines to show.
     pub(super) fn note(&self, st: &DiffState, f: usize) -> El {
         let l = &self.look;

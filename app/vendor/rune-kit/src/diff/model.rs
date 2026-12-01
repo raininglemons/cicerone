@@ -150,6 +150,8 @@ pub struct FileDiff {
     pub hunks: Vec<Hunk>,
     old_text: Option<Rc<Source>>,
     new_text: Option<Rc<Source>>,
+    /// Each side's length in lines, when the app knows it without the texts.
+    line_counts: Option<(u32, u32)>,
 }
 
 impl FileDiff {
@@ -297,6 +299,7 @@ impl FileDiff {
             hunks: Vec::new(),
             old_text: None,
             new_text: None,
+            line_counts: None,
         }
     }
 
@@ -487,6 +490,14 @@ impl FileDiff {
         self
     }
 
+    /// The diff with each side's length in lines, for a parsed patch whose whole texts the app
+    /// keeps itself: the unchanged range after the last hunk then gets a fold row with its
+    /// count. Nothing becomes expandable.
+    pub fn with_line_counts(mut self, old: u32, new: u32) -> FileDiff {
+        self.line_counts = Some((old, new));
+        self
+    }
+
     /// Line `n` (1-based) of `side` from its stored whole text, falling back to the other side
     /// only when `side` has no stored whole text.
     ///
@@ -528,9 +539,16 @@ impl FileDiff {
         if let Some(t) = &self.old_text {
             return Some(t.len());
         }
+        if let Some((old, _)) = self.line_counts {
+            return Some(old);
+        }
         let t = self.new_text.as_ref()?;
         let (added, removed) = (self.additions() as i64, self.deletions() as i64);
         Some((i64::from(t.len()) - added + removed).clamp(0, i64::from(u32::MAX)) as u32)
+    }
+
+    pub(crate) fn line_counts(&self) -> Option<(u32, u32)> {
+        self.line_counts
     }
 
     /// The widest line it can show, in columns with tabs stopping every four.

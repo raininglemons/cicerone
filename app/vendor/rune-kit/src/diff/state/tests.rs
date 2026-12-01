@@ -50,6 +50,17 @@ fn collapsed_ranges_expand_by_twenty_and_all() {
 }
 
 #[test]
+fn a_range_hiding_lines_on_one_side_folds_and_line_counts_fold_the_end() {
+    let patch = "--- a/x\n+++ b/x\n@@ -2,1 +2,1 @@\n-b\n+B\n@@ -3,1 +6,1 @@\n c\n";
+    let file = super::super::parse(patch).remove(0);
+    let s = DiffState::new(vec![file.clone()]);
+    assert_eq!(shown(&s), ["file", "gap0:1", "2|-", "-|2", "gap1:3", "3|6"]);
+    let s = DiffState::new(vec![file.with_line_counts(5, 8)]);
+    assert_eq!(shown(&s).last().unwrap(), "gap2:2");
+    assert!(!s.files()[0].expandable());
+}
+
+#[test]
 fn split_pairs_changes_and_keeps_keys() {
     let old = "a\nb\nc\nd\n";
     let new = "a\nB\nC\nX\nd\n";
