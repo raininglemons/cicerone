@@ -26,6 +26,8 @@ export CARGO_TARGET_DIR=$HOME/.cargo-target/cicerone
 - Branches: `feature/…`, `fix/…`, `chore/…`. Commits: conventional (`feat(core): …`).
 - Parallel tasks must not touch the same files. Split by module, not by line.
 
+- `gate:app` touches `app/build.rs` and `app/src/lib.rs` first. Worktrees share one Cargo target directory, and without a forced rebuild `cargo test` can run another worktree's newer test binary and report its result as yours.
+
 ## 3. Plan, then build
 
 The implementer writes a short plan before editing: each requirement it covers, the files it expects to change, and a one-line style contract ("comment budget ~1/100 lines, one-liners, why-only; prettier per `.prettierrc`"). It then builds, runs `yarn gate`, and commits on its branch.
