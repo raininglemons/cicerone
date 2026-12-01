@@ -1,0 +1,60 @@
+import type { ChangeSet } from '../schema/ChangeSet.js';
+import { ChangeSourceKind } from '../schema/ChangeSet.js';
+import type { ReviewComment } from '../schema/ReviewComment.js';
+import type { Ticket } from '../schema/Ticket.js';
+import { quoteData, quoteGroup, Tag } from './quoteData.js';
+import { renderDiff, renderInventory } from './renderDiff.js';
+
+const CLOSING = `Write the guide for this change. Cover every added and deleted line with a range, set uses from the code, choose the ordering strategy and give its reason, take each why from the ticket, PR body or commits, and assess the ticket. Return the guide as JSON matching the schema.`;
+
+function changeTag(changeSet: ChangeSet): string {
+  const { source, baseSha, headSha } = changeSet;
+  const where =
+    source.kind === ChangeSourceKind.PR
+      ? { repo: source.repo, number: source.number }
+      : { repo: source.repo, base: source.base, head: source.head };
+  return quoteGroup(Tag.CHANGE, [], { kind: source.kind, ...where, baseSha, headSha });
+}
+
+function commentEntry(comment: ReviewComment): string {
+  const line = comment.line === null ? '' : `:${comment.line}`;
+  const side = comment.side === null ? '' : ` (${comment.side})`;
+  const at = comment.path === null ? 'the PR' : `${comment.path}${line}${side}`;
+  const body = comment.body.replaceAll('\n', '\n  ');
+  return `@${comment.author} on ${at}:\n  ${body}`;
+}
+
+function ticketTag(ticket: Ticket | null): string {
+  if (!ticket) {
+    return quoteGroup(Tag.TICKET, [], { none: 'true' });
+  }
+  const criteria = ticket.criteria.map((criterion) =>
+    quoteData(Tag.CRITERION, criterion.text, { id: criterion.id })
+  );
+  return quoteGroup(
+    Tag.TICKET,
+    [
+      quoteData(Tag.TICKET_TITLE, ticket.title),
+      quoteData(Tag.TICKET_BODY, ticket.body),
+      quoteGroup(Tag.CRITERIA, criteria)
+    ],
+    { key: ticket.key, source: ticket.source }
+  );
+}
+
+export function generationPrompt(changeSet: ChangeSet, ticket: Ticket | null): string {
+  const commits = changeSet.commits.map(
+    (commit) => `${commit.sha.slice(0, 7)} ${commit.message.split('\n', 1)[0] ?? ''}`
+  );
+  return [
+    changeTag(changeSet),
+    quoteData(Tag.PR_TITLE, changeSet.title),
+    quoteData(Tag.PR_BODY, changeSet.body),
+    quoteData(Tag.COMMITS, commits.join('\n')),
+    quoteData(Tag.REVIEW_COMMENTS, changeSet.comments.map(commentEntry).join('\n')),
+    ticketTag(ticket),
+    quoteData(Tag.FILES, renderInventory(changeSet.files)),
+    quoteData(Tag.DIFF, renderDiff(changeSet.files)),
+    CLOSING
+  ].join('\n\n');
+}
