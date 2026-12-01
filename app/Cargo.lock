@@ -3262,7 +3262,6 @@ dependencies = [
 [[package]]
 name = "rune-kit"
 version = "0.0.1"
-source = "git+https://github.com/anomalyco/rune?rev=1f3a963069563315d5488fd8d3c26270d870f40c#1f3a963069563315d5488fd8d3c26270d870f40c"
 dependencies = [
  "icu_normalizer",
  "pulldown-cmark",
