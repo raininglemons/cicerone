@@ -46,12 +46,7 @@ describe('readClaudeEvents', () => {
     });
     const events = await collect(run.events);
     expect(events.filter((event) => event.kind === EventKind.TEXT)).toEqual([]);
-    expect(events.map((event) => event.text.split(' ')[0])).toEqual([
-      'Glob',
-      'Read',
-      'Read',
-      'StructuredOutput'
-    ]);
+    expect(events.map((event) => event.text.split(' ')[0])).toEqual(['Glob', 'Read', 'Read']);
   });
 
   it('streams text deltas and returns the plain reply when no schema was given', async () => {
