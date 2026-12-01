@@ -1,0 +1,7 @@
+{
+  "body": "Each client opens its own socket, so a user with three clients holds three connections. TICKET-MARKER-8d2e\n\n## Acceptance criteria\n\n- [ ] Every client shares one connection per process\n- [ ] A dropped connection is reopened once, not once per client\n- [ ] Clients no longer close the shared connection\n",
+  "number": 12,
+  "state": "OPEN",
+  "title": "Share one connection per process",
+  "url": "https://github.com/raininglemons/cicerone/issues/12"
+}

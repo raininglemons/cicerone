@@ -1,0 +1,26 @@
+[
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--session-id",
+      "*",
+      "--append-system-prompt",
+      "*",
+      "--json-schema",
+      "*"
+    ],
+    "exitCode": 1,
+    "stdoutFile": "start.jsonl",
+    "stderr": ""
+  }
+]
