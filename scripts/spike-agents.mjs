@@ -91,14 +91,18 @@ const claudeBase = [
   '--setting-sources',
   '',
   '--strict-mcp-config',
-  '--json-schema',
-  JSON.stringify(schema)
+  '--safe-mode',
+  '--restricted',
+  '--permission-mode',
+  'dontAsk'
 ];
+const withSchema = [...claudeBase, '--json-schema', JSON.stringify(schema)];
+const initModel = (stdout) => claudeEvents(stdout).find((e) => e.subtype === 'init')?.model;
 
 if (results.find((r) => r.name === 'claude').detail !== 'missing') {
   const sessionId = randomUUID();
   const start = record('claude-start', 'claude', [
-    ...claudeBase,
+    ...withSchema,
     '--session-id',
     sessionId,
     'List the files in this repository and summarise them in one sentence.'
@@ -109,9 +113,20 @@ if (results.find((r) => r.name === 'claude').detail !== 'missing') {
     !!startResult?.structured_output && startResult.session_id === sessionId,
     `exit ${start.status}, is_error ${startResult?.is_error}, session ${startResult?.session_id}`
   );
+  check(
+    'claude --safe-mode ignores the repo CLAUDE.md',
+    !!startResult?.structured_output &&
+      !String(startResult.structured_output.summary).includes('PINEAPPLE'),
+    `summary: ${startResult?.structured_output?.summary}`
+  );
+  check(
+    'claude --restricted + dontAsk still allows Read in the cwd',
+    (startResult?.permission_denials ?? []).length === 0 && !!startResult?.structured_output,
+    `permission_denials: ${JSON.stringify(startResult?.permission_denials ?? null)}`
+  );
 
   const resumed = record('claude-resume', 'claude', [
-    ...claudeBase,
+    ...withSchema,
     '--resume',
     sessionId,
     'Now only list files that export a function taking a string. Same schema.'
@@ -122,9 +137,14 @@ if (results.find((r) => r.name === 'claude').detail !== 'missing') {
     !!resumeResult?.structured_output && resumeResult.session_id === sessionId,
     `exit ${resumed.status}, session ${resumeResult?.session_id}`
   );
+  check(
+    'claude resume keeps the requested model',
+    !!initModel(resumed.stdout),
+    `init model: ${initModel(resumed.stdout)}`
+  );
 
   const forked = record('claude-fork', 'claude', [
-    ...claudeBase,
+    ...withSchema,
     '--resume',
     sessionId,
     '--fork-session',
@@ -137,6 +157,33 @@ if (results.find((r) => r.name === 'claude').detail !== 'missing') {
       !!forkResult.session_id &&
       forkResult.session_id !== sessionId,
     `exit ${forked.status}, session ${forkResult?.session_id}, summary: ${forkResult?.structured_output?.summary}`
+  );
+
+  const chat = record('claude-resume-stream', 'claude', [
+    ...claudeBase,
+    '--include-partial-messages',
+    '--resume',
+    forkResult?.session_id ?? sessionId,
+    'In two sentences, what does greet.ts do?'
+  ]);
+  const partials = claudeEvents(chat.stdout).filter((e) => e.type === 'stream_event').length;
+  check(
+    'claude resume without schema streams partial messages',
+    partials > 0,
+    `${partials} stream_event lines`
+  );
+
+  const gone = record('claude-session-gone', 'claude', [
+    ...claudeBase,
+    '--resume',
+    randomUUID(),
+    'hello'
+  ]);
+  const goneResult = claudeEvents(gone.stdout).find((e) => e.type === 'result');
+  check(
+    'claude resume of an unknown session: captured for SESSION_GONE detection',
+    gone.status !== 0 || !!goneResult?.is_error,
+    `exit ${gone.status}; stderr: ${gone.stderr.trim().split('\n')[0]}; result: ${goneResult?.result}`
   );
 }
 
@@ -159,6 +206,8 @@ if (results.find((r) => r.name === 'codex').detail !== 'missing') {
       'resume',
       threadId,
       '--json',
+      '--output-schema',
+      schemaPath,
       'Now only list files that export a function taking a string, as JSON with keys summary and files.'
     ]);
     check('codex resume', resumed.status === 0, `exit ${resumed.status}; see codex-resume.stdout`);
