@@ -208,6 +208,7 @@ impl Review {
     fn diff_for(&self, section: SectionRef) -> DiffState {
         let fragments = self.guide.fragments(section);
         let mut diff = DiffState::new(fragments.iter().map(|f| f.diff.clone()).collect());
+        diff.set_highlighter(self.guide.highlighter());
         for (file, f) in fragments.iter().enumerate() {
             if self.starts_collapsed(f) {
                 diff.set_collapsed(file, true);
