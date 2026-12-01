@@ -153,69 +153,72 @@
       ],
       "additionalProperties": false
     },
+    "ChangeSource": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pr"
+            },
+            "repo": {
+              "type": "string",
+              "minLength": 1
+            },
+            "number": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "repo",
+            "number",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "branch"
+            },
+            "repo": {
+              "type": "string",
+              "minLength": 1
+            },
+            "base": {
+              "type": "string",
+              "minLength": 1
+            },
+            "head": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "repo",
+            "base",
+            "head"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "ChangeSet": {
       "type": "object",
       "properties": {
         "source": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "const": "pr"
-                },
-                "repo": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "number": {
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "url": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "kind",
-                "repo",
-                "number",
-                "url"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "const": "branch"
-                },
-                "repo": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "base": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "head": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "kind",
-                "repo",
-                "base",
-                "head"
-              ],
-              "additionalProperties": false
-            }
-          ]
+          "$ref": "#/$defs/ChangeSource"
         },
         "baseSha": {
           "type": "string",
@@ -925,6 +928,45 @@
       ],
       "additionalProperties": false
     },
+    "Stage": {
+      "type": "string",
+      "enum": [
+        "resolve",
+        "clone",
+        "diff",
+        "ticket",
+        "worktree",
+        "agent",
+        "validate",
+        "repair",
+        "write",
+        "submit"
+      ]
+    },
+    "WarningCode": {
+      "type": "string",
+      "enum": [
+        "ticket-unavailable",
+        "criteria-field-missing",
+        "unexplained-lines",
+        "diff-summarised",
+        "citation-unlinked"
+      ]
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "internal",
+        "usage",
+        "prerequisite",
+        "external",
+        "agent",
+        "invariant",
+        "session-gone",
+        "stale-guide",
+        "cancelled"
+      ]
+    },
     "Event": {
       "oneOf": [
         {
@@ -935,18 +977,7 @@
               "const": "progress"
             },
             "stage": {
-              "type": "string",
-              "enum": [
-                "resolve",
-                "diff",
-                "ticket",
-                "worktree",
-                "agent",
-                "validate",
-                "repair",
-                "write",
-                "submit"
-              ]
+              "$ref": "#/$defs/Stage"
             },
             "message": {
               "type": "string"
@@ -1001,14 +1032,7 @@
               "const": "warning"
             },
             "code": {
-              "type": "string",
-              "enum": [
-                "ticket-unavailable",
-                "criteria-field-missing",
-                "unexplained-lines",
-                "diff-summarised",
-                "citation-unlinked"
-              ]
+              "$ref": "#/$defs/WarningCode"
             },
             "message": {
               "type": "string"
@@ -1064,17 +1088,7 @@
               "const": "error"
             },
             "code": {
-              "type": "string",
-              "enum": [
-                "internal",
-                "usage",
-                "prerequisite",
-                "external",
-                "agent",
-                "invariant",
-                "session-gone",
-                "stale-guide"
-              ]
+              "$ref": "#/$defs/ErrorCode"
             },
             "message": {
               "type": "string"
@@ -1089,6 +1103,37 @@
         }
       ]
     },
+    "AgentProvider": {
+      "type": "string",
+      "enum": [
+        "claude",
+        "codex"
+      ]
+    },
+    "AgentChoice": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "$ref": "#/$defs/AgentProvider"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "model"
+      ],
+      "additionalProperties": false
+    },
     "Config": {
       "type": "object",
       "properties": {
@@ -1098,11 +1143,7 @@
           "properties": {
             "provider": {
               "default": "claude",
-              "type": "string",
-              "enum": [
-                "claude",
-                "codex"
-              ]
+              "$ref": "#/$defs/AgentProvider"
             },
             "model": {
               "default": null,
@@ -1149,8 +1190,65 @@
             }
           },
           "additionalProperties": false
+        },
+        "watchedRepos": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+          }
+        },
+        "agentChoices": {
+          "default": [
+            {
+              "provider": "claude",
+              "model": "opus"
+            },
+            {
+              "provider": "claude",
+              "model": "sonnet"
+            },
+            {
+              "provider": "codex",
+              "model": null
+            }
+          ],
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentChoice"
+          }
+        },
+        "repos": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
+      "additionalProperties": false
+    },
+    "ConfigReport": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config": {
+          "$ref": "#/$defs/Config"
+        }
+      },
+      "required": [
+        "path",
+        "config"
+      ],
       "additionalProperties": false
     },
     "LatestGuide": {
@@ -1163,6 +1261,368 @@
       },
       "required": [
         "headSha"
+      ],
+      "additionalProperties": false
+    },
+    "HomeRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "$ref": "#/$defs/ChangeSource"
+        },
+        "title": {
+          "type": "string"
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "isDraft": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed",
+            "merged",
+            "unknown"
+          ]
+        },
+        "headSha": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "additions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deletions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ticketKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lists": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "review-requested",
+              "mine",
+              "watched"
+            ]
+          }
+        },
+        "guide": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "dir": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "headSha": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}$"
+                },
+                "generatedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "provider": {
+                  "$ref": "#/$defs/AgentProvider"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "sectionCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "criteriaMet": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "criteriaTotal": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "commitsBehind": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "dir",
+                "headSha",
+                "generatedAt",
+                "provider",
+                "model",
+                "sectionCount",
+                "criteriaMet",
+                "criteriaTotal",
+                "commitsBehind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "title",
+        "author",
+        "updatedAt",
+        "isDraft",
+        "state",
+        "headSha",
+        "files",
+        "additions",
+        "deletions",
+        "ticketKey",
+        "lists",
+        "guide"
+      ],
+      "additionalProperties": false
+    },
+    "ListStatus": {
+      "type": "object",
+      "properties": {
+        "fetchedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "signed-out",
+                    "rate-limited",
+                    "offline",
+                    "not-found",
+                    "failed"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "fetchedAt",
+        "problem"
+      ],
+      "additionalProperties": false
+    },
+    "HomeData": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HomeRow"
+          }
+        },
+        "lists": {
+          "type": "object",
+          "properties": {
+            "review-requested": {
+              "$ref": "#/$defs/ListStatus"
+            },
+            "mine": {
+              "$ref": "#/$defs/ListStatus"
+            },
+            "watched": {
+              "$ref": "#/$defs/ListStatus"
+            }
+          },
+          "required": [
+            "review-requested",
+            "mine",
+            "watched"
+          ],
+          "additionalProperties": false
+        },
+        "watchedRepos": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "rows",
+        "lists",
+        "watchedRepos"
+      ],
+      "additionalProperties": false
+    },
+    "ToolReport": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "git",
+            "gh",
+            "node",
+            "claude",
+            "codex",
+            "acli"
+          ]
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signedIn": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "installed",
+        "version",
+        "signedIn",
+        "account",
+        "hint"
+      ],
+      "additionalProperties": false
+    },
+    "DoctorReport": {
+      "type": "object",
+      "properties": {
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolReport"
+          }
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tools",
+        "ready"
       ],
       "additionalProperties": false
     }

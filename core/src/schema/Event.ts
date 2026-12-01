@@ -11,6 +11,7 @@ export enum EventKind {
 
 export enum Stage {
   RESOLVE = 'resolve',
+  CLONE = 'clone',
   DIFF = 'diff',
   TICKET = 'ticket',
   WORKTREE = 'worktree',
@@ -37,20 +38,25 @@ export enum ErrorCode {
   AGENT = 'agent',
   INVARIANT = 'invariant',
   SESSION_GONE = 'session-gone',
-  STALE_GUIDE = 'stale-guide'
+  STALE_GUIDE = 'stale-guide',
+  CANCELLED = 'cancelled'
 }
+
+export const StageSchema = z.enum(Stage);
+export const WarningCodeSchema = z.enum(WarningCode);
+export const ErrorCodeSchema = z.enum(ErrorCode);
 
 export const Event = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal(EventKind.PROGRESS),
-    stage: z.enum(Stage),
+    stage: StageSchema,
     message: z.string()
   }),
   z.strictObject({ kind: z.literal(EventKind.ACTIVITY), text: z.string() }),
   z.strictObject({ kind: z.literal(EventKind.TEXT), text: z.string() }),
   z.strictObject({
     kind: z.literal(EventKind.WARNING),
-    code: z.enum(WarningCode),
+    code: WarningCodeSchema,
     message: z.string()
   }),
   z.strictObject({
@@ -62,7 +68,7 @@ export const Event = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     kind: z.literal(EventKind.ERROR),
-    code: z.enum(ErrorCode),
+    code: ErrorCodeSchema,
     message: z.string()
   })
 ]);

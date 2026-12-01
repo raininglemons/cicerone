@@ -3,14 +3,17 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { AgentSession } from './AgentSession.js';
 import { ChangedFile } from './ChangedFile.js';
-import { ChangeSet } from './ChangeSet.js';
-import { Config } from './Config.js';
+import { ChangeSet, ChangeSource } from './ChangeSet.js';
+import { AgentChoice, AgentProviderSchema, Config } from './Config.js';
+import { ConfigReport } from './ConfigReport.js';
 import { DiffLine } from './DiffLine.js';
-import { Event } from './Event.js';
+import { DoctorReport, ToolReport } from './DoctorReport.js';
+import { ErrorCodeSchema, Event, StageSchema, WarningCodeSchema } from './Event.js';
 import { Fragment } from './Fragment.js';
 import { FragmentSet } from './FragmentSet.js';
 import { Guide } from './Guide.js';
 import { GuideDraft } from './GuideDraft.js';
+import { HomeData, HomeRow, ListStatus } from './HomeData.js';
 import { Hunk } from './Hunk.js';
 import { LatestGuide } from './LatestGuide.js';
 import { LineRange } from './LineRange.js';
@@ -25,6 +28,7 @@ const SHARED = {
   DiffLine,
   Hunk,
   ChangedFile,
+  ChangeSource,
   ChangeSet,
   Ticket,
   LineSpan,
@@ -37,9 +41,20 @@ const SHARED = {
   FragmentSet,
   ReadState,
   Thread,
+  Stage: StageSchema,
+  WarningCode: WarningCodeSchema,
+  ErrorCode: ErrorCodeSchema,
   Event,
+  AgentProvider: AgentProviderSchema,
+  AgentChoice,
   Config,
-  LatestGuide
+  ConfigReport,
+  LatestGuide,
+  HomeRow,
+  ListStatus,
+  HomeData,
+  ToolReport,
+  DoctorReport
 };
 
 // Agent CLIs reject or ignore value constraints in structured output; Zod re-checks them on the reply.

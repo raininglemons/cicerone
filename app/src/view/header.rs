@@ -2,7 +2,7 @@ use rune::{El, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Checkbox, Kit, Progress};
 
 use crate::components::link;
-use crate::schema::{ChangeSetSource, DiffLineKind};
+use crate::schema::{ChangeSource, DiffLineKind};
 use crate::state::{Review, State};
 
 /// `inset` is what the macOS traffic lights take of the window's top-left corner.
@@ -61,8 +61,8 @@ pub fn header(review: &Review, inset: f32, k: &Kit) -> El {
 fn title(review: &Review) -> String {
     let change = &review.guide.change;
     let at = match &change.source {
-        ChangeSetSource::Pr { number, .. } => format!("#{number}"),
-        ChangeSetSource::Branch { base, head, .. } => {
+        ChangeSource::Pr { number, .. } => format!("#{number}"),
+        ChangeSource::Branch { base, head, .. } => {
             format!("{}..{}", base.as_str(), head.as_str())
         }
     };
@@ -75,7 +75,7 @@ fn title(review: &Review) -> String {
 fn subtitle(review: &Review, k: &Kit) -> El {
     let change = &review.guide.change;
     let repo = match &change.source {
-        ChangeSetSource::Pr { repo, .. } | ChangeSetSource::Branch { repo, .. } => repo.as_str(),
+        ChangeSource::Pr { repo, .. } | ChangeSource::Branch { repo, .. } => repo.as_str(),
     };
     let lines = change
         .files

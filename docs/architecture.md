@@ -45,7 +45,10 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `ReadState.ts`      | `ReadMark`, `ReadState`                                                           |
 | `Thread.ts`         | `ThreadRole`, `ThreadMessage`, `Thread`                                           |
 | `Event.ts`          | `EventKind`, `Stage`, `WarningCode`, `ErrorCode`, `Event`                         |
-| `Config.ts`         | `AgentConfig`, `JiraConfig`, `Config`                                             |
+| `Config.ts`         | `AgentProviderSchema`, `AgentConfig`, `JiraConfig`, `AgentChoice`, `Config`       |
+| `ConfigReport.ts`   | `ConfigReport` — what `config --json` prints (M3b)                                |
+| `HomeData.ts`       | `HomeList`, `PrState`, `ListProblemCode`, `GuideSummary`, `HomeRow`, `HomeData`   |
+| `DoctorReport.ts`   | `ToolName`, `ToolReport`, `DoctorReport`                                          |
 | `emitJsonSchema.ts` | `guideDraftJsonSchema()`, `sharedJsonSchema()`, `emitJsonSchema(dir)`             |
 
 `yarn workspace cicerone schema` writes two committed files to `core/schema/`:
@@ -153,15 +156,15 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 
 ### `commands/` and `cli.ts`
 
-| File                            | Exports                                                                                                                                                                                                                             |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cli.ts`                        | Entry: a dispatch table from command name to a lazily imported `commands/<name>.js`, the event sink, and the mapping of `CiceroneError` to an `error` event and an exit code. It parses nothing but the command name and `--events` |
-| `commands/gather.ts`            | `run(argv, emit)`, `gather(args, emit): Promise<Gathered>` — the latter also called by `generate` and `refresh`                                                                                                                     |
-| `commands/generate.ts`          | `run(argv, emit)`                                                                                                                                                                                                                   |
-| `commands/validateAndRepair.ts` | `validateAndRepair(reply, session, ctx): Promise<{ guide, fragments }>` — the loop in §5.9, shared by `generate` and `refresh`                                                                                                      |
-| `commands/ask.ts`               | `run(argv, emit)` (M4)                                                                                                                                                                                                              |
-| `commands/refresh.ts`           | `run(argv, emit)` (M5)                                                                                                                                                                                                              |
-| `commands/submit.ts`            | `run(argv, emit)` (M5)                                                                                                                                                                                                              |
+| File                            | Exports                                                                                                                                                                                                                                                        |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli.ts`                        | Entry: a dispatch table from command name to a lazily imported `commands/<name>.js`, the event sink, and the mapping of `CiceroneError` to an `error` event and an exit code. It parses nothing but the command name, `--events` and `generate`'s `--lifeline` |
+| `commands/gather.ts`            | `run(argv, emit)`, `gather(args, emit): Promise<Gathered>` — the latter also called by `generate` and `refresh`                                                                                                                                                |
+| `commands/generate.ts`          | `run(argv, emit)`                                                                                                                                                                                                                                              |
+| `commands/validateAndRepair.ts` | `validateAndRepair(reply, session, ctx): Promise<{ guide, fragments }>` — the loop in §5.9, shared by `generate` and `refresh`                                                                                                                                 |
+| `commands/ask.ts`               | `run(argv, emit)` (M4)                                                                                                                                                                                                                                         |
+| `commands/refresh.ts`           | `run(argv, emit)` (M5)                                                                                                                                                                                                                                         |
+| `commands/submit.ts`            | `run(argv, emit)` (M5)                                                                                                                                                                                                                                         |
 
 Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never changes when a command gains a flag.
 
@@ -249,10 +252,13 @@ cicerone <target> [generate flags]        same as generate (M6: then opens the a
 cicerone gather   <target> [--ticket KEY | --no-ticket] [--repo-dir DIR] [--events]
 cicerone generate <target> [--ticket KEY | --no-ticket] [--repo-dir DIR]
                            [--provider claude|codex] [--model M] [--effort E]
-                           [--force] [--events | --json]
+                           [--force] [--events | --json] [--lifeline]
 cicerone ask      <guide> --section ID [--lines PATH:A-B[:old]] --thread ID [--events]   question on stdin
 cicerone refresh  <guide> [--events]
 cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
+cicerone prs      --json [--cached]                                   M3b: home-architecture.md §3
+cicerone doctor   --json
+cicerone config   --json [--init]
 ```
 
 - `<target>` is a GitHub PR URL or `base..head`. `<guide>` is a guide directory, or a `<target>` (resolved through `latest.json`).
@@ -270,6 +276,7 @@ cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file
 | 6    | `invariant`    | `checkCoverage` found a missing or duplicated line. Nothing is written                   |
 | 7    | `session-gone` | The guide's session cannot be resumed                                                    |
 | 8    | `stale-guide`  | The guide is not for the current head: `ask` on a moved worktree, `submit` on a moved PR |
+| 9    | `cancelled`    | `generate --lifeline` saw its stdin close and stopped the agent CLI                      |
 
 ### Event protocol (`--events`)
 
@@ -284,7 +291,7 @@ One JSON object per line on stdout, each valid against `Event`; nothing else is 
 | `done`     | `guideDir`, `headSha`, `threadId`, `reviewUrl` | Exactly once, last, on success. `threadId` is set by `ask`, `reviewUrl` by `submit` |
 | `error`    | `code: ErrorCode`, `message`                   | Exactly once, last, on failure; the process then exits with the matching code       |
 
-`Stage` values: `resolve`, `diff`, `ticket`, `worktree`, `agent`, `validate`, `repair`, `write`, `submit`.
+`Stage` values: `resolve`, `clone`, `diff`, `ticket`, `worktree`, `agent`, `validate`, `repair`, `write`, `submit`.
 
 ## 5. Algorithms
 
@@ -677,11 +684,12 @@ This is what keeps a branch named `feature/utf-8-fix` from failing a run: `UTF-8
 
 `CICERONE_HOME/config.json`, shape `Config`; every key optional, defaults applied by the schema.
 
-| Key                           | Default  | Use                                                                |
-| ----------------------------- | -------- | ------------------------------------------------------------------ |
-| `agent.provider`              | `claude` | Which adapter                                                      |
-| `agent.model`, `agent.effort` | `null`   | Passed to the CLI when set                                         |
-| `jira.criteriaFieldId`        | `null`   | The instance's acceptance-criteria field, e.g. `customfield_10042` |
+| Key                                     | Default                       | Use                                                                |
+| --------------------------------------- | ----------------------------- | ------------------------------------------------------------------ |
+| `agent.provider`                        | `claude`                      | Which adapter                                                      |
+| `agent.model`, `agent.effort`           | `null`                        | Passed to the CLI when set                                         |
+| `jira.criteriaFieldId`                  | `null`                        | The instance's acceptance-criteria field, e.g. `customfield_10042` |
+| `watchedRepos`, `agentChoices`, `repos` | see home-architecture.md §3.3 | Home (M3b)                                                         |
 
 ## 8. Runner seam
 

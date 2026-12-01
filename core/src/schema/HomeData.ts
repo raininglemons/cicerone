@@ -1,0 +1,75 @@
+import { z } from 'zod';
+import { ChangeSource } from './ChangeSet.js';
+import { AgentProviderSchema } from './Config.js';
+
+export enum HomeList {
+  REVIEW_REQUESTED = 'review-requested',
+  MINE = 'mine',
+  WATCHED = 'watched'
+}
+
+export enum PrState {
+  OPEN = 'open',
+  CLOSED = 'closed',
+  MERGED = 'merged',
+  UNKNOWN = 'unknown'
+}
+
+export enum ListProblemCode {
+  SIGNED_OUT = 'signed-out',
+  RATE_LIMITED = 'rate-limited',
+  OFFLINE = 'offline',
+  NOT_FOUND = 'not-found',
+  FAILED = 'failed'
+}
+
+const sha = z.string().regex(/^[0-9a-f]{40}$/);
+
+export const GuideSummary = z.strictObject({
+  dir: z.string().min(1),
+  headSha: sha,
+  generatedAt: z.iso.datetime(),
+  provider: AgentProviderSchema,
+  model: z.string(),
+  sectionCount: z.int().nonnegative(),
+  criteriaMet: z.int().nonnegative(),
+  criteriaTotal: z.int().nonnegative(),
+  // null when the PR head equals headSha, is unknown, or does not descend from it
+  commitsBehind: z.int().positive().nullable()
+});
+export type GuideSummary = z.infer<typeof GuideSummary>;
+
+export const HomeRow = z.strictObject({
+  id: z.string().min(1),
+  source: ChangeSource,
+  title: z.string(),
+  author: z.string().nullable(),
+  updatedAt: z.iso.datetime().nullable(),
+  isDraft: z.boolean(),
+  state: z.enum(PrState),
+  headSha: sha.nullable(),
+  files: z.int().nonnegative().nullable(),
+  additions: z.int().nonnegative().nullable(),
+  deletions: z.int().nonnegative().nullable(),
+  ticketKey: z.string().nullable(),
+  lists: z.array(z.enum(HomeList)),
+  guide: GuideSummary.nullable()
+});
+export type HomeRow = z.infer<typeof HomeRow>;
+
+export const ListStatus = z.strictObject({
+  fetchedAt: z.iso.datetime().nullable(),
+  problem: z.strictObject({ code: z.enum(ListProblemCode), message: z.string() }).nullable()
+});
+export type ListStatus = z.infer<typeof ListStatus>;
+
+export const HomeData = z.strictObject({
+  rows: z.array(HomeRow),
+  lists: z.strictObject({
+    [HomeList.REVIEW_REQUESTED]: ListStatus,
+    [HomeList.MINE]: ListStatus,
+    [HomeList.WATCHED]: ListStatus
+  }),
+  watchedRepos: z.array(z.string())
+});
+export type HomeData = z.infer<typeof HomeData>;

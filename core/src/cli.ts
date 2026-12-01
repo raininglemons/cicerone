@@ -1,8 +1,11 @@
 #!/usr/bin/env node
+import type { Writable } from 'node:stream';
 import { CiceroneError } from './errors/CiceroneError.js';
 import { exitCode } from './errors/exitCode.js';
 import type { Emit } from './events/eventSink.js';
 import { eventSink, SinkMode } from './events/eventSink.js';
+import { terminateAll } from './runners/children.js';
+import { watchLifeline } from './runners/lifeline.js';
 import { ErrorCode, EventKind } from './schema/Event.js';
 
 type Command = { run: (argv: string[], emit: Emit) => Promise<void> };
@@ -14,21 +17,29 @@ const COMMANDS = new Map<string, () => Promise<Command>>([
   ['generate', generate],
   ['ask', () => import('./commands/ask.js')],
   ['refresh', () => import('./commands/refresh.js')],
-  ['submit', () => import('./commands/submit.js')]
+  ['submit', () => import('./commands/submit.js')],
+  ['prs', () => import('./commands/prs.js')],
+  ['doctor', () => import('./commands/doctor.js')],
+  ['config', () => import('./commands/config.js')]
 ]);
+
+const LIFELINE = '--lifeline';
 
 const USAGE = `usage:
   cicerone <target> [generate flags]        same as generate
   cicerone gather   <target> [--ticket KEY | --no-ticket] [--repo-dir DIR] [--events]
   cicerone generate <target> [--ticket KEY | --no-ticket] [--repo-dir DIR]
                              [--provider claude|codex] [--model M] [--effort E]
-                             [--force] [--events | --json]
+                             [--force] [--events | --json] [--lifeline]
   cicerone ask      <guide> --section ID [--lines PATH:A-B[:old]] --thread ID [--events]
   cicerone refresh  <guide> [--events]
   cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
+  cicerone prs      --json [--cached]
+  cicerone doctor   --json
+  cicerone config   --json [--init]
 
 <target> is a GitHub PR URL or base..head; <guide> is a guide directory or a <target>.
-ask reads the question from stdin.
+ask reads the question from stdin. With --lifeline, generate cancels when its stdin closes.
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -37,15 +48,34 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return 0;
   }
-  const load = COMMANDS.get(first);
-  const emit = eventSink(argv.includes('--events') ? SinkMode.EVENTS : SinkMode.HUMAN);
+  const named = COMMANDS.get(first);
+  const load = named ?? generate;
+  const args = named ? rest : argv;
+  const hasLifeline = load === generate && args.includes(LIFELINE);
+  const sink = eventSink(argv.includes('--events') ? SinkMode.EVENTS : SinkMode.HUMAN);
+  let isOver = false;
+  const emit: Emit = (event) => {
+    if (!isOver) {
+      sink(event);
+    }
+  };
   try {
-    const command = await (load ?? generate)();
-    await command.run(load ? rest : argv, emit);
+    const command = await load();
+    if (hasLifeline) {
+      await untilCancelled(() =>
+        command.run(
+          args.filter((arg) => arg !== LIFELINE),
+          emit
+        )
+      );
+    } else {
+      await command.run(args, emit);
+    }
     return 0;
   } catch (error) {
     if (error instanceof CiceroneError) {
       emit({ kind: EventKind.ERROR, code: error.code, message: error.message });
+      isOver = true;
       return exitCode(error.code);
     }
     process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
@@ -54,8 +84,33 @@ async function main(argv: string[]): Promise<number> {
       code: ErrorCode.INTERNAL,
       message: 'cicerone hit an internal error (stack trace on stderr); please report it'
     });
+    isOver = true;
     return exitCode(ErrorCode.INTERNAL);
   }
 }
 
+function untilCancelled(run: () => Promise<void>): Promise<void> {
+  let cancel: (error: CiceroneError) => void = () => {};
+  const cancelled = new Promise<never>((_, reject) => {
+    cancel = reject;
+  });
+  watchLifeline(() => {
+    void terminateAll().then(() => {
+      cancel(new CiceroneError(ErrorCode.CANCELLED, 'generation cancelled: stdin was closed'));
+    });
+  });
+  return Promise.race([run(), cancelled]);
+}
+
+function flush(stream: Writable): Promise<void> {
+  return new Promise((resolve) => {
+    stream.write('', () => resolve());
+  });
+}
+
 process.exitCode = await main(process.argv.slice(2));
+if (process.exitCode === exitCode(ErrorCode.CANCELLED)) {
+  // The cancelled command is still settling, and nothing it does after the cancel may land.
+  await Promise.all([flush(process.stdout), flush(process.stderr)]);
+  process.exit();
+}

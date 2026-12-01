@@ -34,7 +34,7 @@ The boundary of app-architecture §2 holds, with one change: the app now starts 
 
 ## 3. Core
 
-Four additions: `prs`, `doctor`, `config`, and three changes to `generate` that the app needs. New shapes go into `core/src/schema/` and into `SHARED` in `emitJsonSchema.ts`, so `cicerone.schema.json` carries them and the app's types are generated as in M3.
+Four additions: `prs`, `doctor`, `config`, and three changes to `generate` that the app needs. New shapes go into `core/src/schema/` and into `SHARED` in `emitJsonSchema.ts`, so `cicerone.schema.json` carries them and the app's types are generated as in M3. `SHARED` registers each shape the app names as its own `$defs` entry, so it becomes one Rust type: `HomeData`, `HomeRow`, `ListStatus`, `DoctorReport`, `ToolReport`, `ConfigReport`, `AgentChoice`, and the reused `ChangeSource` (the app's `ChangeSetSource` becomes `ChangeSource`), `AgentProvider`, `Stage`, `WarningCode` and `ErrorCode` (before this, typify named both event codes `EventCode` and typed `error.code` with the warning values). `GuideSummary` stays inline as `HomeRowGuide`: typify already names `Guide.summary` `GuideSummary`.
 
 ```
 cicerone prs     --json [--cached]
@@ -194,7 +194,7 @@ export const DoctorReport = z.strictObject({
 
 ### 3.4 Changes to `generate`
 
-**`--lifeline`.** With it, `cicerone` treats end-of-file on stdin as a cancel: it terminates the child CLI it is running (`runners/children.ts` tracks every process `spawnLines` and `spawnCollect` start), emits `error` with the new `ErrorCode` `cancelled`, and exits 9. Nothing is left half-written that a later run trusts: `guide.json`, the commit marker, is written last. The app holds the child's stdin open and closes it to cancel, so one mechanism covers Cancel, quitting and a crash of the app (§6). Without the flag nothing reads stdin, so `cicerone generate < /dev/null` in a script is unaffected. `ask` reads its question from stdin, so M4 must frame the question before `ask` can take the flag.
+**`--lifeline`.** `cli.ts` takes the flag off `generate`'s argv (no other command accepts it) and races the command against `watchLifeline`. With it, `cicerone` treats end-of-file on stdin as a cancel: it terminates the child CLI it is running (`runners/children.ts` tracks every process `spawnLines` and `spawnCollect` start), emits `error` with the new `ErrorCode` `cancelled`, flushes stdout and stderr, and exits 9 without waiting for the cancelled command, whose later events are dropped. Nothing is left half-written that a later run trusts: `guide.json`, the commit marker, is written last. The app holds the child's stdin open and closes it to cancel, so one mechanism covers Cancel, quitting and a crash of the app (§6). Without the flag nothing reads stdin, so `cicerone generate < /dev/null` in a script is unaffected. `ask` reads its question from stdin, so M4 must frame the question before `ask` can take the flag.
 
 **Managed clone.** A PR opened from Home may be in a repo with no clone the app knows of. `locateRepo` resolves, in order:
 
@@ -226,8 +226,8 @@ A `base..head` target keeps today's rule (rows 1–2); Home never generates for 
 | `home/classifyGhFailure.ts`       | `classifyGhFailure(stderr): ListProblemCode`: pure                                       |
 | `doctor/checkTool.ts`             | `checkTool(name): Promise<ToolReport>`                                                   |
 | `change/managedClone.ts`          | `managedClone(owner, repo, emit): Promise<string>`                                       |
-| `runners/children.ts`             | `track(child)`, `terminateAll()`                                                         |
-| `runners/lifeline.ts`             | `watchLifeline(onClosed)`                                                                |
+| `runners/children.ts`             | `track(child)`, `terminateAll(): Promise<void>`: resolves once every tracked child exits |
+| `runners/lifeline.ts`             | `watchLifeline(onClosed)`: calls `onClosed` once, at end-of-file on stdin                |
 | `commands/{prs,doctor,config}.ts` | `run(argv, emit)`                                                                        |
 
 `home/` and `doctor/` may import `runners` and `storage`. `runGh` gains nothing: `listPrs` calls `spawnCollect('gh', …)` through a `runGhResult` beside it that returns the failure instead of throwing, as `runAcli` does.
