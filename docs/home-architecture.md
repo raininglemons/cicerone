@@ -358,10 +358,13 @@ pub fn action(state: &RowState) -> Action;
 pub fn parse_target(text: &str) -> Option<(RowId, String)>;  // the row id and the canonical PR URL
 
 // runs.rs
-pub struct Run { pub url: String, pub title: String, pub status: RunStatus, pub started: Instant, pub steps: [Step; 6], pub warnings: Vec<String> }
-pub enum RunStatus { Queued, Running(Job), Done { guide_dir: PathBuf }, Failed { code: ErrorCode, message: String }, Cancelled }
+pub const STEP_LABELS: [&str; 6];                     // §6's six labels, present tense
+pub trait Process { fn spawn(…) -> io::Result<Self>; fn drain(&mut self) -> Vec<Line>; fn cancel(&mut self); fn kill(&mut self); }  // Job's methods; the unit tests' seam
+pub struct Run<P = Job> { pub url: String, pub title: String, pub status: RunStatus<P>, pub started: Instant, pub ended: Option<Instant>, pub steps: [Step; 6], pub warnings: Vec<String>, pub stderr_tail: String }
+impl Run { pub fn new(url, title) -> Run; pub fn current(&self) -> Option<usize>; pub fn elapsed(&self, now: Instant) -> Duration; }  // current: the Now step, also the failed one; elapsed stops at `ended`
+pub enum RunStatus<P = Job> { Queued, Running(P), Done { guide_dir: PathBuf }, Failed { code: ErrorCode, message: String }, Cancelled }
 pub struct Step { pub state: StepState, pub detail: String }  // Pending | Now | Done
-pub struct Runs { pub max_running: usize, /* BTreeMap<RowId, Run>, insertion order for the queue */ }  // max_running starts at MAX_RUNNING; H6 lowers it
+pub struct Runs<P: Process = Job> { pub max_running: usize, /* BTreeMap<RowId, Run>, a FIFO queue */ }  // max_running starts at MAX_RUNNING; H6 lowers it
 pub struct Finished { pub id: RowId, pub title: String, pub outcome: Outcome }
 pub enum Outcome { Done { guide_dir: PathBuf }, Failed, Cancelled }
 pub struct Drain { pub changed: bool, pub finished: Vec<Finished> }
@@ -378,6 +381,7 @@ impl Runs {
 
 - **One run per row.** `start` on a row that has a `Queued` or `Running` run does nothing. A finished run (`Done`, `Failed`, `Cancelled`) stays until the row is acted on again or, for `Done`, until the row's `guide.headSha` shows the new guide.
 - **At most `MAX_RUNNING` (3) generations run;** the rest are `Queued` and start in the order they were asked for. The cap protects the reviewer's plan limits and one clone shared by several changes.
+- **Cancel** drops a `Queued` run outright (the row returns to its previous state); a `Running` one has its lifeline closed and stays `Running` until `Exit`. A run starts at step 1 `Now`, so a failure always names a step: the one still `Now`.
 - **Runs are not persisted.** A generation exists only as a child of the app instance that started it. After a relaunch every row's state comes from disk.
 - **`poll`** drains, in this order: the Review's writer (M3), `runs`, `home` (its fetch and the read-progress worker), `setup`, `toasts` (expiry). A run that ends `Done` while its Progress screen shows opens its guide; otherwise `Done` and `Failed` go to `toasts`. It returns true when any changed, and once a second while a run is `Running` and Home or Progress is the screen (the elapsed time).
 

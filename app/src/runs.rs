@@ -1,25 +1,62 @@
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, VecDeque};
+use std::io;
 use std::path::PathBuf;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use rune::Waker;
 
 use crate::home::RowId;
-use crate::process::{Cicerone, Job};
-use crate::schema::{AgentChoice, ErrorCode};
+use crate::process::{Cicerone, Job, Line};
+use crate::schema::{AgentChoice, ErrorCode, Event, Stage};
 
-pub struct Run {
-    pub url: String,
-    pub title: String,
-    pub status: RunStatus,
-    pub started: Instant,
-    pub steps: [Step; 6],
-    pub warnings: Vec<String>,
+pub const STEP_LABELS: [&str; 6] = [
+    "Gathering the PR",
+    "Finding the ticket",
+    "Checking out the head read-only",
+    "Writing the guide",
+    "Checking every changed line is covered",
+    "Opening the guide",
+];
+
+/// A child `Runs` can start, read and stop; `Job` in the app, a fake in the unit tests.
+pub trait Process: Sized {
+    fn spawn(cicerone: &Cicerone, args: &[&str], waker: Waker) -> io::Result<Self>;
+    fn drain(&mut self) -> Vec<Line>;
+    fn cancel(&mut self);
+    fn kill(&mut self);
 }
 
-pub enum RunStatus {
+impl Process for Job {
+    fn spawn(cicerone: &Cicerone, args: &[&str], waker: Waker) -> io::Result<Job> {
+        cicerone.spawn(args, waker)
+    }
+    fn drain(&mut self) -> Vec<Line> {
+        Job::drain(self)
+    }
+    fn cancel(&mut self) {
+        Job::cancel(self)
+    }
+    fn kill(&mut self) {
+        Job::kill(self)
+    }
+}
+
+pub struct Run<P = Job> {
+    pub url: String,
+    pub title: String,
+    pub status: RunStatus<P>,
+    pub started: Instant,
+    pub ended: Option<Instant>,
+    pub steps: [Step; 6],
+    pub warnings: Vec<String>,
+    pub stderr_tail: String,
+}
+
+pub enum RunStatus<P = Job> {
     Queued,
-    Running(Job),
+    Running(P),
     Done { guide_dir: PathBuf },
     Failed { code: ErrorCode, message: String },
     Cancelled,
@@ -57,24 +94,144 @@ pub struct Drain {
     pub finished: Vec<Finished>,
 }
 
-pub struct Runs {
-    pub max_running: usize,
-    runs: BTreeMap<RowId, Run>,
+enum Ending {
+    Done(PathBuf),
+    Error(ErrorCode, String),
 }
 
-impl Default for Runs {
-    fn default() -> Runs {
+impl<P> Run<P> {
+    pub fn new(url: String, title: String) -> Run<P> {
+        Run {
+            url,
+            title,
+            status: RunStatus::Queued,
+            started: Instant::now(),
+            ended: None,
+            steps: Default::default(),
+            warnings: Vec::new(),
+            stderr_tail: String::new(),
+        }
+    }
+
+    /// The step that is current, or that was when the run failed.
+    pub fn current(&self) -> Option<usize> {
+        self.steps.iter().position(|s| s.state == StepState::Now)
+    }
+
+    pub fn elapsed(&self, now: Instant) -> Duration {
+        self.ended
+            .unwrap_or(now)
+            .saturating_duration_since(self.started)
+    }
+
+    fn apply(&mut self, event: Event) -> Option<Ending> {
+        match event {
+            Event::Progress { stage, message } => {
+                let wrote_guide = self.current().is_some_and(|i| i >= 3);
+                let step = step_of(stage, wrote_guide)?;
+                self.advance(step);
+                self.steps[step].detail = message;
+            }
+            Event::Activity { text } if self.current() == Some(3) => self.steps[3].detail = text,
+            Event::Activity { .. } | Event::Text { .. } => {}
+            Event::Warning { message, .. } => self.warnings.push(message),
+            Event::Done { guide_dir, .. } => {
+                self.steps
+                    .iter_mut()
+                    .for_each(|s| s.state = StepState::Done);
+                return Some(Ending::Done(PathBuf::from(guide_dir)));
+            }
+            Event::Error { code, message } => return Some(Ending::Error(code, message)),
+        }
+        None
+    }
+
+    fn advance(&mut self, step: usize) {
+        let to = step.max(self.current().unwrap_or(0));
+        for (i, s) in self.steps.iter_mut().enumerate() {
+            s.state = match i.cmp(&to) {
+                Ordering::Less => StepState::Done,
+                Ordering::Equal => StepState::Now,
+                Ordering::Greater => StepState::Pending,
+            };
+        }
+    }
+}
+
+/// `gather` writes the change before the agent runs, so only a `write` after `agent` opens the guide.
+fn step_of(stage: Stage, wrote_guide: bool) -> Option<usize> {
+    match stage {
+        Stage::Resolve | Stage::Clone | Stage::Diff => Some(0),
+        Stage::Ticket => Some(1),
+        Stage::Worktree => Some(2),
+        Stage::Write if !wrote_guide => Some(2),
+        Stage::Agent => Some(3),
+        Stage::Validate | Stage::Repair => Some(4),
+        Stage::Write => Some(5),
+        Stage::Submit => None,
+    }
+}
+
+struct Pending {
+    id: RowId,
+    args: Vec<String>,
+    cicerone: Cicerone,
+    waker: Waker,
+}
+
+#[derive(Default)]
+struct Live {
+    done: Option<PathBuf>,
+    error: Option<(ErrorCode, String)>,
+    cancelling: bool,
+}
+
+impl Live {
+    fn outcome<P>(&mut self, code: Option<i32>) -> RunStatus<P> {
+        if let (Some(guide_dir), Some(0)) = (self.done.take(), code) {
+            return RunStatus::Done { guide_dir };
+        }
+        match self.error.take() {
+            Some((ErrorCode::Cancelled, _)) => RunStatus::Cancelled,
+            Some((code, message)) => RunStatus::Failed { code, message },
+            None if self.cancelling => RunStatus::Cancelled,
+            None => RunStatus::Failed {
+                code: ErrorCode::Internal,
+                message: match code {
+                    Some(code) => format!("cicerone exited with code {code} without saying why"),
+                    None => "cicerone was stopped before it finished".to_owned(),
+                },
+            },
+        }
+    }
+}
+
+pub struct Runs<P: Process = Job> {
+    pub max_running: usize,
+    runs: BTreeMap<RowId, Run<P>>,
+    queue: VecDeque<Pending>,
+    live: BTreeMap<RowId, Live>,
+    finished: Vec<Finished>,
+}
+
+impl<P: Process> Default for Runs<P> {
+    fn default() -> Runs<P> {
         Runs {
             max_running: Runs::MAX_RUNNING,
             runs: BTreeMap::new(),
+            queue: VecDeque::new(),
+            live: BTreeMap::new(),
+            finished: Vec::new(),
         }
     }
 }
 
 impl Runs {
     pub const MAX_RUNNING: usize = 3;
+}
 
-    pub fn get(&self, id: &RowId) -> Option<&Run> {
+impl<P: Process> Runs<P> {
+    pub fn get(&self, id: &RowId) -> Option<&Run<P>> {
         self.runs.get(id)
     }
 
@@ -86,20 +243,466 @@ impl Runs {
 
     pub fn start(
         &mut self,
-        _id: RowId,
-        _url: String,
-        _title: String,
-        _agent: Option<&AgentChoice>,
-        _cicerone: &Cicerone,
-        _waker: &Waker,
+        id: RowId,
+        url: String,
+        title: String,
+        agent: Option<&AgentChoice>,
+        cicerone: &Cicerone,
+        waker: &Waker,
     ) {
+        if self
+            .runs
+            .get(&id)
+            .is_some_and(|run| matches!(run.status, RunStatus::Queued | RunStatus::Running(_)))
+        {
+            return;
+        }
+        let mut args: Vec<String> = vec!["generate".into(), url.clone(), "--events".into()];
+        args.push("--lifeline".into());
+        if let Some(agent) = agent {
+            args.extend(["--provider".into(), agent.provider.to_string()]);
+            if let Some(model) = &agent.model {
+                args.extend(["--model".into(), model.as_str().to_owned()]);
+            }
+        }
+        self.runs.insert(id.clone(), Run::new(url, title));
+        self.queue.push_back(Pending {
+            id,
+            args,
+            cicerone: cicerone.clone(),
+            waker: waker.clone(),
+        });
+        self.promote();
     }
 
-    pub fn cancel(&mut self, _id: &RowId) {}
+    pub fn cancel_all(&mut self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        for pending in self.queue.drain(..) {
+            self.runs.remove(&pending.id);
+        }
+        let running: Vec<RowId> = self.live.keys().cloned().collect();
+        for id in &running {
+            self.cancel(id);
+        }
+        while self.is_running() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+            self.drain();
+        }
+        for (id, run) in &mut self.runs {
+            if let RunStatus::Running(job) = &mut run.status {
+                job.kill();
+                run.status = RunStatus::Cancelled;
+                run.ended = Some(Instant::now());
+                self.live.remove(id);
+            }
+        }
+    }
+
+    pub fn cancel(&mut self, id: &RowId) {
+        if let Some(i) = self.queue.iter().position(|p| p.id == *id) {
+            self.queue.remove(i);
+            self.runs.remove(id);
+            return;
+        }
+        let (Some(run), Some(live)) = (self.runs.get_mut(id), self.live.get_mut(id)) else {
+            return;
+        };
+        if let RunStatus::Running(job) = &mut run.status {
+            job.cancel();
+            live.cancelling = true;
+        }
+    }
 
     pub fn drain(&mut self) -> Drain {
-        Drain::default()
+        let now = Instant::now();
+        let mut drain = Drain::default();
+        for (id, run) in &mut self.runs {
+            let (RunStatus::Running(job), Some(live)) = (&mut run.status, self.live.get_mut(id))
+            else {
+                continue;
+            };
+            let lines = job.drain();
+            let mut exit = None;
+            let mut garbled = false;
+            for line in lines {
+                drain.changed = true;
+                match line {
+                    Line::Exit { code, stderr_tail } => exit = Some((code, stderr_tail)),
+                    Line::Out(_) if live.error.is_some() => {}
+                    Line::Out(text) => match serde_json::from_str::<Event>(&text) {
+                        Ok(event) => match run.apply(event) {
+                            Some(Ending::Done(dir)) => live.done = Some(dir),
+                            Some(Ending::Error(code, message)) => {
+                                live.error = Some((code, message))
+                            }
+                            None => {}
+                        },
+                        Err(_) => {
+                            let line: String = text.chars().take(200).collect();
+                            let message = format!(
+                                "cicerone printed something this app does not understand (version mismatch?): {line}"
+                            );
+                            live.error = Some((ErrorCode::Internal, message));
+                            garbled = true;
+                        }
+                    },
+                }
+            }
+            let RunStatus::Running(job) = &mut run.status else {
+                continue;
+            };
+            if garbled {
+                job.cancel();
+            }
+            let Some((code, stderr_tail)) = exit else {
+                continue;
+            };
+            run.status = live.outcome(code);
+            self.live.remove(id);
+            let outcome = match &run.status {
+                RunStatus::Done { guide_dir } => Outcome::Done {
+                    guide_dir: guide_dir.clone(),
+                },
+                RunStatus::Failed { .. } => Outcome::Failed,
+                _ => Outcome::Cancelled,
+            };
+            run.ended = Some(now);
+            run.stderr_tail = stderr_tail;
+            self.finished.push(Finished {
+                id: id.clone(),
+                title: run.title.clone(),
+                outcome,
+            });
+        }
+        self.promote();
+        drain.finished = std::mem::take(&mut self.finished);
+        drain.changed |= !drain.finished.is_empty();
+        drain
     }
 
-    pub fn cancel_all(&mut self, _timeout: Duration) {}
+    fn promote(&mut self) {
+        while self.live.len() < self.max_running {
+            let Some(pending) = self.queue.pop_front() else {
+                return;
+            };
+            let Some(run) = self.runs.get_mut(&pending.id) else {
+                continue;
+            };
+            run.started = Instant::now();
+            run.advance(0);
+            let args: Vec<&str> = pending.args.iter().map(String::as_str).collect();
+            match P::spawn(&pending.cicerone, &args, pending.waker) {
+                Ok(job) => {
+                    run.status = RunStatus::Running(job);
+                    self.live.insert(pending.id, Live::default());
+                }
+                Err(why) => {
+                    let code = match why.kind() {
+                        io::ErrorKind::NotFound => ErrorCode::Prerequisite,
+                        _ => ErrorCode::Internal,
+                    };
+                    let bin = pending.cicerone.bin.display();
+                    let message = format!("could not start {bin}: {why}");
+                    run.status = RunStatus::Failed { code, message };
+                    run.ended = Some(Instant::now());
+                    self.finished.push(Finished {
+                        id: pending.id,
+                        title: run.title.clone(),
+                        outcome: Outcome::Failed,
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::path::Path;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::schema::{AgentChoiceModel, AgentProvider};
+
+    #[derive(Default)]
+    struct Script {
+        args: Vec<String>,
+        lines: VecDeque<Line>,
+        cancelled: bool,
+        killed: bool,
+    }
+
+    struct Fake(Rc<RefCell<Script>>);
+
+    thread_local! {
+        static SPAWNED: RefCell<Vec<Rc<RefCell<Script>>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    impl Process for Fake {
+        fn spawn(cicerone: &Cicerone, args: &[&str], _waker: Waker) -> io::Result<Fake> {
+            if cicerone.bin == Path::new("missing") {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            let args = args.iter().map(|a| a.to_string()).collect();
+            let script = Rc::new(RefCell::new(Script {
+                args,
+                ..Script::default()
+            }));
+            SPAWNED.with(|s| s.borrow_mut().push(script.clone()));
+            Ok(Fake(script))
+        }
+        fn drain(&mut self) -> Vec<Line> {
+            self.0.borrow_mut().lines.drain(..).collect()
+        }
+        fn cancel(&mut self) {
+            self.0.borrow_mut().cancelled = true;
+        }
+        fn kill(&mut self) {
+            self.0.borrow_mut().killed = true;
+        }
+    }
+
+    fn spawned(n: usize) -> Rc<RefCell<Script>> {
+        SPAWNED.with(|s| s.borrow()[n].clone())
+    }
+
+    fn url_of(n: usize) -> String {
+        spawned(n).borrow().args[1].clone()
+    }
+
+    fn send(n: usize, json: &str) {
+        let line = Line::Out(json.to_owned());
+        spawned(n).borrow_mut().lines.push_back(line);
+    }
+
+    fn exit(n: usize, code: i32, stderr_tail: &str) {
+        let stderr_tail = stderr_tail.to_owned();
+        let line = Line::Exit {
+            code: Some(code),
+            stderr_tail,
+        };
+        spawned(n).borrow_mut().lines.push_back(line);
+    }
+
+    fn id(name: &str) -> RowId {
+        RowId(name.to_owned())
+    }
+
+    fn start(runs: &mut Runs<Fake>, name: &str, bin: &str) {
+        let cicerone = Cicerone {
+            bin: PathBuf::from(bin),
+            env: Vec::new(),
+        };
+        let waker: Waker = Arc::new(|| {});
+        let agent = AgentChoice {
+            provider: AgentProvider::Claude,
+            model: Some(AgentChoiceModel::try_from("opus").unwrap()),
+        };
+        let url = format!("https://github.com/o/r/pull/{name}");
+        let title = format!("PR {name}");
+        runs.start(id(name), url, title, Some(&agent), &cicerone, &waker);
+    }
+
+    fn status(runs: &Runs<Fake>, name: &str) -> &'static str {
+        match runs.get(&id(name)).map(|r| &r.status) {
+            None => "none",
+            Some(RunStatus::Queued) => "queued",
+            Some(RunStatus::Running(_)) => "running",
+            Some(RunStatus::Done { .. }) => "done",
+            Some(RunStatus::Failed { .. }) => "failed",
+            Some(RunStatus::Cancelled) => "cancelled",
+        }
+    }
+
+    fn progress(stage: &str, message: &str) -> Event {
+        let json = format!(r#"{{"kind":"progress","stage":"{stage}","message":"{message}"}}"#);
+        serde_json::from_str(&json).unwrap()
+    }
+
+    #[test]
+    fn stages_map_to_the_six_steps_in_generate_order() {
+        let mut run = Run::<()>::new(String::new(), String::new());
+        let activity = |text: &str| Event::Activity {
+            text: text.to_owned(),
+        };
+        let sequence = [
+            (progress("resolve", "resolving"), 0),
+            (progress("clone", "cloning o/r"), 0),
+            (progress("diff", "7 files"), 0),
+            (progress("ticket", "looking for a ticket"), 1),
+            (progress("worktree", "checking out a1b2c3d"), 2),
+            (progress("write", "writing the change"), 2),
+            (activity("Reading src/a.ts before the agent"), 2),
+            (progress("agent", "asking claude"), 3),
+            (activity("Reading src/net/ConnectionManager.ts"), 3),
+            (progress("validate", "checking reply 1"), 4),
+            (progress("repair", "repair round 1"), 4),
+            (progress("write", "writing the guide"), 5),
+        ];
+        let mut currents = Vec::new();
+        for (event, _) in sequence.clone() {
+            run.apply(event);
+            currents.push(run.current().unwrap());
+            if run.current() == Some(3) {
+                assert_eq!(run.steps[2].state, StepState::Done);
+            }
+        }
+        let expected: Vec<usize> = sequence.iter().map(|(_, step)| *step).collect();
+        assert_eq!(currents, expected);
+        assert_eq!(run.steps[2].detail, "writing the change");
+        assert_eq!(run.steps[3].detail, "Reading src/net/ConnectionManager.ts");
+        assert_eq!(run.steps[4].detail, "repair round 1");
+        assert_eq!(run.steps[4].state, StepState::Done);
+    }
+
+    #[test]
+    fn the_queue_starts_runs_in_the_order_asked_up_to_max_running() {
+        let mut runs = Runs::<Fake> {
+            max_running: 2,
+            ..Runs::default()
+        };
+        for name in ["30", "10", "20", "40"] {
+            start(&mut runs, name, "cicerone");
+        }
+        start(&mut runs, "30", "cicerone");
+        assert_eq!(
+            ["30", "10", "20", "40"].map(|n| status(&runs, n)),
+            ["running", "running", "queued", "queued"]
+        );
+        assert_eq!(SPAWNED.with(|s| s.borrow().len()), 2);
+        assert_eq!(
+            spawned(0).borrow().args,
+            [
+                "generate",
+                "https://github.com/o/r/pull/30",
+                "--events",
+                "--lifeline",
+                "--provider",
+                "claude",
+                "--model",
+                "opus"
+            ]
+        );
+
+        send(
+            1,
+            r#"{"kind":"progress","stage":"agent","message":"asking claude"}"#,
+        );
+        send(
+            1,
+            r#"{"kind":"done","guideDir":"/g/10","headSha":"a1b2c3d","reviewUrl":null,"threadId":null}"#,
+        );
+        exit(1, 0, "");
+        let drain = runs.drain();
+        let finished: Vec<&str> = drain.finished.iter().map(|f| f.id.0.as_str()).collect();
+        assert_eq!(finished, ["10"]);
+        assert!(
+            matches!(&drain.finished[0].outcome, Outcome::Done { guide_dir } if guide_dir == Path::new("/g/10"))
+        );
+        assert_eq!(
+            ["30", "10", "20", "40"].map(|n| status(&runs, n)),
+            ["running", "done", "running", "queued"]
+        );
+        assert_eq!(url_of(2), "https://github.com/o/r/pull/20");
+        let started = runs.get(&id("20")).unwrap();
+        assert_eq!(started.current(), Some(0));
+
+        start(&mut runs, "10", "cicerone");
+        assert_eq!(status(&runs, "10"), "queued");
+    }
+
+    #[test]
+    fn cancel_drops_a_queued_run_and_closes_a_running_lifeline() {
+        let mut runs = Runs::<Fake> {
+            max_running: 1,
+            ..Runs::default()
+        };
+        start(&mut runs, "1", "cicerone");
+        start(&mut runs, "2", "cicerone");
+        runs.cancel(&id("2"));
+        assert_eq!(status(&runs, "2"), "none");
+
+        runs.cancel(&id("1"));
+        assert!(spawned(0).borrow().cancelled);
+        assert_eq!(status(&runs, "1"), "running");
+        assert!(!runs.drain().changed);
+
+        send(
+            0,
+            r#"{"kind":"error","code":"cancelled","message":"cancelled"}"#,
+        );
+        exit(0, 9, "");
+        let drain = runs.drain();
+        assert!(matches!(drain.finished[0].outcome, Outcome::Cancelled));
+        assert_eq!(status(&runs, "1"), "cancelled");
+        assert_eq!(SPAWNED.with(|s| s.borrow().len()), 1);
+
+        start(&mut runs, "3", "cicerone");
+        start(&mut runs, "4", "cicerone");
+        runs.cancel_all(Duration::ZERO);
+        assert!(spawned(1).borrow().cancelled && spawned(1).borrow().killed);
+        assert_eq!(
+            [status(&runs, "3"), status(&runs, "4")],
+            ["cancelled", "none"]
+        );
+        assert!(!runs.is_running());
+    }
+
+    #[test]
+    fn a_failed_run_keeps_its_step_error_and_stderr_tail() {
+        let mut runs = Runs::<Fake>::default();
+        start(&mut runs, "1", "cicerone");
+        start(&mut runs, "2", "cicerone");
+        start(&mut runs, "3", "missing");
+        send(
+            0,
+            r#"{"kind":"progress","stage":"repair","message":"repair round 3"}"#,
+        );
+        send(
+            0,
+            r#"{"kind":"error","code":"agent","message":"no valid guide"}"#,
+        );
+        exit(0, 6, "claude exited 1: max turns reached (40)");
+        send(1, "Error: Cannot find module");
+        let drain = runs.drain();
+        assert_eq!(drain.finished.len(), 2);
+
+        let failed = runs.get(&id("1")).unwrap();
+        assert!(
+            matches!(&failed.status, RunStatus::Failed { code: ErrorCode::Agent, message } if message == "no valid guide")
+        );
+        assert_eq!(failed.current(), Some(4));
+        assert_eq!(
+            failed.stderr_tail,
+            "claude exited 1: max turns reached (40)"
+        );
+        let frozen = failed.elapsed(Instant::now());
+        assert_eq!(
+            failed.elapsed(Instant::now() + Duration::from_secs(60)),
+            frozen
+        );
+
+        assert!(spawned(1).borrow().cancelled);
+        send(
+            1,
+            r#"{"kind":"error","code":"cancelled","message":"cancelled"}"#,
+        );
+        exit(1, 9, "");
+        runs.drain();
+        let garbled = runs.get(&id("2")).unwrap();
+        assert!(
+            matches!(&garbled.status, RunStatus::Failed { code: ErrorCode::Internal, message } if message.contains("version mismatch") && message.ends_with("Error: Cannot find module"))
+        );
+
+        let missing = runs.get(&id("3")).unwrap();
+        assert!(matches!(
+            missing.status,
+            RunStatus::Failed {
+                code: ErrorCode::Prerequisite,
+                ..
+            }
+        ));
+    }
 }
