@@ -1,0 +1,7 @@
+{
+  "body": "The documented limit is still per client.\n\n## Acceptance criteria\n\n1. NOTES.txt states the per-process limit\n",
+  "number": 99,
+  "state": "OPEN",
+  "title": "Document the connection limit",
+  "url": "https://github.com/raininglemons/cicerone/issues/99"
+}

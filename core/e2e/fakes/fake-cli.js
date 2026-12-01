@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const UNRECORDED = 97;
+const [tool, ...argv] = process.argv.slice(2);
+
+function logCall(stdin, matched, exitCode) {
+  const call = { tool, argv, cwd: process.cwd(), stdin, matched, exitCode };
+  appendFileSync(requireEnv('FAKE_LOG'), JSON.stringify(call) + '\n');
+}
+
+function fail(message, stdin) {
+  logCall(stdin, null, UNRECORDED);
+  process.stderr.write(`fake ${tool}: ${message}\n`);
+  process.exitCode = UNRECORDED;
+}
+
+function requireEnv(name) {
+  const value = process.env[name];
+  if (!value) {
+    process.stderr.write(`fake ${tool}: ${name} is not set; run through the e2e harness\n`);
+    process.exit(UNRECORDED);
+  }
+  return value;
+}
+
+function readStdin() {
+  try {
+    return readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function substitute(text, vars, callArgv) {
+  return text.replace(/\{\{([^}]+)\}\}/g, (_, name) => {
+    if (name.startsWith('arg:')) {
+      const at = callArgv.indexOf(name.slice(4));
+      if (at < 0 || at + 1 >= callArgv.length) {
+        throw new Error(`{{${name}}}: the call has no ${name.slice(4)} value`);
+      }
+      return callArgv[at + 1];
+    }
+    if (!(name in vars)) {
+      throw new Error(`{{${name}}}: no such var in FAKE_VARS`);
+    }
+    return vars[name];
+  });
+}
+
+function matches(pattern, callArgv, vars) {
+  if (pattern.length !== callArgv.length) {
+    return false;
+  }
+  return pattern.every((want, i) => want === '*' || substitute(want, vars, []) === callArgv[i]);
+}
+
+function priorCalls(logPath) {
+  if (!existsSync(logPath)) {
+    return [];
+  }
+  return readFileSync(logPath, 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line))
+    .filter((call) => call.tool === tool);
+}
+
+function pick(recordings, vars, logPath) {
+  const earlier = priorCalls(logPath);
+  return recordings.findIndex((entry) => {
+    if (!matches(entry.argv, argv, vars)) {
+      return false;
+    }
+    // Each call is its own process, so the call log is the only memory of earlier calls.
+    const ordinal = earlier.filter((call) => matches(entry.argv, call.argv, vars)).length + 1;
+    return entry.nth === undefined || entry.nth === ordinal;
+  });
+}
+
+function main() {
+  const scenario = requireEnv('FAKE_SCENARIO');
+  const logPath = requireEnv('FAKE_LOG');
+  const vars = JSON.parse(readFileSync(requireEnv('FAKE_VARS'), 'utf8'));
+  const stdin = readStdin();
+  const recordingsPath = join(scenario, `${tool}.json`);
+  const recordings = existsSync(recordingsPath)
+    ? JSON.parse(readFileSync(recordingsPath, 'utf8'))
+    : [];
+
+  let matched;
+  let stdout;
+  try {
+    matched = pick(recordings, vars, logPath);
+    const file = recordings[matched]?.stdoutFile;
+    stdout = file
+      ? substitute(readFileSync(join(scenario, 'files', file), 'utf8'), vars, argv)
+      : '';
+  } catch (error) {
+    fail(`bad recording in ${recordingsPath}: ${error.message}`, stdin);
+    return;
+  }
+  if (matched < 0) {
+    fail(`no recording for ${JSON.stringify(argv)}`, stdin);
+    return;
+  }
+
+  const { stderr = '', exitCode = 0 } = recordings[matched];
+  logCall(stdin, matched, exitCode);
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  process.exitCode = exitCode;
+}
+
+main();

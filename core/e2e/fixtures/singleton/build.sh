@@ -19,7 +19,7 @@ commit() {
 }
 
 git init -q -b main
-mkdir -p src/net src/auth src/sync test assets
+mkdir -p src/net src/auth src/sync test assets docs
 
 cat > src/net/openConnection.ts <<'EOF'
 export type Connection = {
@@ -144,6 +144,12 @@ test('opens a connection on first request', async () => {
   await client.request('/me');
   client.close();
 });
+EOF
+
+cat > docs/connections.md <<'EOF'
+# Connections
+
+Each client opens its own connection and reconnects on close.
 EOF
 
 printf 'connection limits: 1 per client' > NOTES.txt
@@ -297,4 +303,18 @@ EOF
 
 printf 'connection limits: 1 per process' > NOTES.txt
 printf '\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x02' > assets/logo.png
+git mv docs/connections.md docs/connection-manager.md
 commit '2026-11-21T14:00:00Z' 'Update exports and tests for the shared connection'
+
+git checkout -q main
+cat > README.md <<'EOF'
+# client library
+
+Connections to the example API.
+EOF
+commit '2026-11-22T08:00:00Z' 'Add README'
+
+git init -q --bare -b main .git/origin.git
+git push -q .git/origin.git main feature/HAY-318-connection-singleton:refs/pull/7/head
+git remote add origin https://github.com/raininglemons/cicerone.git
+git config "url.$PWD/.git/origin.git.insteadOf" https://github.com/raininglemons/cicerone.git

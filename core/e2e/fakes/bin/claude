@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node "$FAKE_CLI" claude "$@"

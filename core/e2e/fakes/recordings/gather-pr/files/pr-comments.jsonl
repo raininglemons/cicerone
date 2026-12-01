@@ -1,0 +1,1 @@
+{"author":"octo-reviewer","path":"src/auth/AuthClient.ts","side":"RIGHT","line":10,"body":"Does the shared connection survive a token change?","at":"2026-11-21T15:02:11Z"}

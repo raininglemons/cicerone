@@ -394,7 +394,9 @@ describe('parseDiff', () => {
     expect(new Map(files.map((file) => [file.path, file.status]))).toEqual(
       new Map([
         ['NOTES.txt', FileStatus.MODIFIED],
+        ['README.md', FileStatus.DELETED],
         ['assets/logo.png', FileStatus.MODIFIED],
+        ['docs/connection-manager.md', FileStatus.RENAMED],
         ['src/auth/AuthClient.ts', FileStatus.MODIFIED],
         ['src/auth/tokenRefresh.ts', FileStatus.MODIFIED],
         ['src/index.ts', FileStatus.MODIFIED],
