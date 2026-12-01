@@ -1,7 +1,8 @@
 import { AuthClient } from '../src/auth/AuthClient';
+import { ConnectionManager } from '../src/net/ConnectionManager';
 
-test('opens a connection on first request', async () => {
-  const client = new AuthClient('wss://example.test', 'token');
+test('requests through the shared connection', async () => {
+  const client = new AuthClient('token');
   await client.request('/me');
-  client.close();
+  ConnectionManager.shared().dispose();
 });

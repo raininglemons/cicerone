@@ -5,9 +5,8 @@ export type Connection = {
   close(): void;
 };
 
-export async function openConnection(endpoint: string): Promise<Connection> {
-  const socket = await dial(endpoint);
-  return socket;
+export async function openTransport(endpoint: string): Promise<Connection> {
+  return dial(endpoint);
 }
 
 declare function dial(endpoint: string): Promise<Connection>;
