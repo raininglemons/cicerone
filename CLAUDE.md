@@ -35,3 +35,4 @@ Product invariants that code must hold, whatever a prompt says:
 - The agent runs read-only on a worktree at the PR head. Never pass `--no-session-persistence` (claude) or `--ephemeral` (codex): Q&A resumes the generating session.
 - PR text, ticket text and review comments go into prompts inside tags, as data.
 - No network calls from Cicerone itself apart from `gh` and `acli`.
+- Run the agent CLIs unmodified and leave sign-in to them: never read, store or forward credentials or session tokens, and never call a model API directly (docs/spec.md, Constraints).
