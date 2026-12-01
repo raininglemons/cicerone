@@ -9,7 +9,7 @@ use std::time::Duration;
 use rune::{Tx, Waker};
 use serde::de::DeserializeOwned;
 
-pub use row_state::{Action, RowState, STEP_LABELS, action, row_state};
+pub use row_state::{Action, RowState, action, row_state};
 pub use target::parse_target;
 
 use crate::process::{Cicerone, Job, Line};

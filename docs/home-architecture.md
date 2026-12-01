@@ -341,7 +341,6 @@ pub fn progress(s: &State, id: &RowId, k: &Kit, cx: &mut Cx<State>) -> El;
 pub fn toasts(s: &State, k: &Kit, cx: &mut Cx<State>) -> Option<El>;  // laid over the screen; places itself
 
 // home/row_state.rs — pure
-pub const STEP_LABELS: [&str; 6];                    // §6's six step labels
 pub enum RowState {
     NoGuide { failed: Option<String> },              // the failed run's message
     Generating { step: usize, label: &'static str, elapsed: Duration, queued: bool },

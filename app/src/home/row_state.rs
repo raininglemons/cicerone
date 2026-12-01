@@ -2,17 +2,8 @@ use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 
 use super::ReadProgress;
-use crate::runs::{Run, RunStatus, StepState};
+use crate::runs::{Run, RunStatus, STEP_LABELS, StepState};
 use crate::schema::{ChangeSource, HomeRow, HomeRowState};
-
-pub const STEP_LABELS: [&str; 6] = [
-    "Gathering the PR",
-    "Finding the ticket",
-    "Checking out the head read-only",
-    "Writing the guide",
-    "Checking every changed line is covered",
-    "Opening the guide",
-];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowState {
@@ -125,7 +116,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{Action, ReadProgress, RowState, action, row_state};
-    use crate::runs::{Run, RunStatus, Step, StepState};
+    use crate::runs::{Run, RunStatus, StepState};
     use crate::schema::{ErrorCode, HomeRow};
 
     const GUIDE_HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -178,19 +169,17 @@ mod tests {
     }
 
     fn run(status: RunStatus, started: Instant) -> Run {
-        let mut steps: [Step; 6] = Default::default();
-        for step in &mut steps[..3] {
+        let mut run = Run::new(
+            "https://github.com/acme/widgets/pull/7".into(),
+            "Share one connection through ConnectionManager".into(),
+        );
+        for step in &mut run.steps[..3] {
             step.state = StepState::Done;
         }
-        steps[3].state = StepState::Now;
-        Run {
-            url: "https://github.com/acme/widgets/pull/7".into(),
-            title: "Share one connection through ConnectionManager".into(),
-            status,
-            started,
-            steps,
-            warnings: Vec::new(),
-        }
+        run.steps[3].state = StepState::Now;
+        run.status = status;
+        run.started = started;
+        run
     }
 
     fn failed() -> RunStatus {
