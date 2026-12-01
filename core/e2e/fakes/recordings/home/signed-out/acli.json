@@ -1,0 +1,11 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "acli-version.txt"
+  },
+  {
+    "argv": ["jira", "auth", "status"],
+    "stderr": "✗ Error: unauthorized: use 'acli jira auth login' to authenticate\n",
+    "exitCode": 1
+  }
+]

@@ -13,7 +13,8 @@
     "test": "vitest run --project unit",
     "test:e2e": "yarn build && vitest run --project e2e",
     "schema": "yarn build && node --input-type=module -e \"import('./dist/schema/emitJsonSchema.js').then((m) => m.emitJsonSchema('schema'))\"",
-    "fixture:guide": "yarn run -T tsc -p tsconfig.build.json && node e2e/guideFixture.mjs"
+    "fixture:guide": "yarn run -T tsc -p tsconfig.build.json && node e2e/guideFixture.mjs",
+    "fixture:home": "yarn run -T tsc -p tsconfig.build.json && node e2e/homeFixture.mjs"
   },
   "dependencies": {
     "zod": "^4.1.0"

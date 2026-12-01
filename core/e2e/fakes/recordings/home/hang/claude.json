@@ -1,0 +1,62 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "doctor-claude-version.txt"
+  },
+  {
+    "argv": ["auth", "status"],
+    "stdoutFile": "doctor-claude-auth-status.json"
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--session-id",
+      "*",
+      "--append-system-prompt",
+      "*",
+      "--json-schema",
+      "*"
+    ],
+    "stdoutFile": "claude-hang.jsonl",
+    "stderr": "",
+    "exitCode": 0,
+    "hang": true
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--model",
+      "*",
+      "--session-id",
+      "*",
+      "--append-system-prompt",
+      "*",
+      "--json-schema",
+      "*"
+    ],
+    "stdoutFile": "claude-hang.jsonl",
+    "stderr": "",
+    "exitCode": 0,
+    "hang": true
+  }
+]

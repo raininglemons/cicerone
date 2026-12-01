@@ -1,0 +1,33 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "doctor-codex-version.txt"
+  },
+  {
+    "argv": ["login", "status"],
+    "stderr": "Logged in using ChatGPT\n"
+  },
+  {
+    "argv": [
+      "exec",
+      "--json",
+      "--color",
+      "never",
+      "--sandbox",
+      "read-only",
+      "-c",
+      "approval_policy=\"never\"",
+      "--ignore-user-config",
+      "-c",
+      "project_doc_max_bytes=0",
+      "--model",
+      "*",
+      "--output-schema",
+      "*",
+      "-"
+    ],
+    "stdoutFile": "codex-start.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

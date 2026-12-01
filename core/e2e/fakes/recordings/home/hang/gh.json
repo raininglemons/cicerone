@@ -1,0 +1,248 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "doctor-gh-version.txt"
+  },
+  {
+    "argv": ["api", "user", "--jq", ".login"],
+    "stdoutFile": "doctor-gh-user.txt"
+  },
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--review-requested=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "review-requested.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--author=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "mine.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls?state=open&sort=updated&direction=desc&per_page=50",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}"
+    ],
+    "stdoutFile": "pulls-raininglemons-cicerone.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/gone/pulls?state=open&sort=updated&direction=desc&per_page=50",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}"
+    ],
+    "stdoutFile": "pulls-acme-gone.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+    ],
+    "stdoutFile": "pull-raininglemons-cicerone-7.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/9",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+    ],
+    "stdoutFile": "pull-raininglemons-cicerone-9.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/11",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+    ],
+    "stdoutFile": "pull-raininglemons-cicerone-11.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/widgets/pulls/41",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+    ],
+    "stdoutFile": "pull-acme-widgets-41.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/5",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+    ],
+    "stdoutFile": "pull-acme-tools-5.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/gone/pulls/4",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+    ],
+    "stdoutFile": "pull-acme-gone-4.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/compare/{{headSha}}...{{movedHead}}",
+      "--jq",
+      "{status, aheadBy: .ahead_by}"
+    ],
+    "stdoutFile": "compare-moved.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/gone/compare/{{headSha}}...4444bbbb4444bbbb4444bbbb4444bbbb4444bbbb",
+      "--jq",
+      "{status, aheadBy: .ahead_by}"
+    ],
+    "stdoutFile": "compare-gone.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "pr",
+      "view",
+      "{{prUrl}}",
+      "--json",
+      "number,title,body,url,baseRefName,headRefName,closingIssuesReferences"
+    ],
+    "stdoutFile": "pr-view-7.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/comments",
+      "--paginate",
+      "--jq",
+      ".[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}"
+    ],
+    "stdoutFile": "pr-comments.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "pr",
+      "view",
+      "https://github.com/raininglemons/cicerone/pull/9",
+      "--json",
+      "number,title,body,url,baseRefName,headRefName,closingIssuesReferences"
+    ],
+    "stdoutFile": "pr-view-9.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/9/comments",
+      "--paginate",
+      "--jq",
+      ".[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}"
+    ],
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "pr",
+      "view",
+      "https://github.com/raininglemons/cicerone/pull/11",
+      "--json",
+      "number,title,body,url,baseRefName,headRefName,closingIssuesReferences"
+    ],
+    "stdoutFile": "pr-view-11.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/11/comments",
+      "--paginate",
+      "--jq",
+      ".[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}"
+    ],
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "issue",
+      "view",
+      "12",
+      "--repo",
+      "raininglemons/cicerone",
+      "--json",
+      "number,title,body,url,state"
+    ],
+    "stdoutFile": "issue-12.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "repo",
+      "clone",
+      "raininglemons/cicerone",
+      "*",
+      "--",
+      "--filter=blob:none",
+      "--no-checkout"
+    ],
+    "cloneFrom": "{{repoDir}}",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

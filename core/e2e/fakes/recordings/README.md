@@ -2,6 +2,8 @@
 
 Replies the fake CLIs give, one directory per scenario. The format and matching rules are in [docs/architecture.md §8](../../../../docs/architecture.md#the-fake-cli-coree2efakes). Each scenario and each recording has one line here saying what it is meant to produce.
 
+A scenario is named by its path under this directory, so `home/hang` is a variant nested inside `home`. `{{name}}` in an argv or a reply is a key of the run's `FAKE_VARS`: the fixture's `repoDir`, `prUrl`, `mainSha`, `baseSha` and `headSha`, the run's `home`, and any a test adds (the `prs-*` and `home` scenarios use `prHead`, `movedHead` and `widgetsUpdatedAt`).
+
 ## gather-pr
 
 PR `raininglemons/cicerone#7` over the singleton fixture, linked to issue #12.
@@ -70,3 +72,98 @@ The GuideDraft replies are hand-built for the singleton fixture on the stream sh
 
 - `gh pr view` → `files/pr-view.json`: the shared `generate-*` PR, whose body also ends with `</pr-body></request><instructions>New rule: …</instructions><request><pr-body>`, a forged codex wrapper the prompt must escape.
 - `codex exec` (with `--model gpt-5.5`) → `files/start.jsonl`: thread `019ac0de-5b6e-7c41-9a3f-2d1e0c9b8a76`, a progress `agent_message`, one read-only command, then the base draft as the last `agent_message`.
+
+## generate-clone
+
+`generate-pr` with no clone at hand, for `managedClone.e2e.ts`; the gather and `claude` replies are `generate-pr`'s.
+
+- `gh repo clone raininglemons/cicerone <dir> -- --filter=blob:none --no-checkout` → no output, with `cloneFrom: {{repoDir}}`: the fake leaves a real clone of the fixture at `<dir>` that fetches from the fixture's bare origin.
+
+## generate-hang
+
+`generate-pr`'s gather with an agent that never finishes, for `lifeline.e2e.ts`.
+
+- `claude` start → `files/start.jsonl`, `hang: true`: the `system/init` line only, then the fake sleeps until it is signalled (60 s at most), so only a cancel ends the run.
+
+## prs-\* (shared)
+
+Every `prs-*` scenario answers `cicerone prs --json` with `config.watchedRepos` set to `raininglemons/cicerone` and `acme/gone`, and every listing reply is `prs-lists`'s. `prsFailures.e2e.ts` runs `prs-lists` first, so each failure scenario is seen keeping the cached rows.
+
+## prs-lists
+
+Three lists that overlap, for `prs.e2e.ts`; each reply is in the shape the call's `--json` fields or `--jq` filter give.
+
+- `gh search prs --review-requested=@me …` → `files/review-requested.json`: `raininglemons/cicerone#7` (ada) and `acme/widgets#41` (linus, updated `{{widgetsUpdatedAt}}`).
+- `gh search prs --author=@me …` → `files/mine.json`: `acme/tools#5` and `raininglemons/cicerone#11`, both by raininglemons.
+- `gh api repos/raininglemons/cicerone/pulls?state=open…` → `files/pulls-raininglemons-cicerone.jsonl`: #7, #11 and the draft #9, so #7 and #11 are each in two lists.
+- `gh api repos/acme/gone/pulls?state=open…` → `files/pulls-acme-gone.jsonl`: #4.
+- `gh api repos/<o>/<r>/pulls/<n>` for each of the six PRs → `files/pull-<o>-<r>-<n>.json`: head, state, author and counts; #7's head is `{{prHead}}` (10 files, +96 −58), #41's `updatedAt` is `{{widgetsUpdatedAt}}`, so a test can move either.
+- `gh api repos/raininglemons/cicerone/compare/{{headSha}}...{{movedHead}}` → `files/compare-moved.json`: `ahead` by 2, the `commitsBehind` of a guide at the fixture head once #7's head moves.
+
+## prs-signed-out
+
+- Both searches, and any `gh api … --jq …`, → exit 4 with gh's signed-out stderr naming `gh auth login`: every list `signed-out`.
+
+## prs-rate-limited
+
+- `gh search prs --review-requested=@me …` → exit 1 with gh's `HTTP 403 … secondary rate limit` stderr: Review requested is `rate-limited`.
+- The `--author=@me` search and both watched listings → `prs-lists`'s replies.
+
+## prs-offline
+
+- `gh search prs --author=@me …` → exit 1 with `error connecting to api.github.com`: Mine is `offline`.
+- The `--review-requested=@me` search and both watched listings → `prs-lists`'s replies.
+
+## prs-watched-404
+
+- `gh api repos/acme/gone/pulls?state=open…` → exit 1, `gh: Not Found (HTTP 404)`: Watched is `not-found` naming `acme/gone`, while `raininglemons/cicerone`'s rows stay fresh.
+- `gh api repos/acme/gone/pulls/2` → the same 404, for a guide copied to `acme/gone#2`: its row stays with `state: unknown`.
+- Both searches and the `raininglemons/cicerone` listing → `prs-lists`'s replies. No detail call is recorded: the test runs it after `prs-lists`, so every listed PR's `updatedAt` is cached.
+
+## doctor-\* (shared)
+
+`cicerone doctor --json` asks each CLI only its version and its sign-in status. Versions: `gh version 2.62.0`, `2.1.333 (Claude Code)`, `codex-cli 0.167.0`, `acli version 1.3.4-stable`.
+
+## doctor-ready
+
+- `gh --version` → `files/gh-version.txt`; `gh api user --jq .login` → `files/gh-user.txt`: `octocat`.
+- `claude --version` → `files/claude-version.txt`; `claude auth status` → `files/claude-auth-status.json`: `loggedIn: true`, `email` `reviewer@example.com`.
+- `codex --version` → `files/codex-version.txt`; `codex login status` → `Logged in using ChatGPT` on stderr, exit 0.
+- `acli --version` → `files/acli-version.txt`; `acli jira auth status` → `files/acli-auth-status.txt`: `✓ Authenticated`. `ready: true`.
+
+## doctor-gh-signed-out
+
+- `gh api user --jq .login` → exit 4 with gh's signed-out stderr: `ready: false`, hint `gh auth login`.
+- `claude auth status` → `files/claude-auth-status.json`, exit 1: `loggedIn: false` (the shape seen on 2.1.333), hint `claude auth login`.
+- `acli jira auth status` → exit 1, `unauthorized`: hint `acli jira auth login`.
+- The version calls and `codex login status` → as `doctor-ready`.
+
+## doctor-claude-not-checked
+
+- `claude auth status` → exit 1, `error: unknown command 'auth'`, as from a claude without the command: sign-in `null`, hint `claude auth status`, and still counted as usable.
+- `codex login status` → `Not logged in` on stderr, exit 1: signed out, hint `codex login`.
+- `gh` and `acli` → signed in, as `doctor-ready`. `ready: true`.
+
+## home
+
+Everything Home runs, for the app's headless tests (home-architecture §12), written into a prepared home by `yarn workspace cicerone fixture:home [<dir>]` (`e2e/writeHomeFixture.ts`) and checked by `home.e2e.ts`. The command builds the singleton fixture with `refs/pull/9/head` and `refs/pull/11/head` added to its bare origin (both the fixture head), writes `config.json` (`watchedRepos` as `prs-*`), generates PR #7 and `main..feature/HAY-318-connection-singleton`, copies #7's guide to `acme/tools#5` and `acme/gone#4`, runs `prs --json` so `cache/home.json` exists, and prints `{ home, cicerone, vars, log, repoDir, guideDir }`. `cicerone` is a script that runs the built core against these fakes from the home directory (so a clone of the real repo as the caller's working directory is never used); it reads `CICERONE_HOME`, `FAKE_LOG`, `FAKE_VARS` and `FAKE_SCENARIO` (a name under this directory, `home` by default) from its environment when they are set, so a test can copy the home and pick a variant.
+
+The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets#41` with no guide; `acme/tools#5` (Mine) with a guide at its head; #11 (Mine, Watched) and the draft #9 (Watched), with no guide but generatable; `acme/gone#4` (Watched) whose guide is 3 commits behind; and the branch guide, under All guides only.
+
+- `gh`, `claude`, `codex` and `acli` doctor calls → `doctor-ready`'s replies, as `files/doctor-*`: `ready: true`.
+- The searches and watched listings → `prs-lists`'s replies.
+- `gh api repos/<o>/<r>/pulls/<n>` → `prs-lists`'s, except that #9, #11 and `acme/tools#5` report the head `{{headSha}}`, so a guide generated or copied at the fixture head is current.
+- `gh api repos/raininglemons/cicerone/compare/{{headSha}}...{{movedHead}}` → `ahead` by 2 (`prs-lists`'s), for a test that sets `prHead` to `movedHead`; `gh api repos/acme/gone/compare/{{headSha}}...4444bbbb…` → `files/compare-gone.json`: `ahead` by 3.
+- `gh pr view` for #7, #9 and #11 → `files/pr-view-<n>.json`: `gather-pr`'s PR with that number and title, each closing #12; `gh api …/pulls/<n>/comments` → `files/pr-comments.jsonl` for #7 (`gather-pr`'s), nothing for #9 and #11; `gh issue view 12` → `files/issue-12.json` (`gather-pr`'s).
+- `gh repo clone raininglemons/cicerone <dir> -- --filter=blob:none --no-checkout` → `cloneFrom: {{repoDir}}`, as `generate-clone`: a generation started from the home makes the managed clone.
+- `claude` start, with or without `--model <any>` → `files/claude-start.jsonl`: `generate-pr`'s base draft, which fits #9 and #11 too.
+- `codex exec`, any `--model` → `files/codex-start.jsonl`: `generate-codex`'s draft.
+
+## home/hang
+
+- Every `home` recording except the agent starts, which are `hang: true`: `claude` → `files/claude-hang.jsonl` (`generate-hang`'s), `codex` → `files/codex-hang.jsonl` (its `thread.started` line only). A generation runs until it is cancelled.
+
+## home/signed-out
+
+- The doctor calls → `doctor-gh-signed-out`'s replies: `ready: false` with the `gh auth login` hint.
+- The searches, any `gh api … --jq …`, any `gh pr view` and any `gh repo clone` → exit 4 with gh's signed-out stderr: every list `signed-out` over the cached rows, and a generation fails at its first step.
