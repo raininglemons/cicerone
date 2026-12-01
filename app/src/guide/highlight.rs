@@ -1,0 +1,266 @@
+use std::fs;
+use std::num::NonZeroU64;
+use std::path::Path;
+
+use rune_kit::syntax::{self, Highlight, Highlighter};
+
+use crate::schema::{ChangeSet, Hunk};
+
+/// Stays under the 128 KiB of a source rune colours, so a long file is lexed from a window.
+const WINDOW: usize = 96 * 1024;
+
+pub(super) struct Whole {
+    lang: &'static str,
+    sides: Vec<Vec<String>>,
+}
+
+/// `DiffState` lexes only the lines it has, hidden ones blank, so a comment opening or closing
+/// out of view flips the colour of the lines after it: this lexes them in their whole file.
+pub fn highlighter(change: &ChangeSet, worktree: &Path) -> Highlighter {
+    with_files(whole_files(change, worktree), change.head_sha.as_str())
+}
+
+pub(super) fn with_files(files: Vec<Whole>, head: &str) -> Highlighter {
+    Highlighter::new(move |lang, code| {
+        in_context(&files, lang, code).unwrap_or_else(|| syntax::builtin(lang, code))
+    })
+    .key(head)
+}
+
+fn whole_files(change: &ChangeSet, worktree: &Path) -> Vec<Whole> {
+    if !at_head(worktree, change.head_sha.as_str()) {
+        return Vec::new();
+    }
+    change
+        .files
+        .iter()
+        .filter(|file| !file.is_binary)
+        .filter_map(|file| {
+            let lang = syntax::lang_for_path(file.path.as_str())?;
+            let new: Vec<String> = fs::read_to_string(worktree.join(file.path.as_str()))
+                .map(|text| text.lines().map(str::to_owned).collect())
+                .unwrap_or_default();
+            let old = old_side(&new, &file.hunks)?;
+            Some(Whole {
+                lang,
+                sides: vec![new, old],
+            })
+        })
+        .collect()
+}
+
+fn at_head(worktree: &Path, head: &str) -> bool {
+    let dot = worktree.join(".git");
+    let git_dir = match fs::read_to_string(&dot) {
+        Ok(link) => match link.trim().strip_prefix("gitdir: ") {
+            Some(dir) => worktree.join(dir),
+            None => return false,
+        },
+        Err(_) => dot,
+    };
+    fs::read_to_string(git_dir.join("HEAD")).is_ok_and(|text| text.trim() == head)
+}
+
+/// The base side, rebuilt from the head side and the file's hunks; `None` when they disagree.
+pub(super) fn old_side(new: &[String], hunks: &[Hunk]) -> Option<Vec<String>> {
+    let index = |n: NonZeroU64| usize::try_from(n.get() - 1).ok();
+    let mut old = Vec::new();
+    let mut next = 0;
+    for line in hunks.iter().flat_map(|hunk| &hunk.lines) {
+        let gap = match (line.old_no, line.new_no) {
+            (_, Some(n)) => index(n)?.checked_sub(next)?,
+            (Some(o), None) => index(o)?.checked_sub(old.len())?,
+            (None, None) => return None,
+        };
+        old.extend_from_slice(new.get(next..next + gap)?);
+        next += gap;
+        if let Some(o) = line.old_no {
+            if index(o)? != old.len() {
+                return None;
+            }
+            old.push(line.text.clone());
+        }
+        if line.new_no.is_some() {
+            if new.get(next) != Some(&line.text) {
+                return None;
+            }
+            next += 1;
+        }
+    }
+    old.extend_from_slice(new.get(next..)?);
+    Some(old)
+}
+
+fn in_context(files: &[Whole], lang: Option<&str>, code: &str) -> Option<Vec<Highlight>> {
+    let lang = lang?;
+    let shown: Vec<&str> = code.split('\n').collect();
+    let (anchor, text) = shown
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, line)| line.len())
+        .filter(|(_, line)| !line.is_empty())?;
+    let fits = |lines: &[String], base: usize| {
+        shown
+            .iter()
+            .enumerate()
+            .all(|(i, s)| s.is_empty() || lines.get(base + i).is_some_and(|l| l == s))
+    };
+    let (lines, base) = files
+        .iter()
+        .filter(|file| file.lang == lang)
+        .flat_map(|file| &file.sides)
+        .find_map(|lines| {
+            let at = |n: usize| (lines[n] == *text).then(|| n - anchor);
+            let base = (anchor..lines.len())
+                .filter_map(at)
+                .find(|&b| fits(lines, b))?;
+            Some((lines, base))
+        })?;
+
+    let end = (base + shown.len()).min(lines.len());
+    let mut start = base;
+    let mut bytes: usize = lines[base..end].iter().map(|l| l.len() + 1).sum();
+    while start > 0 && bytes + lines[start - 1].len() < WINDOW {
+        start -= 1;
+        bytes += lines[start].len() + 1;
+    }
+    let window = lines[start..end].join("\n");
+    let lexed = syntax::builtin(Some(lang), &window);
+
+    let mut out = Vec::new();
+    let (mut from, mut at) = (0, 0);
+    for (n, line) in lines[start..end].iter().enumerate() {
+        let to = from + line.len();
+        if let Some(i) = (start + n).checked_sub(base) {
+            if !shown[i].is_empty() {
+                let first = lexed.partition_point(|(range, _)| range.end <= from);
+                let on_line = lexed[first..]
+                    .iter()
+                    .take_while(|(range, _)| range.start < to);
+                for (range, paint) in on_line {
+                    let shift = |b: usize| b.clamp(from, to) - from + at;
+                    out.push((shift(range.start)..shift(range.end), *paint));
+                }
+            }
+            at += shown[i].len() + 1;
+        }
+        from = to + 1;
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use rune_kit::syntax::{Highlight, Paint, Syntax};
+    use serde_json::{Value, json};
+
+    use super::{Whole, old_side, with_files};
+    use crate::schema::Hunk;
+
+    const FILE: &str = "/**
+ * Validation.
+ * to check XML
+ */
+import { a } from './a';
+
+/**
+ * Result
+ * hidden one
+ * hidden two
+ */
+export function check(x: string) {
+    if (x) {
+        return a;
+    }
+}";
+
+    fn paint_at(highlights: &[Highlight], at: usize) -> Option<Paint> {
+        highlights
+            .iter()
+            .find(|(range, _)| range.contains(&at))
+            .map(|(_, paint)| *paint)
+    }
+
+    #[test]
+    fn a_block_comment_that_opens_or_closes_out_of_view_colours_only_its_own_lines() {
+        let lines: Vec<String> = FILE.lines().map(str::to_owned).collect();
+        let shown = |n: usize| (3..=8).contains(&n) || (13..=16).contains(&n);
+        // As `DiffState` hands its highlighter a chunk: 128 lines, the ones it lacks blank.
+        let chunk: String = (1..=128)
+            .map(|n| match lines.get(n - 1) {
+                Some(line) if shown(n) => format!("{line}\n"),
+                _ => "\n".to_owned(),
+            })
+            .collect();
+        let files = vec![Whole {
+            lang: "typescript",
+            sides: vec![lines.clone(), lines],
+        }];
+        let highlights = with_files(files, "head").highlight(Some("typescript"), &chunk);
+
+        let comment = Some(Paint::Kind(Syntax::Comment));
+        assert_eq!(
+            paint_at(&highlights, chunk.find("to check").unwrap()),
+            comment
+        );
+        assert_eq!(
+            paint_at(&highlights, chunk.find("Result").unwrap()),
+            comment
+        );
+        let keyword = paint_at(&highlights, chunk.find("if (x)").unwrap());
+        assert_eq!(keyword, Some(Paint::Kind(Syntax::Keyword)));
+    }
+
+    fn hunk(old_start: u64, new_start: u64, lines: &[(&str, Value, Value, &str)]) -> Hunk {
+        let lines: Vec<Value> = lines
+            .iter()
+            .map(|(kind, old, new, text)| {
+                json!({ "kind": kind, "oldNo": old, "newNo": new, "text": text, "noEol": false })
+            })
+            .collect();
+        serde_json::from_value(
+            json!({ "oldStart": old_start, "newStart": new_start, "lines": lines }),
+        )
+        .unwrap()
+    }
+
+    fn hunks() -> Vec<Hunk> {
+        let n = Value::Null;
+        vec![
+            hunk(
+                1,
+                1,
+                &[
+                    ("ctx", json!(1), json!(1), "a"),
+                    ("del", json!(2), n.clone(), "b"),
+                    ("add", n.clone(), json!(2), "B"),
+                    ("ctx", json!(3), json!(3), "c"),
+                ],
+            ),
+            hunk(
+                6,
+                6,
+                &[
+                    ("ctx", json!(6), json!(6), "f"),
+                    ("del", json!(7), n.clone(), "g"),
+                    ("ctx", json!(8), json!(7), "h"),
+                ],
+            ),
+        ]
+    }
+
+    fn strings(text: &str) -> Vec<String> {
+        text.chars().map(String::from).collect()
+    }
+
+    #[test]
+    fn the_base_side_is_rebuilt_from_the_head_side_and_the_hunks() {
+        let old = old_side(&strings("aBcdefhi"), &hunks());
+        assert_eq!(old, Some(strings("abcdefghi")));
+    }
+
+    #[test]
+    fn a_head_side_that_disagrees_with_the_hunks_gives_no_base_side() {
+        assert_eq!(old_side(&strings("aBcdeFhi"), &hunks()), None);
+    }
+}

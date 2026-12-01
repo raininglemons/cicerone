@@ -1,4 +1,5 @@
 use rune_kit::diff::{FileDiff, LineKind, LineRef, Side};
+use rune_kit::syntax::Highlighter;
 
 use crate::schema::{
     ChangeSet, ChangedFile, ChangedFileStatus, Fragment, Guide, LineSpan, LineSpanSide, Strategy,
@@ -25,9 +26,14 @@ pub struct Loaded {
     pub(super) tools: [Vec<FragmentView>; 2],
     pub(super) consumers_first: Vec<SectionRef>,
     pub(super) definitions_first: Vec<SectionRef>,
+    pub(super) highlighter: Highlighter,
 }
 
 impl Loaded {
+    pub fn highlighter(&self) -> Highlighter {
+        self.highlighter.clone()
+    }
+
     pub fn order(&self, strategy: Strategy) -> &[SectionRef] {
         match strategy {
             Strategy::ConsumersFirst => &self.consumers_first,

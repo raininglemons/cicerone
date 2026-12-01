@@ -1,3 +1,4 @@
+mod highlight;
 mod load;
 mod loaded;
 mod locate;

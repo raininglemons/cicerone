@@ -5,6 +5,7 @@ use std::path::Path;
 use rune_kit::diff::parse;
 use serde::de::DeserializeOwned;
 
+use super::highlight::highlighter;
 use super::loaded::{FragmentView, Loaded, SectionRef};
 use super::{LoadError, Paths};
 use crate::schema::{ChangeSet, FragmentSet, Guide, Ticket, ToolSection};
@@ -91,7 +92,9 @@ pub fn load(paths: Paths) -> Result<Loaded, LoadError> {
     let consumers_first = order(&guide.order.consumers_first, "consumersFirst")?;
     let definitions_first = order(&guide.order.definitions_first, "definitionsFirst")?;
 
+    let highlighter = highlighter(&change, Path::new(guide.session.worktree.as_str()));
     Ok(Loaded {
+        highlighter,
         guide,
         change,
         ticket,
