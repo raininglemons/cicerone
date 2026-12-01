@@ -31,7 +31,9 @@ describe('locateRepo', () => {
     'https://token@github.com/raininglemons/cicerone.git',
     'git@github.com:raininglemons/cicerone.git',
     'ssh://git@github.com/raininglemons/cicerone.git',
-    'https://github.com/RainingLemons/Cicerone.git'
+    'https://github.com/RainingLemons/Cicerone.git',
+    'git@github.com-raininglemons:raininglemons/cicerone.git',
+    'ssh://git@ssh.github.com:443/raininglemons/cicerone.git'
   ])('accepts a clone whose origin is %s', async (url) => {
     await setOrigin(url);
     expect(await locateRepo(pr, dir)).toEqual({ dir, repo: 'raininglemons/cicerone' });

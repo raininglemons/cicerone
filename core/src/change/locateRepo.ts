@@ -5,8 +5,9 @@ import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
 import type { Target } from './parseTarget.js';
 
-const GITHUB_REMOTE =
-  /^(?:https:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+const GITHUB_HTTPS = /^https:\/\/(?:[^@/]+@)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+// SSH remotes often go through a host alias from ~/.ssh/config, so only their path is checked.
+const SSH_REMOTE = /^(?:ssh:\/\/[^/]+\/|[\w.-]+@[\w.-]+:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
 
 export async function locateRepo(
   target: Target,
@@ -31,7 +32,7 @@ export async function locateRepo(
   const origin = (
     await runGit(['config', '--default', '', '--get', 'remote.origin.url'], { cwd: dir })
   ).trim();
-  const remote = GITHUB_REMOTE.exec(origin);
+  const remote = GITHUB_HTTPS.exec(origin) ?? SSH_REMOTE.exec(origin);
   const originRepo = remote ? `${remote[1]}/${remote[2]}` : null;
 
   if (target.kind === ChangeSourceKind.BRANCH) {
