@@ -6,12 +6,20 @@ import type { LineSpan } from '../schema/LineSpan.js';
 
 // A line with its own newNo is its own anchor, so one lookup serves add and del lines alike.
 export function anchorOf(hunk: Hunk, index: number): number | null {
-  const following = hunk.lines.slice(index).find((line) => line.newNo !== null);
-  if (following) {
-    return following.newNo;
+  const { lines } = hunk;
+  for (let i = index; i < lines.length; i++) {
+    const newNo = lines[i]?.newNo ?? null;
+    if (newNo !== null) {
+      return newNo;
+    }
   }
-  const preceding = hunk.lines.slice(0, index).findLast((line) => line.newNo !== null);
-  return preceding ? preceding.newNo : null;
+  for (let i = index - 1; i >= 0; i--) {
+    const newNo = lines[i]?.newNo ?? null;
+    if (newNo !== null) {
+      return newNo;
+    }
+  }
+  return null;
 }
 
 export function claimsLine(span: LineSpan, file: ChangedFile, hunk: Hunk, index: number): boolean {

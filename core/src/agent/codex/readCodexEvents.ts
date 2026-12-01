@@ -68,10 +68,10 @@ export function readCodexEvents(
           lastError = ErrorLine.parse(value).message;
         }
       },
-      finish({ exitCode, stderr }: LineExit) {
+      finish({ exitCode }: LineExit) {
         if (exitCode !== 0 || turnFailure !== null || !isCompleted || reply === null) {
           const fallback = reply === null ? 'no final message' : 'the turn did not complete';
-          throw codexFailure(exitCode, turnFailure ?? lastError ?? stderrError(stderr) ?? fallback);
+          throw codexFailure(exitCode, turnFailure ?? lastError ?? fallback);
         }
         return hasSchema ? parseJsonReply(reply) : reply;
       }
@@ -90,10 +90,4 @@ function codexFailure(exitCode: number, detail: string): CiceroneError {
     ErrorCode.AGENT,
     `codex failed (exit ${exitCode}): ${detail.slice(0, 300)}; check that codex is signed in and run again`
   );
-}
-
-// codex echoes the prompt on stderr, so only its own ERROR lines are safe to quote.
-function stderrError(stderr: string): string | null {
-  const errors = stderr.split('\n').filter((line) => /\bERROR\b/.test(line));
-  return errors.at(-1)?.trim() ?? null;
 }

@@ -3,14 +3,14 @@ import { z } from 'zod';
 import type { ChangeSet } from '../schema/ChangeSet.js';
 import type { ChangedFile } from '../schema/ChangedFile.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
-import type { DiffLine } from '../schema/DiffLine.js';
 import { ToolSection } from '../schema/Fragment.js';
 import type { GuideDraft } from '../schema/GuideDraft.js';
 import type { LineSpan } from '../schema/LineSpan.js';
 import type { Section } from '../schema/Section.js';
 import type { Ticket } from '../schema/Ticket.js';
+import { lineId } from './allocateLines.js';
 import { breakCycles } from './breakCycles.js';
-import { claimsLine } from './claimsLine.js';
+import { claimedLines } from './claimedLines.js';
 import { findCycles } from './findCycles.js';
 import { findFile, hunkSpans, isValidSpan } from './hunkSpans.js';
 
@@ -39,8 +39,6 @@ export type Problem = {
 const SECTION_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const TOOL_SECTIONS = new Set<string>(Object.values(ToolSection));
 
-const lineId = (path: string, line: DiffLine) =>
-  `${path}\0${line.kind}\0${line.kind === DiffLineKind.ADD ? line.newNo : line.oldNo}`;
 const showSpan = (span: LineSpan) => `${span.path}:${span.start}-${span.end} (${span.side})`;
 
 function showHunks(file: ChangedFile, span: LineSpan): string {
@@ -106,17 +104,11 @@ function rangeProblems(section: Section, changeSet: ChangeSet, claimed: Set<stri
       const message = `Section ${section.id} cites ${showSpan(range)}, outside the diff (${showHunks(file, range)})`;
       return [{ kind: ProblemKind.RANGE_OUTSIDE, ...at, message }];
     }
-    let claimsAny = false;
-    for (const hunk of file.hunks) {
-      hunk.lines.forEach((line, index) => {
-        if (!claimsLine(range, file, hunk, index)) {
-          return;
-        }
-        claimsAny = true;
-        claimed.add(lineId(file.path, line));
-      });
+    const lines = claimedLines(range, file);
+    for (const line of lines) {
+      claimed.add(lineId(file.path, line));
     }
-    if (claimsAny) {
+    if (lines.length > 0) {
       return [];
     }
     const message = `Section ${section.id} cites ${showSpan(range)}, which holds only unchanged lines`;

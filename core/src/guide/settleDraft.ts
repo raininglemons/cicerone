@@ -8,7 +8,7 @@ import type { Section } from '../schema/Section.js';
 import type { Ticket } from '../schema/Ticket.js';
 import { Verdict } from '../schema/TicketCheck.js';
 import type { TicketCheck } from '../schema/TicketCheck.js';
-import { claimsLine } from './claimsLine.js';
+import { claimedLines } from './claimedLines.js';
 import type { Edge } from './findCycles.js';
 import { ProblemKind } from './guideProblems.js';
 import type { Problem } from './guideProblems.js';
@@ -23,9 +23,7 @@ function claimsAnyLine(range: LineRange, changeSet: ChangeSet): boolean {
   if (!file || !isValidSpan(changeSet, range)) {
     return false;
   }
-  return file.hunks.some((hunk) =>
-    hunk.lines.some((_, index) => claimsLine(range, file, hunk, index))
-  );
+  return claimedLines(range, file).length > 0;
 }
 
 function settleSection(

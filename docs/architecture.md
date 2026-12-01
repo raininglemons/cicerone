@@ -184,12 +184,12 @@ Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never
 ### `generate <target>`
 
 1. Steps 1–7 of `gather`.
-2. `inputHash`; if `guide.json` exists with the same hash and `--force` is absent, emit `done` and stop.
+2. `inputHash`; if `guide.json` exists with the same hash and `--force` is absent, rewrite `latest.json`, emit `done` and stop.
 3. `pickAdapter(provider)`; `adapter.start({ worktree, model, effort, system: generationSystem(), prompt: generationPrompt(changeSet, ticket), schema: guideDraftJsonSchema() })`. Forward adapter events as `activity`.
 4. `validateAndRepair` (§5.9): Zod parse → `clampRanges` → `deriveOrder` → `allocateLines` → `guideProblems`; on problems `adapter.resume` with `repairPrompt`, up to 3 rounds; then `settleDraft` and one final `deriveOrder` + `allocateLines` on the settled draft.
 5. `buildFragments` (unclaimed lines → `unexplained`, lineless files → `no-line-changes`) → `checkCoverage`. Any `missing` or `duplicated` entry is `INVARIANT`: nothing is written.
 6. `citationProblems` → `unlinkCitations` (SHOULD).
-7. `writeJson`: `guide.json`, `fragments.json`, then `latest.json`; raw replies to `debug/`. Emit `done`. With `--json`, print `{ guideDir, order, unexplainedLines }` on stdout.
+7. `writeJson`: `fragments.json`, then `guide.json` (the commit marker step 2 trusts, so it goes last), then `latest.json`; raw replies to `debug/`. Emit `done`. With `--json`, print `{ guideDir, order, unexplainedLines }` on stdout.
 
 `--force` overwrites `guide.json` and `fragments.json` in place. That is safe: read state is keyed per changed line (§5.2), so it does not depend on how the new guide groups them, and existing threads keep resuming their own forks.
 
@@ -209,7 +209,7 @@ Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never
 2. `gather` at the current head (the worktree is moved to it, §3). Same head → `done`, nothing written.
 3. `changedPaths` → `rebaseRanges` → the deterministic half of `validateAndRepair` (no agent call) → `buildFragments` → `checkCoverage` → `staleSections`.
 4. SHOULD (U2): when sections are stale or lines are unexplained, `adapter.resume` with `refreshPrompt` and run the full `validateAndRepair`; regenerated sections leave `staleSectionIds`.
-5. Write `guide.json`, `fragments.json`, then `latest.json`, in the new head directory. Emit `done`. Read state needs no step: it is per change and per line (§5.10).
+5. Write `fragments.json`, `guide.json`, then `latest.json`, in the new head directory. Emit `done`. Read state needs no step: it is per change and per line (§5.10).
 
 ### `submit <guide> --verdict <v>` (M5)
 
@@ -512,7 +512,7 @@ type AgentRun = {
 - The returned promise resolves once the session id is known (before the reply). `result` is parsed JSON when a schema was given, otherwise the final message text; callers always parse it with Zod.
 - `resume` and `fork` receive `model` and `effort` from `guide.session`, so a follow-up runs on the model that wrote the guide.
 - **Failure.** `result` rejects with `AGENT` when any of these holds: the process exits non-zero; the stream ends without a result event; the result has `is_error: true`; the result's `subtype` is not `success`. The exit code alone is never trusted (an auth failure exits 1 with `is_error: true`; other failures can exit 0).
-- **`SESSION_GONE`.** On `resume` or `fork`, a failure whose result text or stderr matches `/no conversation found/i` (claude) or `/session .*not found|no rollout found/i` (codex) rejects with `SESSION_GONE` instead. The claude text is confirmed (M1: exit 1, stderr `No conversation found with session ID: <id>`, and a `result` with `subtype: error_during_execution`, `is_error: true`, `errors: [that text]`); the codex pattern is still unconfirmed. Both live in the adapters.
+- **`SESSION_GONE`.** On `resume` or `fork`, a failure whose result text or stderr matches `/no conversation found/i` (claude) or whose `turn.failed` or `error` event matches `/session .*not found|no rollout found/i` (codex) rejects with `SESSION_GONE` instead. codex echoes the prompt on stderr, so its stderr is never matched or quoted: with no such event, the error names only the exit code. The claude text is confirmed (M1: exit 1, stderr `No conversation found with session ID: <id>`, and a `result` with `subtype: error_during_execution`, `is_error: true`, `errors: [that text]`); the codex pattern is still unconfirmed. Both live in the adapters.
 - Every run has `cwd = worktree` and the prompt on stdin. Stdin is always written and closed, so claude's 3-second wait for stdin never happens, and a large diff never meets the argv limit.
 - No retry and no fallback to the other CLI: a failed run fails the command.
 
@@ -537,7 +537,7 @@ type AgentRun = {
 
 | Need          | codex                                                                                                                                                                                                                                                                                                                                                              |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Run           | `codex exec --json --color never --sandbox read-only -c approval_policy="never" --ignore-user-config -c project_doc_max_bytes=0 -c projects."<worktree>".trust_level="untrusted" [--model M] [-c model_reasoning_effort="E"] -`                                                                                                                                    |
+| Run           | `codex exec --json --color never --sandbox read-only -c approval_policy="never" --ignore-user-config -c project_doc_max_bytes=0 [--model M] [-c model_reasoning_effort="E"] -`                                                                                                                                                                                     |
 | System prompt | No flag. Stdin is `<instructions>…</instructions>` then `<request>…</request>`                                                                                                                                                                                                                                                                                     |
 | Schema        | `--output-schema <file>`: a path, so the adapter writes the schema to a file under `os.tmpdir()` and removes it when the run ends                                                                                                                                                                                                                                  |
 | Session id    | `thread_id` from the `thread.started` event                                                                                                                                                                                                                                                                                                                        |
@@ -545,7 +545,7 @@ type AgentRun = {
 | Resume        | `codex exec resume <id> …` with the same flags; `codex exec resume` accepts `--output-schema <FILE>` (in its `--help`, and a resumed run returned schema-shaped JSON), so resume passes the schema file like start. `[PROMPT]` of `-` reads the prompt from stdin. The final reply is the `text` of the last `item.completed` whose `item.type` is `agent_message` |
 | Fork          | None. `fork` resumes the guide's own session; `Thread.forkSessionId` then equals the guide's session id. One question at a time (spec risk 3)                                                                                                                                                                                                                      |
 
-Never `--ephemeral`.
+Never `--ephemeral`. No per-project `trust_level` override: codex splits `-c` keys on `.`, so `projects."<worktree>"` cannot name a path under `~/.cicerone`; the read-only sandbox, `--ignore-user-config` and `project_doc_max_bytes=0` are the isolation.
 
 ### Generation prompt
 
@@ -908,6 +908,7 @@ One task, after M2b: `tickets/jira/**` (+ unit tests for `adfToMarkdown`), `core
 | 17  | `ReadState` is keyed by changed-line key and lives at the change level (`<change>/readstate.json`); fragment and section ticks are derived; the core never touches it    | A tick must survive a regeneration that regroups unchanged lines (criterion 5); no carry-forward step is left to get wrong |
 | 18  | A cycle in `uses` is broken once per band before sorting, by dropping the lower-index-uses-higher edges inside each strongly connected component                         | Both strategies must sort the same graph, and an edge outside the cycle must never be the one dropped                      |
 | 19  | Tail sections (`test`, `mechanical`, `generated`) are not pinned to the end: each follows the last section it uses; one using nothing goes last (§5.6)                   | Keeps each thread's callers and tests next to the definitions they use instead of after unrelated work                     |
+| 20  | codex ignores the user's project config through `--ignore-user-config` and `-c project_doc_max_bytes=0`, without a project `trust_level` override                        | codex splits `-c` keys on `.`, so a worktree path under `~/.cicerone` cannot name its project table                        |
 
 ## Open questions for the owner
 

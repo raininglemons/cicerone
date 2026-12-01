@@ -32,7 +32,10 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const dir = gathered.guideDir;
   const guidePath = join(dir, 'guide.json');
   const hash = inputHash(changeSet, ticket, agent, PROMPT_VERSION);
-  const done = (guide: Guide) => {
+  const done = async (guide: Guide) => {
+    await writeJson(join(changeDir(changeSet.source), 'latest.json'), LatestGuide, {
+      headSha: changeSet.headSha
+    });
     if (args.json) {
       const { order, validation } = guide;
       const summary = { guideDir: dir, order, unexplainedLines: validation.unexplainedLines };
@@ -50,7 +53,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const cached = args.force ? null : await readJson(guidePath, Guide);
   if (cached?.inputHash === hash) {
     emit({ kind: EventKind.PROGRESS, stage: Stage.AGENT, message: 'guide is up to date' });
-    done(cached);
+    await done(cached);
     return;
   }
 
@@ -86,15 +89,13 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   });
 
   emit({ kind: EventKind.PROGRESS, stage: Stage.WRITE, message: `writing ${dir}` });
-  await writeJson(guidePath, Guide, guide);
   await writeJson(join(dir, 'fragments.json'), FragmentSet, {
     changeHead: changeSet.headSha,
     fragments
   });
-  await writeJson(join(changeDir(changeSet.source), 'latest.json'), LatestGuide, {
-    headSha: changeSet.headSha
-  });
-  done(guide);
+  // guide.json alone marks a cache hit, so it is written only once fragments.json is in place.
+  await writeJson(guidePath, Guide, guide);
+  await done(guide);
 }
 
 async function agentConfig(args: {

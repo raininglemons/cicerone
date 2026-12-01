@@ -54,6 +54,21 @@ const [pool, emptied, deleted, renamed] = parseDiff(patch, [
   { status: FileStatus.RENAMED, path: 'src/b.ts', oldPath: 'src/a.ts', isTypeChange: false }
 ]) as [ChangedFile, ChangedFile, ChangedFile, ChangedFile];
 
+const LONG = 40_000;
+const [long] = parseDiff(
+  [
+    'diff --git a/src/long.ts b/src/long.ts',
+    'new file mode 100644',
+    'index 0000000..7777777',
+    '--- /dev/null',
+    '+++ b/src/long.ts',
+    `@@ -0,0 +1,${LONG} @@`,
+    ...Array.from({ length: LONG }, (_, i) => `+line ${i + 1}`),
+    ''
+  ].join('\n'),
+  [{ status: FileStatus.ADDED, path: 'src/long.ts', oldPath: null, isTypeChange: false }]
+) as [ChangedFile];
+
 const span = (path: string, side: Side, start: number, end: number) => ({ path, side, start, end });
 
 const claimed = (file: ChangedFile, side: Side, start: number, end: number, path = file.path) =>
@@ -95,5 +110,14 @@ describe('claimsLine', () => {
     expect(claimed(renamed, Side.OLD, 1, 2, 'src/a.ts')).toEqual(['del v1']);
     expect(claimed(renamed, Side.OLD, 1, 2, 'src/b.ts')).toEqual([]);
     expect(claimed(renamed, Side.NEW, 1, 2, 'src/b.ts')).toEqual(['del v1', 'add v2']);
+  });
+
+  it('scans a 40,000-line added file in linear time', () => {
+    const started = performance.now();
+    const lines = claimed(long, Side.NEW, 1, LONG);
+    const elapsed = performance.now() - started;
+    expect(lines).toHaveLength(LONG);
+    expect(lines.at(-1)).toBe(`add line ${LONG}`);
+    expect(elapsed).toBeLessThan(2000);
   });
 });

@@ -13,9 +13,9 @@ async function* replay(stdout: string[]): AsyncGenerator<string> {
   yield* stdout;
 }
 
-function read(stdout: string[], { exitCode = 0, hasSchema = true } = {}) {
+function read(stdout: string[], { exitCode = 0, hasSchema = true, stderr = '' } = {}) {
   return readCodexEvents(
-    { lines: replay(stdout), exit: Promise.resolve({ exitCode, stderr: '' }) },
+    { lines: replay(stdout), exit: Promise.resolve({ exitCode, stderr }) },
     { hasSchema }
   );
 }
@@ -62,5 +62,14 @@ describe('readCodexEvents', () => {
   it('fails with AGENT on a non-zero exit', async () => {
     const run = read(lines('start.stdout'), { exitCode: 1 });
     await expect(run.result).rejects.toMatchObject({ code: ErrorCode.AGENT });
+  });
+
+  it('never quotes stderr, which can echo the prompt, when codex reports no error of its own', async () => {
+    const stderr = "user\n+ level: 'ERROR',\n+ message: token\n";
+    const run = read(lines('start.stdout').slice(0, -1), { exitCode: 1, stderr });
+    const error: unknown = await run.result.catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: ErrorCode.AGENT });
+    expect(String(error)).toContain('exit 1');
+    expect(String(error)).not.toContain("level: 'ERROR'");
   });
 });

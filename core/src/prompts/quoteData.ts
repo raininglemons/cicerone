@@ -12,7 +12,9 @@ export enum Tag {
   CRITERION = 'criterion',
   FILES = 'files',
   DIFF = 'diff',
-  PROBLEMS = 'problems'
+  PROBLEMS = 'problems',
+  INSTRUCTIONS = 'instructions',
+  REQUEST = 'request'
 }
 
 type Attrs = Record<string, string | number>;

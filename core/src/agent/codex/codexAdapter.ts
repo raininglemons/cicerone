@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { CiceroneError } from '../../errors/CiceroneError.js';
+import { quoteData, quoteGroup, Tag } from '../../prompts/quoteData.js';
 import { runCodex } from '../../runners/runCodex.js';
 import { AgentProvider } from '../../schema/AgentSession.js';
 import { ErrorCode } from '../../schema/Event.js';
@@ -19,7 +20,7 @@ export const codexAdapter: AgentAdapter = {
         'codex does not report which model it ran, so a resumable guide needs one; pass --model or set agent.model in config.json'
       );
     }
-    const stdin = `<instructions>\n${req.system}\n</instructions>\n\n<request>\n${req.prompt}\n</request>`;
+    const stdin = `${quoteData(Tag.INSTRUCTIONS, req.system)}\n\n${quoteGroup(Tag.REQUEST, [req.prompt])}`;
     return launch({ ...req, sessionId: null, model: req.model }, stdin, req.schema);
   },
 

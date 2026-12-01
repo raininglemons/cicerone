@@ -12,8 +12,6 @@
       "--ignore-user-config",
       "-c",
       "project_doc_max_bytes=0",
-      "-c",
-      "*",
       "--model",
       "gpt-5.5",
       "--output-schema",
