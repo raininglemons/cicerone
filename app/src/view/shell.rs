@@ -27,6 +27,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             row()
                 .w_full()
                 .grow(1.0)
+                .min_h(0.0)
                 .child(sidebar(review, &k, cx))
                 .child(main),
         )
