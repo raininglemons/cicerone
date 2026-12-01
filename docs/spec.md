@@ -25,7 +25,7 @@ The POC is a TypeScript core CLI plus an installable desktop app built with rune
 | --- | --- |
 | GitHub PRs through `gh`; a local branch through `git` | GitLab, Bitbucket, Azure DevOps |
 | Jira tickets through `acli`; GitHub issues through `gh` | Linear, other trackers |
-| `claude` and `codex` CLIs, the model chosen per run | Direct API calls, other agent CLIs, ACP |
+| `claude` and `codex` CLIs for generating the guide, the model chosen per run; Q&A through ACP agents (owner, 2026-12-01) | Direct API calls, other agent CLIs for generation, Cicerone as an ACP agent for editors |
 | Generating the guide, ticket check, reading order, sections split by line, read state, Q&A by resuming the session | Agent-found bug reports (Claude Code `/code-review`, Copilot and Devin already do this) |
 | Posting line comments and the review verdict back to GitHub through `gh` | Merging, editing code from the viewer |
 | A rune desktop app, packaged and signed for macOS; state on disk under `~/.cicerone/` | Shared state, accounts, a hosted server, a web viewer, Windows and Linux packages |
@@ -280,7 +280,7 @@ Build headless first and judge the guide as JSON on the acceptance PR. The viewe
       - **Gate:** if the order is wrong, fix question 1 (seed `uses` from the import graph) before going on.
 3. **rune app, read-only.** Scaffold with `rune-cli new`, pin the rune rev, and generate the serde types from the core's JSON Schema. Opens a guide folder and shows the summary, ticket check, and sections whose fragments render in rune-kit's `DiffView`. Has the strategy toggle and read ticks for sections and fragments, saved to `readstate.json`.
       - Done when: the acceptance PR can be read end to end, ticking every fragment; ticks survive a relaunch; and headless PNG renders of the summary and one section are checked in as references.
-4. **Q&A in the app.** Line selection and section-level ask call `cicerone ask`, the stream renders as a line annotation, and threads persist. Check risk 14.
+4. **Q&A in the app.** Line selection and section-level ask call `cicerone ask`, the stream renders as a line annotation, and threads persist. Check risk 14. `cicerone ask` is an ACP client (owner, 2026-12-01), so any agent that speaks ACP can answer. Start with a spike that settles two things: an ACP agent can load the session the CLI wrote the guide in (invariant 7 and rule 5), and the Claude bridge runs the unmodified `claude` on the user's own sign-in without touching tokens (Constraints). If the Claude bridge fails either, Claude Q&A stays on `claude --resume` and ACP serves the other agents.
       - Done when: a question like "what did `AuthClient` stop doing?" gets an answer citing the right lines, with no ticket or summary pasted into the prompt.
 5. **Updates and submit.** `cicerone refresh` marks stale sections and carries read state forward by content; the app shows a new-head banner. Draft comments live as line annotations and go to GitHub through `cicerone submit`.
 6. **Install.** A first-launch screen runs `cicerone doctor`. Package and sign a macOS `.app` with `cargo-packager`, and start generation from the app with a PR URL.
