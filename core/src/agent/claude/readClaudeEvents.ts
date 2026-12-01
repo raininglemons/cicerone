@@ -54,7 +54,7 @@ export function readClaudeEvents(
         if (type === 'assistant') {
           for (const block of Assistant.parse(value).message.content) {
             const tool = ToolUse.safeParse(block);
-            if (tool.success) {
+            if (tool.success && tool.data.name !== 'StructuredOutput') {
               emit({
                 kind: EventKind.ACTIVITY,
                 text: describeTool(tool.data.name, tool.data.input)
