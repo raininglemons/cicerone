@@ -5,18 +5,25 @@ use std::path::{Path, PathBuf};
 
 use crate::schema::{ReadMark, ReadState};
 
-/// Line marks as read at launch plus this session's changes.
+pub(super) type Lines = BTreeMap<String, ReadMark>;
+
+#[derive(Default)]
 pub struct Marks {
-    lines: BTreeMap<String, ReadMark>,
+    pub(super) lines: Lines,
 }
 
 pub fn read_marks(path: &Path) -> (Marks, Option<String>) {
     let (lines, notice) = match load(path) {
-        Ok(loaded) => loaded,
-        Err(why) => (
-            BTreeMap::new(),
-            Some(format!("Read state not loaded: {why}")),
+        Ok((lines, bad)) => (
+            lines,
+            bad.map(|bad| {
+                format!(
+                    "Read state was unreadable; moved to {} and started empty",
+                    bad.display()
+                )
+            }),
         ),
+        Err(why) => (Lines::new(), Some(format!("Read state not loaded: {why}"))),
     };
     (Marks { lines }, notice)
 }
@@ -34,10 +41,11 @@ impl Marks {
     }
 }
 
-pub(super) fn load(path: &Path) -> Result<(BTreeMap<String, ReadMark>, Option<String>), String> {
+/// An unreadable file is moved aside, never overwritten, and its new path returned.
+pub(super) fn load(path: &Path) -> Result<(Lines, Option<PathBuf>), String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok((BTreeMap::new(), None)),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok((Lines::new(), None)),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
     if let Ok(ReadState(lines)) = serde_json::from_slice(&bytes) {
@@ -50,17 +58,21 @@ pub(super) fn load(path: &Path) -> Result<(BTreeMap<String, ReadMark>, Option<St
             path.display()
         )
     })?;
-    let notice = format!(
-        "Read state was unreadable; moved to {} and started empty",
-        bad.display()
-    );
-    Ok((BTreeMap::new(), Some(notice)))
+    Ok((Lines::new(), Some(bad)))
 }
 
 fn aside(path: &Path) -> PathBuf {
-    let mut bad = path.as_os_str().to_owned();
-    bad.push(".bad");
-    PathBuf::from(bad)
+    (1u32..)
+        .map(|n| {
+            let mut bad = path.as_os_str().to_owned();
+            if n > 1 {
+                bad.push(format!(".{n}"));
+            }
+            bad.push(".bad");
+            PathBuf::from(bad)
+        })
+        .find(|bad| fs::symlink_metadata(bad).is_err())
+        .expect("a free .bad name")
 }
 
 #[cfg(test)]
@@ -79,9 +91,7 @@ mod tests {
 
     #[test]
     fn read_needs_every_key_read_and_at_least_one_key() {
-        let mut marks = Marks {
-            lines: BTreeMap::new(),
-        };
+        let mut marks = Marks::default();
         marks.set(["a", "b"], &mark(true));
         marks.set(["c"], &mark(false));
 

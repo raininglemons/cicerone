@@ -2,6 +2,7 @@ mod folds;
 mod keys;
 mod overview;
 mod problems;
+mod read_failures;
 mod read_state;
 mod reader;
 mod sections;

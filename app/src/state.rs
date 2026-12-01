@@ -4,7 +4,7 @@ use rune_kit::diff::{Annotation, DiffState, FileDiff, LineRef, LineStyle, Side, 
 
 use crate::guide::context::{Expansion, FileContext, Step};
 use crate::guide::{FragmentView, LoadError, Loaded, SectionRef};
-use crate::read::{Change, Marks, Writer};
+use crate::read::{Marks, Writer};
 use crate::schema::{Fragment, ReadMark, SectionRole, Strategy};
 
 pub struct State {
@@ -26,7 +26,6 @@ pub struct Reader {
     pub at: SectionRef,
     pub diff: DiffState,
     pub expansions: Vec<Expansion>,
-    /// Indexed by the number in a tag annotation's id.
     pub tags: Vec<SectionRef>,
 }
 
@@ -83,7 +82,6 @@ impl Review {
         review
     }
 
-    /// Opens `section` at its top; the section already open keeps its place.
     pub fn open(&mut self, section: SectionRef, tx: &mut Tx) {
         if self.enter(section, tx) {
             self.reader.diff.scroll_to_file(0, tx);
@@ -232,25 +230,14 @@ impl Review {
         self.strategy = strategy;
     }
 
-    /// True when the notice changed, the only thing a write shows.
     pub fn drain_writer(&mut self) -> bool {
-        let mut changed = false;
-        while let Some(ack) = self.writer.try_recv() {
-            let notice = ack
-                .result
-                .err()
-                .map(|why| format!("Read state not saved: {why}"));
-            changed |= notice != self.notice;
-            self.notice = notice;
-        }
-        changed
+        self.writer.drain(&mut self.notice)
     }
 
     pub fn is_read(&self, fragment: &Fragment) -> bool {
         self.marks.is_read(line_keys(fragment))
     }
 
-    /// (fragments read, fragments), in `section` or in the whole guide.
     pub fn section_progress(&self, section: SectionRef) -> (usize, usize) {
         let fragments = self.guide.fragments(section);
         let read = fragments.iter().filter(|f| self.is_read(&f.fragment));
@@ -271,7 +258,7 @@ impl Review {
             at: Utc::now(),
         };
         self.marks.set(keys.iter().map(String::as_str), &mark);
-        self.writer.send(Change { keys, mark });
+        self.writer.send(&self.marks);
     }
 
     fn reader_for(&self, section: SectionRef) -> Reader {
@@ -353,7 +340,6 @@ impl Review {
     }
 }
 
-/// The first section after `ticked` in `order`, wrapping to the top, that is not read.
 fn next_unread(
     order: &[SectionRef],
     ticked: SectionRef,

@@ -27,7 +27,7 @@ Run in the Linux sandbox (2 CPUs, no GPU, rustc 1.97.0) on 2026-12-01. The spike
 | Fragment and section ticks, progress                        | app   | Derived from line marks (architecture §5.2)                                                                                                  |
 | Which fragment an evidence span or an `alsoIn` id points at | app   | A lookup over the parsed patches, for navigation only                                                                                        |
 | Process spawning                                            | core  | The app spawns nothing in M3. `app/clippy.toml` disallows `std::process::Command::new`; M4 adds one runner module with the single `#[allow]` |
-| Files written                                               | app   | `readstate.json` only (through a temp file beside it; and `readstate.json.bad` when it moves an unreadable one aside)                        |
+| Files written                                               | app   | `readstate.json` only (through a temp file beside it; and `readstate.json.bad`, or `.<n>.bad`, when it moves an unreadable one aside)        |
 
 ## 3. Crate layout
 
@@ -71,23 +71,21 @@ impl Loaded {
 
 // read/marks.rs
 pub struct Marks { /* BTreeMap<String, ReadMark>, as read at launch plus this session's changes */ }
-pub fn read_marks(path: &Path) -> (Marks, Option<String>);      // absent → empty; unreadable → moved to .bad, empty, and the notice to show
+pub fn read_marks(path: &Path) -> (Marks, Option<String>);      // absent → empty; unreadable → moved to a free .bad name, empty, and the notice to show
 impl Marks {
     pub fn is_read<'a>(&self, keys: impl IntoIterator<Item = &'a str>) -> bool; // every key marked read; false for no keys
     pub fn set<'a>(&mut self, keys: impl IntoIterator<Item = &'a str>, mark: &ReadMark);
 }
 
 // read/writer.rs
-pub struct Change { pub keys: Vec<String>, pub mark: ReadMark }  // one tick or untick
-pub struct Ack { pub id: u64, pub result: Result<(), String> }
-pub struct Writer { /* rune::task::Queue<(u64, Change)>, mpsc::Receiver<Ack>, next id, last acked id */ }
+pub struct Writer { /* rune::task::Queue of (id, snapshot of Marks), mpsc::Receiver of acks, next id, last acked id, is_unsaved */ }
 impl Writer {
     pub fn new(path: PathBuf) -> Writer;                         // init: nothing runs until the first send
     pub fn set_waker(&mut self, waker: Waker);                   // setup: the worker calls it after each ack
-    pub fn send(&mut self, change: Change) -> u64;               // handlers: queues one write, returns its id
-    pub fn try_recv(&mut self) -> Option<Ack>;                   // poll: drain until None
+    pub fn send(&mut self, marks: &Marks) -> u64;                // handlers: queues a write of every mark held, returns its id
+    pub fn drain(&mut self, notice: &mut Option<String>) -> bool; // poll: applies the acks to the notice (§5), true when it changed
     pub fn is_idle(&self) -> bool;                               // every sent id has been acked
-    pub fn flush(&mut self, timeout: Duration) -> Result<(), String>; // on_close, on_quit, tests: block until idle or timeout
+    pub fn flush(&mut self, timeout: Duration) -> Result<(), String>; // on_close, on_quit, tests: block until idle or timeout; retries a failed write
 }
 
 // state.rs
@@ -99,10 +97,10 @@ pub struct Review { pub guide: Loaded, pub marks: Marks, pub writer: Writer, pub
 impl Review {
     pub fn open(&mut self, section: SectionRef, tx: &mut Tx);   // builds reader.diff from fragments(), collapses read ones, scrolls to its top
     pub fn open_at(&mut self, section: SectionRef, file: usize, line: LineRef, tx: &mut Tx);
-    pub fn set_fragment_read(&mut self, file: usize, read: bool); // marks.set and writer.send with the same mark
+    pub fn set_fragment_read(&mut self, file: usize, read: bool); // marks.set, then writer.send(&marks)
     pub fn set_section_read(&mut self, section: SectionRef, read: bool, tx: &mut Tx);
     pub fn set_strategy(&mut self, strategy: Strategy);         // reader.at is kept
-    pub fn drain_writer(&mut self) -> bool;                     // try_recv until None; an Err sets notice, an Ok clears it
+    pub fn drain_writer(&mut self) -> bool;                     // writer.drain(&mut notice)
 }
 ```
 
@@ -112,7 +110,7 @@ How `lib.rs` wires the writer, so T1 and T3 agree:
 2. `AppSpec::setup` calls `set_waker`.
 3. `AppSpec::poll` returns `drain_writer()`.
 4. `App::on_close` and `on_quit` call `flush(Duration::from_secs(2))`; a timeout is reported on stderr and does not block the quit.
-5. Keys reach `Marks` and `Change` as `fragment.line_keys.iter().map(|k| k.as_str())`: the generated field is `Vec<FragmentLineKeysItem>`.
+5. Keys reach `Marks` as `fragment.line_keys.iter().map(|k| k.as_str())`: the generated field is `Vec<FragmentLineKeysItem>`.
 
 `Reader` exists on both screens, so the single `DiffView` getter (`|s| &s.review().reader.diff`) is total whenever a view is built, and returning from the Overview keeps the scroll position.
 
@@ -166,24 +164,27 @@ Loading runs in `App::init`, before the event loop and so before any frame. It i
 - **Format:** the `ReadState` shape, a map from line key to `{ read, at }`, keys sorted. `at` is `chrono::Utc::now()`, serialised with a `Z`.
 - **Keys:** only line keys from `Fragment.lineKeys`. Ticking a fragment sets every one of its keys to `read: true`; unticking sets them to `read: false` with a new `at`. A section tick does the same for all its fragments.
 - **Derived, never stored:** fragment read = all its keys read; section read = all its fragments read; header progress = fragments read / fragments.
-- **Unreadable file at launch:** renamed to `readstate.json.bad`, start empty, and say so in the header's notice line.
+- **Unreadable file at launch:** renamed to `readstate.json.bad` (or `readstate.json.<n>.bad`, the first free `n` from 2, so an earlier one is never overwritten), start empty, and say so in the header's notice line.
 
 ### Writing — the serial writer
 
-One `rune::task::queue` worker, so writes run one at a time, in send order, never on the UI thread. One write per tick change; no debounce, no timer, no state machine.
+One `rune::task::queue` worker, so writes run one at a time, in send order, never on the UI thread. One write per tick change; no debounce, no timer, no state machine. Each write carries **every mark the app holds** (a clone of `Marks`), not just the change, so a write that fails is made good by the next one (amendment 31).
 
-1. A handler calls `marks.set(keys, &mark)` and `writer.send(Change { keys, mark })` with the same `mark`.
-2. The worker, per change:
-   1. reads `readstate.json` (absent → empty; unreadable → moved to `.bad`, empty);
-   2. merges **per key, newest `at` wins**: the change's mark replaces the file's entry unless the file's `at` is later;
-   3. writes the result to `readstate.json.<pid>.<id>.tmp` and renames it over `readstate.json`;
-   4. sends `Ack { id, result }` and calls the waker.
-3. `poll` drains the acks. An `Err` puts "Read state not saved: <why>" in `notice`; the next successful write clears it.
-4. On close and on quit, `flush` waits for the queue to go idle, at most 2 s. It is the same queue, so a quit never races a write in flight.
+1. A handler calls `marks.set(keys, &mark)`, then `writer.send(&marks)`.
+2. The worker, per write:
+   1. reads `readstate.json` (absent → empty; unreadable → moved to a free `.bad` name as at launch, empty);
+   2. merges **per key, newest `at` wins**: each held mark replaces the file's entry unless the file's `at` is later;
+   3. writes the result to `readstate.json.<pid>.<id>.tmp`, fsyncs it, and renames it over `readstate.json`;
+   4. sends an ack and calls the waker. A failed write's snapshot is kept, and a flush job retries it first.
+3. `poll` calls `writer.drain(&mut notice)`:
+   - a failed write puts "Read state not saved: <why>" in `notice`;
+   - a write that moved an unreadable file aside puts "Read state was unreadable; moved to <path> and saved this window's marks" there;
+   - a successful write clears a "not saved" notice only when it is the last one sent, so every mark held is on disk; any other notice stays.
+4. On close and on quit, `flush` waits for the queue to go idle, at most 2 s, retrying a failed write once more. It is the same queue, so a quit never races a write in flight.
 
 What re-reading before each write buys:
 
-- Entries the app never touched (other heads' lines) are kept without the app having to carry them.
+- Entries the app never touched (other heads' lines, another window's ticks) are kept. If the file turns unreadable mid-session, the marks loaded at launch and this session's ticks are written again; only entries another window added since launch are lost, and they stay in the `.bad` file.
 - Two instances on the same change do not lose each other's ticks. Each sees the other's at its next launch.
 - An untick is a newer `read: false`, so an older `true` cannot undo it.
 - The temp name is unique per process and per write, so two writers never share one.
@@ -295,7 +296,7 @@ The app suite reads real guides written by the built core, not hand-made ones.
    - `generate(home, repo, scenario)` runs it into a home and repo the test owns, for the test that regenerates. A copied home is never regenerated: its worktree still belongs to the shared repo.
    - `cargo test` therefore needs `yarn` and `node` on `PATH` and fails loudly without them.
 3. Tests build `cicerone_app::app(Source::Path(change_dir)).headless_runtime((1440.0, 900.0), Env::new(true, 1.0))`, drive it with `find(path)` + `pointer_down/up` and `key(..)`, step with `frame(1.0 / 60.0)`, and read `elements()` and `accessibility_json()`. No GPU, no display.
-4. One test binary: `tests/app/main.rs` declares the modules (`support`, `sections`, `overview`, `reader`, `read_state`, `keys`, `problems`), and `Cargo.toml` names it with `[[test]] name = "app", path = "tests/app/main.rs"`. One link of rune instead of one per file.
+4. One test binary: `tests/app/main.rs` declares the modules (`support`, `sections`, `overview`, `reader`, `read_state`, `read_failures`, `folds`, `keys`, `problems`), and `Cargo.toml` names it with `[[test]] name = "app", path = "tests/app/main.rs"`. One link of rune instead of one per file.
 5. A fragment is picked by what it is, never by a bare index: support has `fragment_index(home, section_id, path)`, read from `fragments.json`, and tests build `df<i>/inner/read-<i>` from it.
 
 ### What the suite asserts
@@ -321,7 +322,7 @@ The app suite reads real guides written by the built core, not hand-made ones.
 | 17  | a directory that is not a guide shows what is wrong                    | `Phase::Problem`; the screen names the missing `guide.json` path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 18  | a fragment for a section the guide does not have is refused            | With one `sectionId` in `fragments.json` rewritten to an unknown id: `Phase::Problem`, `Invalid`, naming `fragments.json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
-Unit tests, beside their modules, only where the logic is intricate: the writer's merge (newest `at` per key, ties, foreign keys, an unreadable file), `Marks` (derived ticks, no keys), `locate_span` (each numbered step, a renamed file's old side), `locate`.
+Unit tests, beside their modules, only where the logic is intricate: the writer's merge (newest `at` per key, ties, foreign keys, an unreadable file), a failed write made good by the next and by a flush, and its notice, `Marks` (derived ticks, no keys), `locate_span` (each numbered step, a renamed file's old side), `locate`.
 
 Twelve more, numbered after the table's last: two from the owner's collapse rule, one from the ring rule of §6 Shell, three for expanding context (§6 "Expanding context", in `tests/app/folds.rs`), and six from a live review of a 16-section guide on the owner's Mac.
 
@@ -337,6 +338,11 @@ Twelve more, numbered after the table's last: two from the owner's collapse rule
 - **28. a long evidence link wraps inside its card:** with a second `ac-1` span in `test/ConnectionManager.test.ts`, that link shows the whole "ConnectionManager.test.ts 1–12" uncut (`text_cut` false) and as its label, its laid-out text ends inside the row's padding, and it takes more than one line.
 - **29. opening another section starts at its top:** at 1440×600, with `connection-lifecycle` scrolled to `reconnectLoop.ts`, `j` opens `connection-manager` with fragment 0's header unscrolled.
 - **30. the sidebar follows the open section only out of view:** at 1440×600 the `exports` row starts hidden; after `j` to it the row is drawn whole, and `k` to `transport-rename` (in view) leaves the list where it was.
+
+Two more for read failures, in `tests/app/read_failures.rs` (amendment 31):
+
+- **31. a tick that failed to save is saved by the next, and the notice waits for it:** with `readstate.json` made a directory after launch, ticking (`auth-client-call-site`, `src/auth/AuthClient.ts`) and waiting for the writer shows a `notice` reading "Read state not saved"; with the directory removed, ticking (`sync-worker-call-site`, `src/sync/SyncWorker.ts`) leaves exactly both fragments' `lineKeys` read in the file, and no `notice`.
+- **32. a readstate.json unreadable mid-session is kept and rewritten from memory:** launched on an unreadable file, then ticking the first fragment above, making the file unreadable again and ticking the second: the file holds both fragments' `lineKeys`, `readstate.json.bad` the launch bytes, `readstate.json.2.bad` the later ones, and `notice` names the second.
 
 ### Seen failing
 
@@ -374,6 +380,11 @@ Done after T2–T8, C1 and R5 merged, not against T1's stubs (a `todo!()` fails 
 | 29  | `open` leaves the diff's scroll offset as the last section had it                                     | fragment 0 scrolled by 120                                               | —                     |
 | 30  | `open` never scrolls the sidebar                                                                      | the `exports` row out of view                                            | —                     |
 | 31  | `open` centres the open row in the sidebar instead of revealing it                                    | test 30: "a row already in view does not move"                           | —                     |
+| 32  | `Writer::send` sends only the marks of the latest tick (the pre-fix delta)                            | the file lacks the first fragment's keys                                 | —                     |
+| 33  | a: a failed write leaves the notice as it was; b: a success never clears "not saved"; c: no retry     | a: no "not saved"; b: the notice stays; c: a unit test only (below)      | —                     |
+| 34  | a: a mid-session `.bad` takes the launch's name; b: the worker drops its moved-aside notice           | a: `.bad` holds the later bytes; b: `notice` lacks `.2.bad`              | —                     |
+
+Rows 32–34 also break the writer's unit tests: 32 fails `a_failed_write_is_made_good_by_the_next…` and `a_file_unreadable_mid_session…`; 33a and 33b fail the first of those and `flush_retries_a_failed_write`; 33c fails only `flush_retries_a_failed_write`; 34 fails only `a_file_unreadable_mid_session…`.
 
 ### Reference PNGs
 
@@ -454,6 +465,7 @@ Numbering continues architecture.md's. Number 20 was proposed and withdrawn.
 | 28  | The app writes `readstate.json` by re-reading it and merging per key by newest `at` (extends amendment 17)                                                                                                                                      | Two app instances on one change, and marks for other heads, must not be lost by a whole-file overwrite                                                                                                                                                                                   |
 | 29  | The app reads the changed files from the guide's worktree at launch (architecture.md §3 lists only the guide's files)                                                                                                                           | Syntax colour needs the lines a fragment hides. Without them, or when the worktree has moved off `changeHead`, lines are coloured as before. The texts are not given to `FileDiff`, since rune would then open folds with its own controls; amendment 30 writes expanded patches instead |
 | 30  | R5 is built: each fold in a fragment opens ↑10 / ↓10 / Show all, a fragment shows its whole file, another section's revealed lines are greyed and tagged. rune-kit is vendored with four small hooks (spec risk 12 exception, owner 2026-12-01) | `DiffView` could not show Cicerone's fold wording or grey a line, and rune takes no pull requests. The app owns expansion and re-parses a patch it writes, so rune never opens a fold itself. Texts are read once, in `App::init` with the rest of loading                               |
+| 31  | Each read-state write carries every mark the app holds, not one tick change; flush retries a failed write; "not saved" clears once the last write sent succeeds; an unreadable file never overwrites an earlier `.bad` (amends 28)              | M3 review: a failed write was never redone and the next success cleared its notice, so the tick was lost on relaunch; a file unreadable mid-session lost every earlier tick and overwrote the launch's `.bad`, with no notice                                                            |
 
 ## 11. Decisions recorded
 
