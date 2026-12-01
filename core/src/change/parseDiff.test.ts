@@ -274,6 +274,43 @@ describe('parseDiff', () => {
     });
   });
 
+  it("records each side's blob id, null where git printed none or the side does not exist", () => {
+    const dir = mkdtempSync(join(root, 'repo-'));
+    git(dir, ['init', '-q', '-b', 'main']);
+    const commit = (step: () => void) => {
+      step();
+      git(dir, ['add', '-A']);
+      git(dir, ['commit', '-q', '-m', 'step']);
+    };
+    commit(() => {
+      write(dir, 'edited.ts', 'one\n');
+      write(dir, 'gone.ts', 'two\n');
+      write(dir, 'link', 'three\n');
+      write(dir, 'run.sh', 'echo hi\n');
+    });
+    commit(() => {
+      write(dir, 'edited.ts', 'one!\n');
+      rmSync(join(dir, 'gone.ts'));
+      write(dir, 'new.ts', 'four\n');
+      rmSync(join(dir, 'link'));
+      symlinkSync('target.txt', join(dir, 'link'));
+      chmodSync(join(dir, 'run.sh'), 0o755);
+    });
+    const blob = (rev: string, path: string) => git(dir, ['rev-parse', `${rev}:${path}`]).trim();
+    const files = gitDiff(dir, 'HEAD~1', 'HEAD');
+    expect(
+      Object.fromEntries(
+        files.map(({ path, baseBlob, headBlob }) => [path, { baseBlob, headBlob }])
+      )
+    ).toEqual({
+      'edited.ts': { baseBlob: blob('HEAD~1', 'edited.ts'), headBlob: blob('HEAD', 'edited.ts') },
+      'gone.ts': { baseBlob: blob('HEAD~1', 'gone.ts'), headBlob: null },
+      link: { baseBlob: blob('HEAD~1', 'link'), headBlob: blob('HEAD', 'link') },
+      'new.ts': { baseBlob: null, headBlob: blob('HEAD', 'new.ts') },
+      'run.sh': { baseBlob: null, headBlob: null }
+    });
+  });
+
   it('reads a hunk by its counts, so body text that looks like a header stays a line', () => {
     const files = diffOf(
       (dir) => {

@@ -180,6 +180,44 @@ describe('gather', () => {
     ).toEqual(['NOTES.txt']);
   });
 
+  it("records git's blob id of each side a changed file has", async () => {
+    const run = await gather([PR_URL]);
+    expectSuccess(run);
+    const change = await readChange(headDir(run));
+
+    const blob = async (sha: string, path: string) =>
+      (await git(fixture.repoDir, ['rev-parse', `${sha}:${path}`])).trim();
+    const { baseSha, headSha } = fixture.vars;
+    const expected = async (path: string, oldPath: string, status: string) => ({
+      baseBlob: status === 'added' ? null : await blob(baseSha, oldPath),
+      headBlob: status === 'deleted' ? null : await blob(headSha, path)
+    });
+    const read = change.files.filter((file) => file.hunks.length > 0 || file.isBinary);
+    expect(
+      Object.fromEntries(read.map(({ path, baseBlob, headBlob }) => [path, { baseBlob, headBlob }]))
+    ).toEqual(
+      Object.fromEntries(
+        await Promise.all(
+          read.map(async ({ path, oldPath, status }) => [
+            path,
+            await expected(path, oldPath ?? path, status)
+          ])
+        )
+      )
+    );
+    expect(read.map((file) => file.path)).toEqual(
+      expect.arrayContaining([
+        'src/net/ConnectionManager.ts',
+        'src/net/transport.ts',
+        'src/sync/reconnectLoop.ts',
+        'src/auth/AuthClient.ts',
+        'assets/logo.png'
+      ])
+    );
+    const renamedOnly = change.files.find((file) => file.path === 'docs/connection-manager.md');
+    expect(renamedOnly).toMatchObject({ baseBlob: null, headBlob: null });
+  });
+
   it('uses the merge-base, not the base branch tip', async () => {
     const run = await gather([PR_URL]);
     expectSuccess(run);

@@ -68,7 +68,7 @@ type ChangeSet = {
   files: ChangedFile[];
   commits: { sha: string; message: string }[];
 };
-type ChangedFile = { path: string; oldPath?: string; status: 'added' | 'modified' | 'deleted' | 'renamed'; hunks: Hunk[]; patchFingerprint: string };
+type ChangedFile = { path: string; oldPath?: string; status: 'added' | 'modified' | 'deleted' | 'renamed'; hunks: Hunk[]; patchFingerprint: string; baseBlob?: string | null; headBlob?: string | null }; // git blob ids, so the app can tell a worktree file was edited
 type Hunk = { oldStart: number; newStart: number; lines: DiffLine[] };
 type DiffLine = { kind: 'add' | 'del' | 'ctx'; oldNo?: number; newNo?: number; text: string };
 

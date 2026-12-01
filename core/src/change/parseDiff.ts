@@ -19,6 +19,7 @@ type Cursor = { hunk: Hunk; oldLeft: number; newLeft: number; oldNo: number; new
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 const INDEX = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/;
+const MISSING = /^0+$/;
 
 function readHeaderLine(block: Block, line: string): void {
   if (line.startsWith('Binary files ') || line.startsWith('GIT binary patch')) {
@@ -178,7 +179,16 @@ function toFile(entry: NameStatusEntry, first: Block, rest: Block[]): ChangedFil
   };
   const modeChange = first.oldMode || last.newMode ? `${first.oldMode}..${last.newMode}` : '';
   const header = { oldBlob: first.oldBlob, newBlob: last.newBlob, modeChange };
-  return { ...file, patchFingerprint: patchFingerprint(file, header) };
+  return {
+    ...file,
+    patchFingerprint: patchFingerprint(file, header),
+    baseBlob: blobId(first.oldBlob),
+    headBlob: blobId(last.newBlob)
+  };
+}
+
+function blobId(id: string): string | null {
+  return id === '' || MISSING.test(id) ? null : id;
 }
 
 export function parseDiff(patch: string, entries: NameStatusEntry[]): ChangedFile[] {
