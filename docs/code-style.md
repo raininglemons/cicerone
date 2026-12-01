@@ -47,7 +47,7 @@ Prettier (`.prettierrc`): single quotes, 2-space indent, no trailing commas, `ar
 - One line per comment unless a second is unavoidable. Design rationale goes in the commit message or `docs/`.
 - Why, never what. No comments narrating the next line.
 - No provenance prefixes (`// Ported from…`, `// per M2…`, `// T06:`). A parenthetical citation inside a real why is fine when it is the evidence for the claim.
-- No param-by-param JSDoc, no field-by-field comments on types. A port from ai-pr-review keeps its MIT notice at the top of the file and nothing more.
+- No param-by-param JSDoc, no field-by-field comments on types. A file adapted from ai-pr-review starts with `// Adapted from houshuang/ai-pr-review (MIT); see THIRD_PARTY_NOTICES.md.` and nothing more.
 
 ## Naming
 

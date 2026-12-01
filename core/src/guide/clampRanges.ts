@@ -1,3 +1,4 @@
+// Adapted from houshuang/ai-pr-review (MIT); see THIRD_PARTY_NOTICES.md.
 import type { ChangeSet } from '../schema/ChangeSet.js';
 import type { GuideDraft } from '../schema/GuideDraft.js';
 import type { LineSpan } from '../schema/LineSpan.js';

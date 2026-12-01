@@ -1,3 +1,4 @@
+// Adapted from houshuang/ai-pr-review (MIT); see THIRD_PARTY_NOTICES.md.
 import { z } from 'zod';
 import type { ChangeSet } from '../schema/ChangeSet.js';
 import type { ChangedFile } from '../schema/ChangedFile.js';
