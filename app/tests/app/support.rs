@@ -1,0 +1,440 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{self, Command};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::Duration;
+
+use cicerone_app::guide::Source;
+use cicerone_app::schema::{Fragment, FragmentSet, Guide, ReadMark, ReadState};
+use cicerone_app::state::State;
+use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
+use rune_kit::diff::{LineRef, Side};
+use serde_json::Value;
+
+pub type Rt = Runtime<State>;
+
+pub const SIZE: (f32, f32) = (1440.0, 900.0);
+
+struct Written {
+    home: PathBuf,
+    guide_dir: PathBuf,
+}
+
+static BASE: OnceLock<Written> = OnceLock::new();
+static REGROUP: OnceLock<Written> = OnceLock::new();
+static YARN: Mutex<()> = Mutex::new(());
+
+fn run_dir() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("cicerone-app")
+        .join(process::id().to_string())
+}
+
+fn written(cell: &'static OnceLock<Written>, regroup: bool) -> &'static Written {
+    cell.get_or_init(|| {
+        let name = if regroup { "regroup" } else { "base" };
+        let home = run_dir().join("shared").join(name);
+        let guide_dir = generate(&home, regroup);
+        Written { home, guide_dir }
+    })
+}
+
+#[allow(clippy::disallowed_methods)] // the suite's only process: the core writes the fixture guide
+pub fn generate(home: &Path, regroup: bool) -> PathBuf {
+    let _one_at_a_time = YARN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut command = Command::new("yarn");
+    command
+        .args(["workspace", "cicerone", "fixture:guide"])
+        .arg(home)
+        .current_dir(root);
+    if regroup {
+        command.arg("--regroup");
+    }
+    let out = command
+        .output()
+        .unwrap_or_else(|e| panic!("the app suite needs yarn and node on PATH: {e}"));
+    assert!(
+        out.status.success(),
+        "fixture:guide {} failed:\n{}",
+        home.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+}
+
+pub fn regrouped_guide_dir() -> &'static Path {
+    &written(&REGROUP, true).guide_dir
+}
+
+pub struct Fixture {
+    pub change_dir: PathBuf,
+    pub guide_dir: PathBuf,
+}
+
+impl Fixture {
+    pub fn new(name: &str) -> Fixture {
+        let base = written(&BASE, false);
+        let home = run_dir().join(name);
+        if home.exists() {
+            fs::remove_dir_all(&home).unwrap();
+        }
+        copy_dir(&base.home.join("guides"), &home.join("guides"));
+        let guide_dir = home.join(base.guide_dir.strip_prefix(&base.home).unwrap());
+        let change_dir = guide_dir.parent().unwrap().to_owned();
+        Fixture {
+            change_dir,
+            guide_dir,
+        }
+    }
+
+    pub fn launch(&self) -> Rt {
+        launch(&self.change_dir)
+    }
+
+    pub fn guide(&self) -> Guide {
+        serde_json::from_slice(&fs::read(self.guide_dir.join("guide.json")).unwrap()).unwrap()
+    }
+
+    pub fn fragments(&self) -> Vec<Fragment> {
+        let bytes = fs::read(self.guide_dir.join("fragments.json")).unwrap();
+        serde_json::from_slice::<FragmentSet>(&bytes)
+            .unwrap()
+            .fragments
+    }
+
+    pub fn fragment(&self, section_id: &str, path: &str) -> Fragment {
+        self.fragments()
+            .into_iter()
+            .find(|f| f.section_id.as_str() == section_id && f.path.as_str() == path)
+            .unwrap_or_else(|| panic!("fragments.json has no ({section_id}, {path}) fragment"))
+    }
+
+    /// The fragment's position in its section, in fragments.json order: its `df<i>` in the reader.
+    pub fn fragment_index(&self, section_id: &str, path: &str) -> usize {
+        self.fragments()
+            .iter()
+            .filter(|f| f.section_id.as_str() == section_id)
+            .position(|f| f.path.as_str() == path)
+            .unwrap_or_else(|| panic!("fragments.json has no ({section_id}, {path}) fragment"))
+    }
+
+    pub fn line_keys(&self, section_id: &str, path: &str) -> Vec<String> {
+        let fragment = self.fragment(section_id, path);
+        fragment
+            .line_keys
+            .iter()
+            .map(|k| k.as_str().to_owned())
+            .collect()
+    }
+
+    pub fn section_title(&self, section_id: &str) -> String {
+        let guide = self.guide();
+        let section = guide.sections.iter().find(|s| s.id.as_str() == section_id);
+        section
+            .unwrap_or_else(|| panic!("guide.json has no section {section_id}"))
+            .title
+            .as_str()
+            .to_owned()
+    }
+
+    pub fn readstate_path(&self) -> PathBuf {
+        self.change_dir.join("readstate.json")
+    }
+
+    pub fn readstate(&self) -> BTreeMap<String, ReadMark> {
+        let bytes = fs::read(self.readstate_path()).expect("readstate.json is written");
+        serde_json::from_slice::<ReadState>(&bytes).unwrap().0
+    }
+
+    pub fn read_keys(&self) -> Vec<String> {
+        let marks = self.readstate();
+        marks
+            .into_iter()
+            .filter(|(_, m)| m.read)
+            .map(|(k, _)| k)
+            .collect()
+    }
+
+    /// Rewrites fragments.json through its JSON, for fields the schema types may not have yet.
+    pub fn edit_fragments(&self, edit: impl FnOnce(&mut Vec<Value>)) {
+        let path = self.guide_dir.join("fragments.json");
+        let mut set: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        edit(set["fragments"].as_array_mut().unwrap());
+        fs::write(&path, serde_json::to_vec_pretty(&set).unwrap()).unwrap();
+    }
+
+    pub fn take_guide_from(&self, guide_dir: &Path) {
+        for file in ["guide.json", "fragments.json"] {
+            fs::copy(guide_dir.join(file), self.guide_dir.join(file)).unwrap();
+        }
+    }
+}
+
+pub fn sorted(mut list: Vec<String>) -> Vec<String> {
+    list.sort();
+    list
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+pub fn launch(path: &Path) -> Rt {
+    let mut rt = cicerone_app::app(Source::Path(path.to_owned()))
+        .headless_runtime(SIZE, Env::new(true, 1.0));
+    rt.frame(0.0);
+    settle(&mut rt);
+    rt
+}
+
+/// A second of animation time, in frames coarse enough to keep the suite quick.
+pub fn settle(rt: &mut Rt) {
+    for _ in 0..20 {
+        rt.frame(1.0 / 20.0);
+    }
+}
+
+pub fn with_state<T>(rt: &mut Rt, f: impl FnOnce(&mut State) -> T) -> T {
+    let mut out = None;
+    rt.update_if(|s, _| {
+        out = Some(f(s));
+        false
+    });
+    out.expect("update_if runs its closure")
+}
+
+pub fn flush(rt: &mut Rt) {
+    let flushed = with_state(rt, |s| s.review_mut().writer.flush(Duration::from_secs(2)));
+    flushed.expect("the read state is flushed");
+}
+
+pub fn wait_until_saved(rt: &mut Rt) {
+    for _ in 0..300 {
+        rt.frame(1.0 / 60.0);
+        if with_state(rt, |s| s.review().writer.is_idle()) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the writer was still busy after 300 frames");
+}
+
+fn keyed_segments(path: &str) -> Vec<&str> {
+    let unkeyed =
+        |s: &str| s.len() > 1 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_digit());
+    path.split('/').filter(|s| !unkeyed(s)).collect()
+}
+
+/// Whether `e` is the element a key path names: its own key last, its keyed ancestors before it.
+fn is_at(e: &ElementInfo, selector: &str) -> bool {
+    let want: Vec<&str> = selector.split('/').collect();
+    e.key.as_deref() == want.last().copied() && keyed_segments(&e.path).ends_with(&want)
+}
+
+fn is_under(e: &ElementInfo, selector: &str) -> bool {
+    let want: Vec<&str> = selector.split('/').collect();
+    keyed_segments(&e.path)
+        .windows(want.len())
+        .any(|w| w == want.as_slice())
+}
+
+pub fn element(rt: &Rt, selector: &str) -> Option<ElementInfo> {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && is_at(e, selector))
+}
+
+pub fn is_shown(rt: &Rt, selector: &str) -> bool {
+    element(rt, selector).is_some()
+}
+
+pub fn texts(rt: &Rt, selector: &str) -> Vec<String> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && is_under(e, selector))
+        .filter_map(|e| e.text.or(e.label))
+        .map(|t| as_read(&t))
+        .collect()
+}
+
+/// Text as a person reads it, without the bidi isolates layout puts around some words.
+fn as_read(text: &str) -> String {
+    text.chars()
+        .filter(|c| !('\u{2066}'..='\u{2069}').contains(c))
+        .collect()
+}
+
+pub fn text(rt: &Rt, selector: &str) -> String {
+    let all = texts(rt, selector);
+    assert!(!all.is_empty(), "{selector} shows no text");
+    all.join(" ")
+}
+
+pub fn holds(haystack: &str, needle: &str) -> bool {
+    let squash = |s: &str| s.split_whitespace().collect::<String>();
+    squash(haystack).contains(&squash(needle))
+}
+
+pub fn every_text(rt: &Rt) -> Vec<String> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.text.or(e.label))
+        .map(|t| as_read(&t))
+        .collect()
+}
+
+pub fn tap(rt: &mut Rt, selector: &str) {
+    let (x, y) = rt
+        .find(selector)
+        .unwrap_or_else(|| panic!("nothing to tap at {selector}"));
+    assert!(
+        (0.0..SIZE.0).contains(&x) && (0.0..SIZE.1).contains(&y),
+        "{selector} is off screen at ({x}, {y})"
+    );
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+pub fn press(rt: &mut Rt, letter: char) {
+    rt.key(KeyEvent {
+        key: Key::Text(letter.to_string()),
+        mods: Mods::default(),
+    });
+    settle(rt);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tick {
+    Checked,
+    Unchecked,
+    Mixed,
+}
+
+/// Checked state lives only in the accessibility tree: take the node drawn where `selector` is.
+pub fn tick(rt: &Rt, selector: &str) -> Tick {
+    let el = element(rt, selector).unwrap_or_else(|| panic!("{selector} is not shown"));
+    let key = selector.rsplit('/').next().unwrap();
+    let tree = rt.accessibility_json();
+    let mut nodes = Vec::new();
+    keyed_nodes(&tree, key, &mut nodes);
+    let centre = |r: [f64; 4]| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    let (ex, ey) = centre(el.rect.map(f64::from));
+    let distance = |n: &Value| {
+        let b: Vec<f64> = n["bounds"].as_array().map_or(vec![f64::MAX; 4], |b| {
+            b.iter().map(|v| v.as_f64().unwrap_or(f64::MAX)).collect()
+        });
+        let (nx, ny) = centre([b[0], b[1], b[2], b[3]]);
+        (nx - ex).abs() + (ny - ey).abs()
+    };
+    let node = nodes
+        .into_iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .filter(|n| distance(n) < 4.0)
+        .unwrap_or_else(|| panic!("no accessibility node keyed {key} where {selector} is drawn"));
+    let states = node["states"].as_array().cloned().unwrap_or_default();
+    let has = |s: &str| states.iter().any(|v| v == s);
+    match (has("checked"), has("unchecked"), has("mixed")) {
+        (true, false, false) => Tick::Checked,
+        (false, true, false) => Tick::Unchecked,
+        (false, false, true) => Tick::Mixed,
+        _ => panic!("{selector} has no single toggle state: {states:?}"),
+    }
+}
+
+fn keyed_nodes<'a>(node: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
+    if node["key"] == key {
+        out.push(node);
+    }
+    for child in node["children"].as_array().into_iter().flatten() {
+        keyed_nodes(child, key, out);
+    }
+}
+
+pub fn section_rows(rt: &Rt) -> Vec<String> {
+    let mut rows: Vec<(f32, String)> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && is_under(e, "sections"))
+        .filter_map(|e| {
+            let id = e.key.as_deref()?.strip_prefix("section-")?;
+            (!id.starts_with("tick-")).then(|| (e.rect[1], id.to_owned()))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, id)| id).collect()
+}
+
+pub fn open_section(rt: &mut Rt, section_id: &str) {
+    tap(rt, &format!("section-{section_id}"));
+}
+
+pub fn read_tick(file: usize) -> String {
+    format!("df{file}/inner/read-{file}")
+}
+
+pub fn reveal_fragment(rt: &mut Rt, file: usize) {
+    rt.update(|s, tx| s.review_mut().reader.diff.scroll_to_file(file, tx));
+    settle(rt);
+}
+
+pub fn reveal_new_line(rt: &mut Rt, file: usize, line: u32) {
+    rt.update(|s, tx| {
+        let at = LineRef::new(Side::New, line);
+        s.review_mut().reader.diff.scroll_to_line(file, at, tx);
+    });
+    settle(rt);
+}
+
+pub fn added_row(file: usize, line: u32) -> String {
+    format!("df{file}.n{line}")
+}
+
+pub fn tick_fragment(rt: &mut Rt, file: usize) {
+    reveal_fragment(rt, file);
+    tap(rt, &read_tick(file));
+}
+
+/// Whether fragment `file` shows any row below its header; scrolls it into view first.
+pub fn shows_lines(rt: &mut Rt, file: usize) -> bool {
+    reveal_fragment(rt, file);
+    let prefix = format!("df{file}.");
+    rt.elements()
+        .iter()
+        .any(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with(&prefix)))
+}
+
+pub fn heading_path(rt: &Rt, file: usize) -> Option<String> {
+    let row = format!("df{file}");
+    let label = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.role == "heading" && is_under(e, &row))
+        .find_map(|e| e.label)?;
+    label.split(", ").next().map(str::to_owned)
+}
+
+pub fn fragment_paths(rt: &mut Rt) -> Vec<String> {
+    let mut paths = Vec::new();
+    for file in 0..64 {
+        reveal_fragment(rt, file);
+        let Some(path) = heading_path(rt, file) else {
+            break;
+        };
+        paths.push(path);
+    }
+    paths
+}
