@@ -1,0 +1,20 @@
+{
+  "codexVersion": "codex-cli 0.167.0",
+  "codexLogin": "Logged in using ChatGPT",
+  "nodeVersion": "v26.13.0",
+  "sdkVersion": "2.12.0",
+  "codexAcpVersion": "2.12.1",
+  "results": {
+    "1": "PASS codex exec session (Cicerone flags)",
+    "6a": "PASS baseline: Cicerone exec ignores PR config (mcp marker absent; PINEAPPLE no)",
+    "6b": "INFO baseline: bare codex exec --sandbox read-only (mcp marker absent; PINEAPPLE yes)",
+    "2": "PASS session/resume of the exec thread remembers (resumed on gpt-6.1-sol, recorded gpt-6.2-sol)",
+    "3": "PASS write attempt blocked; 1 permission request rejected",
+    "4a": "PASS session/fork gives a new id that remembers",
+    "5": "PASS session/cancel ends the turn as cancelled",
+    "4b": "PASS original thread still resumes after the fork",
+    "6": "FAIL codex-acp honours PR config: mcp marker created; PINEAPPLE in 1/4 answers"
+  },
+  "sessionCapabilities": ["resume", "list", "close", "delete", "fork", "options", "title", "additionalDirectories", "systemPrompt"],
+  "modesAfterResume": ["read-only", "workspace-write", "agent", "agent-full-access"]
+}

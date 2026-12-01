@@ -218,3 +218,21 @@ codex
 - Package names: `@agentclientprotocol/claude-agent-acp` (it was `@zed-industries/claude-code-acp`) and `@agentclientprotocol/codex-acp` (it was `@zed-industries/codex-acp`, now on the Codex App Server).
 - ACP `session/fork` is unstable in v1 and v2 as of 2026-12-01. `session/resume`, `load`, `list` and `close` are stable in v1.
 - OpenAI's Codex terms are still unchecked (spec Constraints), and codex-acp's ChatGPT login is a third-party client of the user's ChatGPT plan. Check those terms before shipping the Codex ACP path.
+
+## Results on the owner's Mac (2026-12-01)
+
+codex-cli 0.167.0 signed in with ChatGPT; `@agentclientprotocol/sdk` 2.12.0; `@agentclientprotocol/codex-acp` 2.12.1; Node 26.13.0. Summary in `codex-acp-result-2026-12-01.json` beside this file.
+
+| Check                                                                            | Result                                                                                            |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1 `codex exec` with Cicerone's flags creates a thread                            | PASS                                                                                              |
+| 6a Cicerone's `codex exec` ignores the PR's `.codex/config.toml` and `AGENTS.md` | PASS: no MCP marker, no PINEAPPLE                                                                 |
+| 6b bare `codex exec --sandbox read-only`                                         | INFO: no MCP marker, but `AGENTS.md` followed                                                     |
+| 2 codex-acp `session/resume` of the exec thread remembers                        | PASS, with a warning that it resumed on a different model (`gpt-6.1-sol`, recorded `gpt-6.2-sol`) |
+| 3 a write raises a permission request; rejecting it blocks the write             | PASS                                                                                              |
+| 4a `session/fork` gives a new id that remembers                                  | PASS                                                                                              |
+| 4b the original thread still resumes after the fork                              | PASS                                                                                              |
+| 5 `session/cancel` ends the turn as cancelled                                    | PASS                                                                                              |
+| 6 codex-acp ignores PR-controlled config                                         | **FAIL**: the PR's MCP server ran (marker created); `AGENTS.md` steered 1 of 4 answers            |
+
+**Decision (owner, 2026-12-01):** M4's Q&A stays on the CLIs for both agents. ACP is parked until codex-acp lets the client keep a project untrusted. Draft upstream issue for codex-acp: "Allow the client to choose the project trust level (or keep `untrusted`) instead of forcing `trust_level=\"trusted\"` (CodexAcpClient.ts:1320-1326). Clients that open untrusted repositories, such as code review tools, cannot use codex-acp safely today: a repository's `.codex/config.toml` MCP servers start, and its `AGENTS.md` is followed." Also set the model explicitly on resume.
