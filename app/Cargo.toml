@@ -37,6 +37,6 @@ accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "1f3
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "1f3a963069563315d5488fd8d3c26270d870f40c" }
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "1f3a963069563315d5488fd8d3c26270d870f40c" }
 
-# rune-kit with the fold-row and line-style hooks; see docs/rune-patch.md.
+# rune-kit with the fold-row, line-style and leading-content hooks; see docs/rune-patch.md.
 [patch."https://github.com/anomalyco/rune"]
 rune-kit = { path = "vendor/rune-kit" }

@@ -1,6 +1,6 @@
 # The rune-kit patch
 
-The app builds rune-kit from `app/vendor/rune-kit/`, a copy of `crates/rune-kit` from [anomalyco/rune](https://github.com/anomalyco/rune) at rev `1f3a963069563315d5488fd8d3c26270d870f40c`, with the four changes below. rune itself, and every other crate from its repository, is still the git dependency at that rev.
+The app builds rune-kit from `app/vendor/rune-kit/`, a copy of `crates/rune-kit` from [anomalyco/rune](https://github.com/anomalyco/rune) at rev `1f3a963069563315d5488fd8d3c26270d870f40c`, with the five changes below (1–4 and 6; 5 is not patched). rune itself, and every other crate from its repository, is still the git dependency at that rev.
 
 ## Why we vendor
 
@@ -12,7 +12,7 @@ R5 (expand context around a fragment) needs fold rows that show Cicerone's own w
 - The vendored crate is not a member of the app's workspace, so `cargo fmt` and `cargo clippy` in `app/` do not lint it, and the gate never restyles it. `.prettierignore` skips `app/vendor/`.
 - What was copied: `src/`, `build.rs`, `README.md`, `rustfmt.toml`, and rune's `LICENSE`. Not copied: `tests/`, `examples/` and `assets/math/` (only the `math` feature reads them; the app does not enable it).
 - The manifest is the one change in the pristine commit: `workspace = true` keys replaced by the values of rune's workspace at the rev (rune crates as git dependencies at the rev), the workspace lint tables copied in, and the `[[example]]` and `[[test]]` targets removed because their files are not vendored.
-- `git log app/vendor/rune-kit` has two commits: the pristine copy, then the patch. `git diff <pristine>..<patch> -- app/vendor/rune-kit` is exactly the patch: 6 files, +130 −20, of which 10 lines are a new test.
+- `git log app/vendor/rune-kit` has three commits: the pristine copy, the patch for changes 1–4, then change 6. `git diff <pristine>..HEAD -- app/vendor/rune-kit` is exactly the patch: changes 1–4 are 6 files, +130 −20, of which 10 lines are a new test; change 6 is 1 file, +27.
 
 ## The changes, as upstream issues
 
@@ -44,6 +44,12 @@ Changes 3 and 4 are covered by a new test in `state/tests.rs` (`a_range_hiding_l
 
 Not needed once the app draws its own controls (change 1); it remains a reasonable ask.
 
+### 6. `DiffView::leading`: content above the first file, in the same scroll
+
+> `DiffView` owns its scroll viewport, so an app can put a description of the change only outside it, where it never scrolls away and takes height from the code. `virtual_rows` already windows against a viewport with other content above the list. Proposal: `DiffView::leading(|state| -> El)`, built every commit and placed in the scroll before the rows; unwrapped, it spans the viewport's width and pins to its left edge as `Annotation` widgets do, so it does not scroll sideways with long lines. Row keys, `scroll_to_file`, `scroll_to_line` and the sticky header are unchanged; a caller that wants the leading content back in view scrolls the viewport to 0 (`Tx::scroll_to_instant` with a key inside it). Our use: a guided review whose section notes ("Why", "Check here") sit above the section's first file and scroll away with the code.
+
+Patched in `view.rs` only (the builder, a `DiffBind` method, and two arms in `build_root`). No lib test: the view has none at this rev; the app's headless suite covers it (app-architecture.md §7, tests 36–38).
+
 ## Tests
 
 rune-kit's lib tests were run from a scratch workspace holding the vendored crate as its only member (with rune's `tests/` and the two theme fonts its markdown tests read), on the shared target directory:
@@ -52,6 +58,7 @@ rune-kit's lib tests were run from a scratch workspace holding the vendored crat
 | -------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pristine | 334    | 5, none in `diff`: two `number_field` and one `text_input` chrome tests, `markdown::table_tests::column_rules_…`, `shell::tab_strip::tests::tab_item_window_…` |
 | Patched  | 335    | The same 5                                                                                                                                                     |
+| + 6      | 335    | The same 5 (run with `--features markdown`, as the app builds it; without it 241 pass and the four non-markdown failures remain)                               |
 
 All 40 `diff::` tests pass with the patch, including the new one. The integration suite (`tests/integration`, which has the `diff*.rs` view tests) was not run: its test binary did not fit on the sandbox's disk. Run it on a Mac before upstreaming.
 
@@ -61,5 +68,5 @@ When upstream has the hooks (under these names or others):
 
 1. Move the pinned rev in `app/Cargo.toml` (every `rev = …`, the nine `[patch.crates-io]` entries included) to one that has them.
 2. Delete the `[patch."https://github.com/anomalyco/rune"]` table, `app/vendor/`, the `app/vendor/` line of `.prettierignore`, and the rune-kit entry in `THIRD_PARTY_NOTICES.md`.
-3. Rename the calls in `app/src/view/reader.rs` (`fold_content`, `line_style`) and `app/src/state.rs` (`with_line_counts`) to upstream's names.
+3. Rename the calls in `app/src/view/reader.rs` (`fold_content`, `line_style`, `leading`) and `app/src/state.rs` (`with_line_counts`) to upstream's names.
 4. `cargo tree -i rune-kit` shows the git source again; `yarn gate` is green.

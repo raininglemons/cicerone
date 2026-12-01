@@ -47,6 +47,7 @@ type CommentFilterFn = Rc<dyn Fn(usize, LineRef) -> bool>;
 type VisibleFileFn<S> = Rc<dyn Fn(&mut S, usize)>;
 type FoldContentFn<S> = Rc<dyn Fn(&S, usize, usize, u32) -> El>;
 type LineStyleFn<S> = Rc<dyn Fn(&S, usize, LineRef) -> LineStyle>;
+type LeadingFn<S> = Rc<dyn Fn(&S) -> El>;
 
 /// How a line draws, from [`DiffView::line_style`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -76,6 +77,7 @@ trait DiffBind {
     fn annotation(&self, s: &dyn Any, a: &Annotation) -> Option<El>;
     fn fold_content(&self, s: &dyn Any, f: usize, gap: usize, hidden: u32) -> Option<El>;
     fn line_style(&self, s: &dyn Any, f: usize, at: LineRef) -> LineStyle;
+    fn leading(&self, s: &dyn Any) -> Option<El>;
     fn bind_list(&self, list: El, count: usize, view: Rc<View>) -> El;
     fn bind_number_drag(&self, el: El, drag: GutterDrag) -> El;
     fn bind_plus(&self, el: El, f: usize, at: LineRef) -> El;
@@ -97,6 +99,7 @@ struct DiffHandlers<S> {
     on_visible_file: Option<VisibleFileFn<S>>,
     fold_content: Option<FoldContentFn<S>>,
     line_style: Option<LineStyleFn<S>>,
+    leading: Option<LeadingFn<S>>,
 }
 
 impl<S: 'static> DiffBind for DiffHandlers<S> {
@@ -129,6 +132,11 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
     fn line_style(&self, s: &dyn Any, f: usize, at: LineRef) -> LineStyle {
         let s = s.downcast_ref::<S>().expect("diff view state type mismatch");
         self.line_style.as_ref().map_or(LineStyle::Normal, |style| style(s, f, at))
+    }
+
+    fn leading(&self, s: &dyn Any) -> Option<El> {
+        let s = s.downcast_ref::<S>().expect("diff view state type mismatch");
+        self.leading.as_ref().map(|build| build(s))
     }
 
     fn bind_list(&self, list: El, count: usize, view: Rc<View>) -> El {
@@ -255,6 +263,7 @@ impl<S: 'static> DiffView<S> {
                 on_visible_file: None,
                 fold_content: None,
                 line_style: None,
+                leading: None,
             },
         }
     }
@@ -339,6 +348,14 @@ impl<S: 'static> DiffView<S> {
     /// rebuilds when its style changes.
     pub fn line_style(mut self, f: impl Fn(&S, usize, LineRef) -> LineStyle + 'static) -> Self {
         self.handlers.line_style = Some(Rc::new(f));
+        self
+    }
+
+    /// Content above the first file, inside the diff's scroll, so it scrolls away with the
+    /// rows: a description of the change, say. It spans the viewport's width and holds to its
+    /// left edge as unwrapped lines scroll sideways. Built every commit; rows stay virtual.
+    pub fn leading(mut self, f: impl Fn(&S) -> El + 'static) -> Self {
+        self.handlers.leading = Some(Rc::new(f));
         self
     }
 
@@ -530,6 +547,16 @@ impl View {
         let list = self.bind.bind_list(list, count, self.clone()).virtual_rows_version(st.keys_rev);
         let scroll = col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false });
         let scroll = if wrap { scroll } else { scroll.scroll_xy() };
+        let scroll = match self.bind.leading(s) {
+            Some(lead) => {
+                let lead = col().key("leading").child(lead);
+                scroll.child(match self.view_w(st, false) {
+                    Some(w) => lead.w(w).sticky_left(0.0),
+                    None => lead.w_full(),
+                })
+            }
+            None => scroll,
+        };
         let scroll = scroll.child(list);
         let scroll = match self.scroll_bar {
             None => scroll,
