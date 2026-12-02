@@ -49,7 +49,15 @@ export async function locateRepo(
   if (here && isOfRepo(here)) {
     return { dir: here.dir, repo };
   }
-  const owning = await worktreeClone(target);
+  const owning = await worktreeClone(
+    worktreeDir({
+      kind: ChangeSourceKind.PR,
+      host: target.host,
+      repo: target.repo,
+      number: target.number,
+      url: `https://github.com/${target.repo}/pull/${target.number}`
+    })
+  );
   if (owning !== null) {
     return { dir: owning, repo };
   }
@@ -61,14 +69,7 @@ export async function locateRepo(
   return { dir: await managedClone(target, emit), repo };
 }
 
-async function worktreeClone(target: Extract<Target, { kind: ChangeSourceKind.PR }>) {
-  const worktree = worktreeDir({
-    kind: ChangeSourceKind.PR,
-    host: target.host,
-    repo: target.repo,
-    number: target.number,
-    url: `https://github.com/${target.repo}/pull/${target.number}`
-  });
+export async function worktreeClone(worktree: string): Promise<string | null> {
   if (!existsSync(join(worktree, '.git'))) {
     return null;
   }

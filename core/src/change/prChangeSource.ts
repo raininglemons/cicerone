@@ -1,7 +1,10 @@
 import { z } from 'zod';
+import { CiceroneError } from '../errors/CiceroneError.js';
+import { parseGhJson } from '../runners/parseGhJson.js';
 import { runGh } from '../runners/runGh.js';
 import { runGit } from '../runners/runGit.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
+import { ErrorCode } from '../schema/Event.js';
 import { Side } from '../schema/LineSpan.js';
 import type { ReviewComment } from '../schema/ReviewComment.js';
 import type { ChangeSource, ResolvedChange } from './ChangeSource.js';
@@ -47,7 +50,10 @@ export function prChangeSource(
   return {
     async resolve(): Promise<ResolvedChange> {
       const url = `https://github.com/${repo}/pull/${target.number}`;
-      const pr = GhPr.parse(JSON.parse(await runGh(['pr', 'view', url, '--json', PR_FIELDS])));
+      const pr = parseGhJson(await runGh(['pr', 'view', url, '--json', PR_FIELDS]), GhPr);
+      if (pr === null) {
+        throw unreadable(`gh pr view ${url}`);
+      }
 
       const headRef = `refs/cicerone/pr-${pr.number}/head`;
       const baseRef = `refs/cicerone/pr-${pr.number}/base`;
@@ -76,7 +82,7 @@ export function prChangeSource(
         headRef: pr.headRefName,
         title: pr.title,
         body: pr.body,
-        comments: parseComments(comments),
+        comments: parseComments(comments, repo),
         closingIssues: pr.closingIssuesReferences.map((issue) => ({
           repo: `${issue.repository.owner.login}/${issue.repository.name}`,
           number: issue.number
@@ -86,12 +92,22 @@ export function prChangeSource(
   };
 }
 
-function parseComments(stdout: string): ReviewComment[] {
+function parseComments(stdout: string, repo: string): ReviewComment[] {
   return stdout
     .split('\n')
     .filter((line) => line.trim() !== '')
     .map((line) => {
-      const comment = GhComment.parse(JSON.parse(line));
+      const comment = parseGhJson(line, GhComment);
+      if (comment === null) {
+        throw unreadable(`gh api repos/${repo}/pulls/…/comments`);
+      }
       return { ...comment, side: comment.side === null ? null : SIDES[comment.side] };
     });
+}
+
+function unreadable(call: string): CiceroneError {
+  return new CiceroneError(
+    ErrorCode.EXTERNAL,
+    `${call} printed something other than GitHub's JSON; run again, and update gh if it keeps happening`
+  );
 }

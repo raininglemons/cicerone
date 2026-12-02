@@ -24,6 +24,10 @@ The `gather-pr` PR view and comments with no `issue view` recording, so the link
 
 - `gh pr view` (any `--json` fields) → exit 4 with gh's signed-out stderr naming `gh auth login`, so gather exits 3.
 
+## gather-pr-garbled
+
+- `gh pr view` (any `--json` fields) → exit 0 with a proxy's `502 Bad Gateway` HTML page (`files/bad-gateway.html`), so gather exits 4 naming the call instead of crashing.
+
 ## generate-\* (shared)
 
 Every `generate-*` scenario gathers PR #7 first, so each carries the `gather-pr` gh recordings with the same argv (no `issue view 99`). Their reply bodies differ from `gather-pr` only in two markers for the data-tag test:
@@ -186,6 +190,10 @@ Three lists that overlap, for `prs.e2e.ts`; each reply is in the shape the call'
 ## prs-signed-out
 
 - Both searches, any `gh api … --jq …` and `gh api graphql --input -` → exit 4 with gh's signed-out stderr naming `gh auth login`: every list `signed-out`, and the cached rows keep their checks.
+
+## prs-checks-garbled
+
+- `prs-signed-out`'s replies, except `gh api graphql --input -` → exit 0 with a proxy's `502 Bad Gateway` HTML page (`files/bad-gateway.html`): every list `signed-out`, and the cached rows keep their checks.
 
 ## prs-rate-limited
 

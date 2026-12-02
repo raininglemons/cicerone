@@ -2,6 +2,15 @@ import { CiceroneError } from '../errors/CiceroneError.js';
 import { ErrorCode } from '../schema/Event.js';
 import { spawnCollect } from './spawnCollect.js';
 
+export class GhFailed extends CiceroneError {
+  constructor(
+    message: string,
+    readonly stderr: string
+  ) {
+    super(ErrorCode.EXTERNAL, message);
+  }
+}
+
 export async function runGh(
   args: string[],
   options: { cwd?: string; stdin?: string } = {}
@@ -13,8 +22,5 @@ export async function runGh(
   if (stderr.includes('gh auth login')) {
     throw new CiceroneError(ErrorCode.PREREQUISITE, 'gh is not signed in; run gh auth login');
   }
-  throw new CiceroneError(
-    ErrorCode.EXTERNAL,
-    `gh ${args.join(' ')} exited ${exitCode}: ${stderr.trim()}`
-  );
+  throw new GhFailed(`gh ${args.join(' ')} exited ${exitCode}: ${stderr.trim()}`, stderr);
 }

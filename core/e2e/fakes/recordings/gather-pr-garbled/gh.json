@@ -1,0 +1,8 @@
+[
+  {
+    "argv": ["pr", "view", "{{prUrl}}", "--json", "*"],
+    "stdoutFile": "bad-gateway.html",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

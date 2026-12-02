@@ -7,7 +7,8 @@ import type { Emit } from '../events/eventSink.js';
 import { draftTarget } from '../guide/draftTarget.js';
 import type { DraftTarget } from '../guide/draftTarget.js';
 import { findFile } from '../guide/hunkSpans.js';
-import { runGh } from '../runners/runGh.js';
+import { parseGhJson } from '../runners/parseGhJson.js';
+import { GhFailed, runGh } from '../runners/runGh.js';
 import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode, EventKind, Stage, WarningCode } from '../schema/Event.js';
 import { Guide } from '../schema/Guide.js';
@@ -72,20 +73,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     emit({ kind: EventKind.PROGRESS, stage: Stage.SUBMIT, message: `posting to ${source.url}` });
     // commit_id pins the verdict to the head that was read, should a push land after the check.
     const request = { commit_id: guide.changeHead, event: EVENTS[args.verdict], body, comments };
-    const answer = await runGh(
-      [
-        'api',
-        `${pull}/reviews`,
-        '--method',
-        'POST',
-        '--input',
-        '-',
-        '--jq',
-        '{id, url: .html_url}'
-      ],
-      { stdin: JSON.stringify(request) }
-    );
-    const posted = parsePosted(answer);
+    const posted = parsePosted(await post(`${pull}/reviews`, JSON.stringify(request)));
     const logPath = join(dir, 'reviews.json');
     const log = (await readJson(logPath, ReviewLog)) ?? { reviews: [] };
     await writeJson(logPath, ReviewLog, {
@@ -96,6 +84,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
           verdict: args.verdict,
           commitId: guide.changeHead,
           draftIds: placed.map((comment) => comment.id),
+          body,
           at: new Date().toISOString()
         }
       ]
@@ -116,6 +105,28 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     });
   } finally {
     lock.release();
+  }
+}
+
+async function post(path: string, request: string): Promise<string> {
+  try {
+    return await runGh(
+      ['api', path, '--method', 'POST', '--input', '-', '--jq', '{id, url: .html_url}'],
+      { stdin: request }
+    );
+  } catch (error) {
+    if (!(error instanceof GhFailed)) {
+      throw error;
+    }
+    // The dialog shows this to the reviewer, so it is GitHub's words without the gh command line.
+    const [status = '', ...reasons] = error.stderr
+      .trim()
+      .replace(/^gh: /, '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '');
+    const message = reasons.length === 0 ? status : `${status}: ${reasons.join('; ')}`;
+    throw new CiceroneError(ErrorCode.EXTERNAL, message || error.message, { cause: error });
   }
 }
 
@@ -153,20 +164,14 @@ function describeLost(comment: DraftComment): string {
 }
 
 function parsePosted(stdout: string): z.output<typeof Posted> {
-  let json: unknown;
-  try {
-    json = JSON.parse(stdout);
-  } catch {
-    json = null;
-  }
-  const parsed = Posted.safeParse(json);
-  if (!parsed.success) {
+  const posted = parseGhJson(stdout, Posted);
+  if (posted === null) {
     throw new CiceroneError(
       ErrorCode.EXTERNAL,
       `gh answered the review POST with ${JSON.stringify(stdout.slice(0, 200))}; check the pull request on GitHub before posting again`
     );
   }
-  return parsed.data;
+  return posted;
 }
 
 async function checkLatest(dir: string, guide: Guide): Promise<void> {

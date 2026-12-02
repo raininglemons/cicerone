@@ -1,12 +1,14 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { z } from 'zod';
 import { pickAdapter } from '../agent/pickAdapter.js';
+import { worktreeClone } from '../change/locateRepo.js';
 import type { Target } from '../change/parseTarget.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { inputHash } from '../guide/inputHash.js';
-import { keepUnstale } from '../guide/keepUnstale.js';
+import { keepUnstale, keptLines } from '../guide/keepUnstale.js';
 import { changedContent, planRefresh } from '../guide/planRefresh.js';
 import { PROMPT_VERSION } from '../prompts/promptVersion.js';
 import { refreshPrompt } from '../prompts/refreshPrompt.js';
@@ -23,7 +25,7 @@ import { LatestGuide } from '../schema/LatestGuide.js';
 import { RefreshPlan } from '../schema/RefreshPlan.js';
 import { Ticket } from '../schema/Ticket.js';
 import { LockHolder, lockChange } from '../storage/changeLock.js';
-import { changeDir, guideDir, resolveGuideDir } from '../storage/guidePaths.js';
+import { changeDir, guideDir, resolveGuideDir, worktreeDir } from '../storage/guidePaths.js';
 import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
 import { gatherResolved, moveWorktree, resolveTarget, writeChange } from './gather.js';
@@ -57,7 +59,10 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
       return;
     }
   }
-  const resolved = await resolveTarget(targetOf(source), null, emit);
+  // A branch is found through its worktree, so a refresh started outside the clone (the app) finds it.
+  const clone =
+    source.kind === ChangeSourceKind.BRANCH ? await worktreeClone(worktreeDir(source)) : null;
+  const resolved = await resolveTarget(targetOf(source), clone, emit);
   if (resolved.resolved.headSha === old.changeHead) {
     done(dir, old.changeHead);
     return;
@@ -72,9 +77,12 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
 
   emit({ kind: EventKind.PROGRESS, stage: Stage.MATCH, message: 'matching lines with the guide' });
   const planned = planRefresh({ guide: old, fragments, oldChange, newChange, ticket });
-  await writeChange(gathered);
   await writeJson(join(gathered.guideDir, 'plan.json'), RefreshPlan, planned.plan);
   if (args.plan) {
+    // Unlocked, so it must not overwrite the ticket a generate holding the lock wrote for this head.
+    if (!existsSync(join(gathered.guideDir, 'change.json'))) {
+      await writeChange(gathered);
+    }
     done(dir, newChange.headSha);
     return;
   }
@@ -87,20 +95,30 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
 
   const lock = await lockChange(changeDir(source), LockHolder.REFRESH);
   try {
+    await checkLatest(source, old);
+    await writeChange(gathered);
     const worktree = await moveWorktree(gathered, emit);
     const session = { ...old.session, worktree };
-    const { plan } = planned;
+    const { plan, rebased } = planned;
+    const ids = new Set(rebased.sections.map(({ id }) => id));
+    const stale = [
+      ...new Set([...plan.staleSectionIds, ...old.staleSectionIds.filter((id) => ids.has(id))])
+    ];
     const needsAgent = plan.staleSectionIds.length > 0 || plan.unplacedLines > 0;
     const isAgentRun = needsAgent && !args.noAgent;
     const written = isAgentRun
-      ? await rewrite(planned, { old, oldChange, gathered, session }, emit)
-      : keep(planned, { old, gathered, session, noAgent: args.noAgent }, emit);
+      ? await rewrite(planned, stale, { old, oldChange, gathered, session }, emit)
+      : keep(planned, stale, { old, gathered, session, noAgent: args.noAgent }, emit);
+    const { changed, removed } = changedContent(fragments, written.fragments, [
+      oldChange,
+      newChange
+    ]);
+    const kept = new Set(written.guide.sections.map(({ id }) => id));
     const guide: Guide = {
       ...written.guide,
       update: {
         fromHead: old.changeHead,
-        changedSectionIds: changedContent(fragments, written.fragments, [oldChange, newChange])
-          .changed,
+        changedSectionIds: [...changed, ...removed.filter((id) => kept.has(id))],
         agent: isAgentRun || (!args.noAgent && old.update?.agent !== false),
         at: new Date().toISOString()
       }
@@ -121,6 +139,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
 
 async function rewrite(
   { plan, rebased, settled }: Planned,
+  stale: string[],
   {
     old,
     oldChange,
@@ -133,7 +152,7 @@ async function rewrite(
   emit({
     kind: EventKind.PROGRESS,
     stage: Stage.AGENT,
-    message: `rewriting ${plan.staleSectionIds.length} section(s) with ${session.provider}`
+    message: `rewriting ${stale.length} section(s) with ${session.provider}`
   });
   const adapter = pickAdapter(session.provider);
   try {
@@ -142,7 +161,13 @@ async function rewrite(
       worktree: session.worktree,
       model: session.model,
       effort: session.effort,
-      prompt: refreshPrompt(plan, rebased, settled.fragments, oldChange, changeSet),
+      prompt: refreshPrompt(
+        { ...plan, staleSectionIds: stale },
+        rebased,
+        settled.fragments,
+        oldChange,
+        changeSet
+      ),
       schema: guideDraftJsonSchema()
     });
     const reply = await awaitReply(started, emit);
@@ -154,7 +179,8 @@ async function rewrite(
       requested: old.requested,
       guideDir: gathered.guideDir,
       emit,
-      adjust: (draft) => keepUnstale(draft, rebased, plan.staleSectionIds)
+      adjust: (draft) => keepUnstale(draft, rebased, stale),
+      pins: keptLines(settled.fragments, stale, changeSet)
     });
   } catch (error) {
     if (error instanceof CiceroneError && error.code === ErrorCode.SESSION_GONE) {
@@ -169,7 +195,8 @@ async function rewrite(
 }
 
 function keep(
-  { plan, settled }: Planned,
+  { settled }: Planned,
+  stale: string[],
   {
     old,
     gathered,
@@ -185,7 +212,6 @@ function keep(
     stage: Stage.AGENT,
     message: noAgent ? 'skipped (--no-agent)' : 'nothing to rewrite'
   });
-  const stale = [...old.staleSectionIds, ...(noAgent ? plan.staleSectionIds : [])];
   const guide: Guide = {
     ...settled.draft,
     changeHead: changeSet.headSha,
@@ -195,7 +221,7 @@ function keep(
     inputHash: inputHash(changeSet, ticket, old.requested, PROMPT_VERSION),
     generatedAt: new Date().toISOString(),
     order: settled.order,
-    staleSectionIds: [...new Set(stale)].filter((id) => ids.has(id)),
+    staleSectionIds: stale.filter((id) => ids.has(id)),
     validation: settled.validation,
     requested: old.requested,
     update: null

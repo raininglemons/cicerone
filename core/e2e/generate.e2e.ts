@@ -830,6 +830,67 @@ describe('generate on a new head', () => {
     expect((await read(join(newDir, 'guide.json'), Guide.parse)).update).toBeNull();
   });
 
+  it('a guide written again at its head moves notes to the sections that own their lines now', async () => {
+    expectSuccess(await run(['generate', PR_URL], 'refresh-claude'));
+    const dir = dirOf(fixture.vars.headSha);
+    const asked = await run(
+      [
+        'ask',
+        dir,
+        '--thread',
+        't-auth',
+        '--section',
+        AUTH_SECTION,
+        '--lines',
+        `${AUTH_CLIENT}:10-11`
+      ],
+      'refresh-claude',
+      'What did AuthClient stop doing?'
+    );
+    expectSuccess(asked);
+    const thread = (id: string) => read(join(dir, 'threads', `${id}.json`), Thread.parse);
+    const auth = await thread('t-auth');
+    await writeFile(
+      join(dir, 'threads', 't-lifecycle.json'),
+      JSON.stringify({ ...auth, id: 't-lifecycle', sectionId: 'connection-lifecycle', lines: [] })
+    );
+    const note = (id: string, sectionId: string, extra: object) => ({
+      id,
+      sectionId,
+      lines: [],
+      origin: null,
+      quoted: false,
+      body: `Note ${id}.`,
+      at: '2026-12-02T09:00:00.000Z',
+      ...extra
+    });
+    const comments = [
+      note('d-sync', 'sync-worker-call-site', {
+        lines: [{ path: SYNC_WORKER, side: Side.NEW, start: 7, end: 8 }]
+      }),
+      note('d-lost', 'token-refresh-call-site', {
+        origin: {
+          headSha: fixture.vars.baseSha,
+          lines: [{ path: SYNC_WORKER, side: Side.NEW, start: 3, end: 3 }]
+        },
+        quoted: true
+      })
+    ];
+    await writeFile(
+      join(dir, 'drafts.json'),
+      JSON.stringify({ changeHead: fixture.vars.headSha, verdict: null, body: '', comments })
+    );
+    expectSuccess(await run(['generate', PR_URL, '--force'], 'generate-regroup'));
+
+    expect(await thread('t-auth')).toEqual({ ...auth, sectionId: 'call-sites' });
+    expect((await thread('t-lifecycle')).sectionId).toBe('connection-manager');
+    expect((await read(join(dir, 'drafts.json'), ReviewDraft.parse)).comments).toEqual([
+      { ...comments[0], sectionId: 'call-sites' },
+      // exports, earlier in reading order, owns SyncWorker's import line.
+      { ...comments[1], sectionId: 'exports' }
+    ]);
+  });
+
   it('a second generate finds the refreshed guide and calls no agent', async () => {
     expectSuccess(await run(['generate', PR_URL], 'refresh-claude'));
     await pushHead(fixture, PrHead.REVIEW);

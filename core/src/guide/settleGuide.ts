@@ -6,7 +6,8 @@ import type { GuideValidation, ReadingOrder } from '../schema/Guide.js';
 import type { GuideDraft } from '../schema/GuideDraft.js';
 import type { LineSpan } from '../schema/LineSpan.js';
 import type { Ticket } from '../schema/Ticket.js';
-import { allocateLines } from './allocateLines.js';
+import { allocateLines, NO_PINS } from './allocateLines.js';
+import type { Pins } from './allocateLines.js';
 import { buildFragments } from './buildFragments.js';
 import { checkCoverage } from './checkCoverage.js';
 import { deriveOrder } from './deriveOrder.js';
@@ -30,12 +31,16 @@ export type Settled = {
 
 export function settleGuide(
   { draft, clamped, brokenEdges, problems }: Checked,
-  { changeSet, ticket }: { changeSet: ChangeSet; ticket: Ticket | null }
+  {
+    changeSet,
+    ticket,
+    pins = NO_PINS
+  }: { changeSet: ChangeSet; ticket: Ticket | null; pins?: Pins }
 ): Settled {
   const settled = settleDraft(draft, problems, brokenEdges, { changeSet, ticket });
   const { sections } = settled.draft;
   const { order } = deriveOrder(sections);
-  const { owners, uncovered } = allocateLines(sections, changeSet, order.definitionsFirst);
+  const { owners, uncovered } = allocateLines(sections, changeSet, order.definitionsFirst, pins);
   const fragments = buildFragments(owners, sections, changeSet, order.definitionsFirst);
   const { missing, duplicated } = checkCoverage(changeSet, fragments);
   if (missing.length > 0 || duplicated.length > 0) {

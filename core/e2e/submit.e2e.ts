@@ -189,6 +189,7 @@ describe('cicerone submit', () => {
         verdict: 'request-changes',
         commitId: fixture.vars.headSha,
         draftIds: ['d-sync', 'd-auth'],
+        body: SUMMARY,
         at: expect.any(String)
       }
     ]);
@@ -284,7 +285,9 @@ describe('cicerone submit', () => {
 
     expectExit(run, 4);
     expect(run.events.at(-1)).toMatchObject({ kind: EventKind.ERROR, code: ErrorCode.EXTERNAL });
-    expect(lastError(run)).toContain('Can not approve your own pull request');
+    expect(lastError(run)).toBe(
+      'Unprocessable Entity (HTTP 422): Can not approve your own pull request'
+    );
     expect(posts(run)).toHaveLength(1);
     expect(existsSync(join(guideDir(), 'reviews.json'))).toBe(false);
     expect(await readFile(draftsPath)).toEqual(before);

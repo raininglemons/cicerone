@@ -1,4 +1,10 @@
+import type { ChangeSet } from '../schema/ChangeSet.js';
+import { DiffLineKind } from '../schema/DiffLine.js';
+import { ToolSection } from '../schema/Fragment.js';
+import type { Fragment } from '../schema/Fragment.js';
 import type { GuideDraft } from '../schema/GuideDraft.js';
+import { lineId } from './allocateLines.js';
+import type { Pins } from './allocateLines.js';
 
 export function keepUnstale(
   reply: GuideDraft,
@@ -23,4 +29,26 @@ export function keepUnstale(
         : section
     )
   };
+}
+
+export function keptLines(fragments: Fragment[], staleIds: string[], changeSet: ChangeSet): Pins {
+  const stale = new Set<string>([...staleIds, ...Object.values(ToolSection)]);
+  const byKey = new Map(
+    fragments
+      .filter(({ sectionId }) => !stale.has(sectionId))
+      .flatMap(({ sectionId, lineKeys }) => lineKeys.map((key) => [key, sectionId] as const))
+  );
+  const owners = new Map<string, string>();
+  for (const file of changeSet.files) {
+    const changed = file.hunks
+      .flatMap((hunk) => hunk.lines)
+      .filter((line) => line.kind !== DiffLineKind.CTX);
+    changed.forEach((line, k) => {
+      const owner = byKey.get(file.lineKeys[k] ?? '');
+      if (owner !== undefined) {
+        owners.set(lineId(file.path, line), owner);
+      }
+    });
+  }
+  return { owners, sections: new Set(owners.values()) };
 }

@@ -7,7 +7,7 @@ import { pickAdapter } from '../agent/pickAdapter.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { carryDraft } from '../guide/carryDraft.js';
-import { carryThread } from '../guide/carryThread.js';
+import { carryThread, reassignNote } from '../guide/carryThread.js';
 import { inputHash } from '../guide/inputHash.js';
 import { generationPrompt } from '../prompts/generationPrompt.js';
 import { generationSystem } from '../prompts/generationSystem.js';
@@ -69,7 +69,8 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   try {
     const worktree = await moveWorktree(gathered, emit);
     await writeChange(gathered);
-    const previous = existsSync(guidePath) ? null : await previousGuideDir(changeSet);
+    const isInPlace = existsSync(guidePath);
+    const previous = isInPlace ? null : await previousGuideDir(changeSet);
 
     emit({
       kind: EventKind.PROGRESS,
@@ -105,6 +106,8 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
 
     if (previous !== null) {
       await carryNotes(previous, { dir, changeSet, guide, fragments }, emit);
+    } else if (isInPlace) {
+      await reassignNotes({ dir, changeSet, guide, fragments });
     }
     await writeGuide({ dir, changeSet, guide, fragments }, emit);
     report(guide);
@@ -186,6 +189,29 @@ export async function carryNotes(
       WarningCode.DRAFT_LEFT_BEHIND,
       `draft comment ${comment.id} lost its section; it stays in ${from}`
     );
+  }
+}
+
+async function reassignNotes({ dir, changeSet, guide, fragments }: Written): Promise<void> {
+  const before = (await readJson(join(dir, 'fragments.json'), FragmentSet))?.fragments ?? [];
+  const context = {
+    oldChange: changeSet,
+    newChange: changeSet,
+    sectionIds: guide.sections.map(({ id }) => id),
+    fragments,
+    before
+  };
+  const names = await readdir(join(dir, 'threads')).catch(() => []);
+  for (const name of names.filter((file) => file.endsWith('.json'))) {
+    const thread = await readJson(join(dir, 'threads', name), Thread);
+    if (thread) {
+      await writeJson(join(dir, 'threads', name), Thread, reassignNote(thread, context));
+    }
+  }
+  const drafts = await readJson(join(dir, 'drafts.json'), ReviewDraft);
+  if (drafts) {
+    const comments = drafts.comments.map((comment) => reassignNote(comment, context));
+    await writeJson(join(dir, 'drafts.json'), ReviewDraft, { ...drafts, comments });
   }
 }
 

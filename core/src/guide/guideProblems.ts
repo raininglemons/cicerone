@@ -8,7 +8,8 @@ import type { GuideDraft } from '../schema/GuideDraft.js';
 import type { LineSpan } from '../schema/LineSpan.js';
 import type { Section } from '../schema/Section.js';
 import type { Ticket } from '../schema/Ticket.js';
-import { lineId } from './allocateLines.js';
+import { lineId, mayClaim, NO_PINS } from './allocateLines.js';
+import type { Pins } from './allocateLines.js';
 import { breakCycles } from './breakCycles.js';
 import { claimedLines } from './claimedLines.js';
 import { findCycles } from './findCycles.js';
@@ -92,7 +93,12 @@ function sectionIdProblems(sections: Section[]): Problem[] {
   });
 }
 
-function rangeProblems(section: Section, changeSet: ChangeSet, claimed: Set<string>): Problem[] {
+function rangeProblems(
+  section: Section,
+  changeSet: ChangeSet,
+  claimed: Set<string>,
+  pins: Pins
+): Problem[] {
   return section.ranges.flatMap((range): Problem[] => {
     const at = { sectionId: section.id, path: range.path };
     const file = findFile(changeSet, range);
@@ -106,7 +112,10 @@ function rangeProblems(section: Section, changeSet: ChangeSet, claimed: Set<stri
     }
     const lines = claimedLines(range, file);
     for (const line of lines) {
-      claimed.add(lineId(file.path, line));
+      const id = lineId(file.path, line);
+      if (mayClaim(pins, section.id, id, line)) {
+        claimed.add(id);
+      }
     }
     if (lines.length > 0) {
       return [];
@@ -182,12 +191,13 @@ function ticketProblems(draft: GuideDraft, changeSet: ChangeSet, ticket: Ticket 
 export function guideProblems(
   draft: GuideDraft,
   changeSet: ChangeSet,
-  ticket: Ticket | null
+  ticket: Ticket | null,
+  pins: Pins = NO_PINS
 ): Problem[] {
   const ids = new Set(draft.sections.map((section) => section.id));
   const claimed = new Set<string>();
   const perSection = draft.sections.flatMap((section) => [
-    ...rangeProblems(section, changeSet, claimed),
+    ...rangeProblems(section, changeSet, claimed, pins),
     ...usesProblems(section, ids)
   ]);
   // edges plus brokenEdges are every same-band edge, so these are the cycles §5.6 breaks.

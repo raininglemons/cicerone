@@ -11,13 +11,14 @@ export function spawnLines(
   args: string[],
   { cwd, stdin }: { cwd: string; stdin: string }
 ): { lines: AsyncIterable<string>; exit: Promise<LineExit> } {
-  const child = spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+  let child;
+  try {
+    child = spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+  } catch (error) {
+    throw spawnError(cmd, cwd, error);
+  }
   track(child);
-  child.stdin.on('error', () => {});
-  child.stdin.end(stdin);
   const stderr: Buffer[] = [];
-  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
-
   const exit = new Promise<LineExit>((resolve, reject) => {
     child.on('error', (error) => reject(spawnError(cmd, cwd, error)));
     child.on('close', (code) => {
@@ -26,8 +27,17 @@ export function spawnLines(
   });
   // The caller awaits exit only after draining lines, so mark it handled to avoid an early unhandled rejection.
   exit.catch(() => {});
+  // Under EMFILE Node gives the child no pipes; exit rejects with the reason.
+  if (child.pid === undefined) {
+    return { lines: noLines(), exit };
+  }
+  child.stdin.on('error', () => {});
+  child.stdin.end(stdin);
+  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
   return { lines: splitLines(child.stdout), exit };
 }
+
+async function* noLines(): AsyncGenerator<string> {}
 
 async function* splitLines(stream: Readable): AsyncGenerator<string> {
   const decoder = new StringDecoder('utf8');

@@ -499,6 +499,25 @@ describe('refresh', () => {
     );
   });
 
+  it("the old guide's stale sections are rewritten with the ones this head makes stale", async () => {
+    await generateGuide();
+    const path = join(oldDir(), 'guide.json');
+    const written = Guide.parse(await readJson(path));
+    await writeFile(path, JSON.stringify({ ...written, staleSectionIds: ['exports'] }));
+    await push(PrHead.REVIEW);
+    const run = await refresh();
+    expectExit(run, 0);
+    const guide = await readGuide(fixture.vars.reviewHead);
+
+    expect(block(onlyAgentCall(run).stdin, 'stale-sections').split('\n').sort()).toEqual(
+      [...STALE, 'exports'].sort()
+    );
+    expect(guide.sections.find((section) => section.id === 'exports')?.narrative).toContain(
+      REWRITTEN
+    );
+    expect(guide.staleSectionIds).toEqual([]);
+  });
+
   it('every changed line of the new head lands in exactly one fragment', async () => {
     await generateGuide();
     await push(PrHead.REVIEW);
@@ -734,6 +753,54 @@ describe('refresh', () => {
     });
     expect(run.calls).toEqual([]);
     expect(await snapshot(rangeDir)).toEqual(before);
+  });
+
+  it('a branch guide is planned from outside its clone', async () => {
+    expectExit(await cicerone(['generate', `main..${HEAD_REF}`], 'refresh-claude'), 0);
+    const rangeDir = join(
+      home,
+      'guides',
+      'local',
+      'raininglemons__cicerone',
+      'range-feature%2FHAY-318-connection-singleton'
+    );
+    await git(fixture.repoDir, ['fetch', '--quiet', 'origin', 'refs/pull/7/review']);
+    await git(fixture.repoDir, ['update-ref', `refs/heads/${HEAD_REF}`, fixture.vars.reviewHead]);
+    const outside = await mkdtemp(join(tmpdir(), 'cicerone-outside-'));
+    const run = await runCicerone(
+      ['refresh', join(rangeDir, fixture.vars.headSha), '--plan', '--events'],
+      { scenario: 'refresh-claude', vars: { ...fixture.vars, prHead }, cwd: outside, home, log }
+    );
+
+    expectExit(run, 0);
+    const plan = RefreshPlan.parse(
+      await readJson(join(rangeDir, fixture.vars.reviewHead, 'plan.json'))
+    );
+    expect(plan).toMatchObject({ fromHead: fixture.vars.headSha, toHead: fixture.vars.reviewHead });
+    expect([...plan.staleSectionIds].sort()).toEqual(STALE);
+    expect(run.calls).toEqual([]);
+    expect(run.events.at(-1)).toMatchObject({
+      kind: EventKind.DONE,
+      headSha: fixture.vars.reviewHead
+    });
+  });
+
+  it('--plan keeps the ticket a generate holding the lock wrote for the new head', async () => {
+    await generateGuide();
+    await push(PrHead.REVIEW);
+    expectExit(await cicerone(['gather', PR_URL], 'refresh-claude'), 0);
+    const ticketPath = join(newDir(), 'ticket.json');
+    const ticket = (await readJson(ticketPath)) as Record<string, unknown>;
+    await writeFile(ticketPath, JSON.stringify({ ...ticket, title: 'FOUND-BY-GENERATE' }));
+    const before = await readFile(ticketPath);
+    await writeFile(lockPath(), `${process.pid} 0e1d generate`);
+    const run = await refresh(['--plan']);
+
+    expectExit(run, 0);
+    expect(await readFile(ticketPath)).toEqual(before);
+    expect(RefreshPlan.parse(await readJson(join(newDir(), 'plan.json'))).toHead).toBe(
+      fixture.vars.reviewHead
+    );
   });
 
   it('an up-to-date check is one call', async () => {

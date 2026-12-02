@@ -613,6 +613,7 @@ mod tests {
             at: Utc.timestamp_opt(300, 0).unwrap(),
             commit_id: OLD.parse().unwrap(),
             draft_ids: vec!["d-a".to_owned()],
+            body: body.clone(),
             id: 1.try_into().unwrap(),
             url: "https://github.com/acme/tools/pull/7#pullrequestreview-1"
                 .parse()

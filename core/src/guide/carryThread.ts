@@ -48,4 +48,25 @@ export function carryNote<T extends Note>(note: T, context: CarryContext): T | n
   return exists(sectionId) ? { ...note, sectionId, lines } : null;
 }
 
+// A guide written again at its own head keeps every note's lines; only the sections are new.
+export function reassignNote<T extends Note>(
+  note: T,
+  context: CarryContext & { before: Fragment[] }
+): T {
+  const { newChange, sectionIds, fragments, before } = context;
+  const exists = (id: string) =>
+    sectionIds.includes(id) || fragments.some(({ sectionId }) => sectionId === id);
+  const span = note.lines[0] ?? note.origin?.lines[0];
+  const file = span && findFile(newChange, span);
+  const firstKey = before.find(({ sectionId }) => sectionId === note.sectionId)?.lineKeys[0];
+  const sectionId =
+    (note.lines.length > 0 ? owner(note.lines, context) : null) ??
+    (exists(note.sectionId) ? note.sectionId : undefined) ??
+    fragments.find(({ path }) => file && path === file.path)?.sectionId ??
+    fragments.find(({ lineKeys }) => firstKey && lineKeys.includes(firstKey))?.sectionId ??
+    sectionIds[0] ??
+    note.sectionId;
+  return { ...note, sectionId };
+}
+
 export const carryThread: (thread: Thread, context: CarryContext) => Thread | null = carryNote;

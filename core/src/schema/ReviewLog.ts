@@ -7,6 +7,7 @@ export const PostedReview = z.strictObject({
   verdict: ReviewVerdictSchema,
   commitId: z.string().regex(/^[0-9a-f]{40}$/),
   draftIds: z.array(z.string()),
+  body: z.string().default(''),
   at: z.iso.datetime()
 });
 export type PostedReview = z.infer<typeof PostedReview>;

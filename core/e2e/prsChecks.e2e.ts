@@ -128,6 +128,15 @@ describe('cicerone prs: checks and mergeability', () => {
     expect(signedOut.stderr).toContain('could not read checks: signed-out');
     expect(indicators(homeData(signedOut).rows)).toEqual(EXPECTED);
   });
+
+  it('keeps the cached checks when gh prints something other than JSON for them', async () => {
+    homeData(await prs());
+    const garbled = await prs('prs-checks-garbled');
+
+    expect(graphqlCalls(garbled).map((call) => askedFor(call.stdin))).toEqual([OPEN_PRS]);
+    expect(garbled.stderr).toContain('could not read checks');
+    expect(indicators(homeData(garbled).rows)).toEqual(EXPECTED);
+  });
 });
 
 describe('fixture:home', () => {

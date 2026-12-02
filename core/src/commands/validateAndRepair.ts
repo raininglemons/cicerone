@@ -5,6 +5,8 @@ import type { AgentAdapter, AgentRun } from '../agent/AgentAdapter.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { absorbBlankLines } from '../guide/absorbBlankLines.js';
+import { NO_PINS } from '../guide/allocateLines.js';
+import type { Pins } from '../guide/allocateLines.js';
 import { clampRanges } from '../guide/clampRanges.js';
 import { deriveOrder } from '../guide/deriveOrder.js';
 import { guideProblems, schemaProblem } from '../guide/guideProblems.js';
@@ -33,8 +35,9 @@ type Context = {
   requested: AgentConfig;
   guideDir: string;
   emit: Emit;
-  // refresh puts back the sections the reply may not change
+  // refresh puts back the sections the reply may not change, and pins their lines
   adjust?: (reply: GuideDraft) => GuideDraft;
+  pins?: Pins;
 };
 
 type Checked = Omit<Settleable, 'draft'> & { draft: GuideDraft | null };
@@ -86,7 +89,7 @@ export async function validateAndRepair(
   }
 }
 
-function check(reply: unknown, { changeSet, ticket, adjust }: Context): Checked {
+function check(reply: unknown, { changeSet, ticket, adjust, pins = NO_PINS }: Context): Checked {
   const parsed = GuideDraft.safeParse(reply);
   if (!parsed.success) {
     return { draft: null, clamped: [], brokenEdges: [], problems: [schemaProblem(parsed.error)] };
@@ -95,13 +98,13 @@ function check(reply: unknown, { changeSet, ticket, adjust }: Context): Checked 
   const { draft: inHunks, clamped } = clampRanges(adjusted, changeSet);
   const draft = absorbBlankLines(inHunks, changeSet);
   const { brokenEdges } = deriveOrder(draft.sections);
-  return { draft, clamped, brokenEdges, problems: guideProblems(draft, changeSet, ticket) };
+  return { draft, clamped, brokenEdges, problems: guideProblems(draft, changeSet, ticket, pins) };
 }
 
 function finish(
   { draft, ...checked }: Checked,
   session: AgentSession,
-  { changeSet, ticket, inputHash, requested, emit }: Context
+  { changeSet, ticket, inputHash, requested, emit, pins = NO_PINS }: Context
 ): { guide: Guide; fragments: Fragment[] } {
   if (draft === null) {
     throw new CiceroneError(
@@ -109,7 +112,7 @@ function finish(
       `the agent's reply never matched the guide schema in ${MAX_REPAIRS} repair rounds; run again`
     );
   }
-  const settled = settleGuide({ draft, ...checked }, { changeSet, ticket });
+  const settled = settleGuide({ draft, ...checked }, { changeSet, ticket, pins });
   const { unexplainedLines } = settled.validation;
   if (unexplainedLines > 0) {
     emit({

@@ -1253,6 +1253,10 @@
             "type": "string"
           }
         },
+        "body": {
+          "default": "",
+          "type": "string"
+        },
         "at": {
           "type": "string",
           "format": "date-time",

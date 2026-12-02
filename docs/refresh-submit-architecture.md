@@ -85,7 +85,7 @@ cicerone refresh <guide> [--plan | --no-agent] [--events] [--lifeline]
 
 1. `resolveGuideDir`; read the old `guide.json`, `change.json`, `fragments.json`.
 2. **Ask for the head first**, for a PR: `gh api repos/<o>/<r>/pulls/<n> --jq .head.sha` (REST, the call `submit` makes). Equal to the guide's head → `done` with the old guide directory, and nothing else runs: an up-to-date check costs one call and no fetch (§9.2).
-3. **Gather the current head**, as `generate` does, with two differences: the worktree is left alone, and the ticket is the old head's `ticket.json`, copied (a ticket does not change with the head; no `gh` or `acli` call). The new `change.json` gets its keys from the old head (§2.2). Stages `resolve`, `diff`, `ticket`.
+3. **Gather the current head**, as `generate` does, with two differences: the worktree is left alone, and the ticket is the old head's `ticket.json`, copied (a ticket does not change with the head; no `gh` or `acli` call). The new `change.json` gets its keys from the old head (§2.2). A branch's clone is found through the change's worktree (`git rev-parse --git-common-dir` in `worktreeDir(source)`), as a PR's already can be, so a refresh started outside the clone (the app's working directory is `/`) finds it; the working directory is the fallback only when the worktree is gone. Stages `resolve`, `diff`, `ticket`.
 4. **Same head** (a branch, or a head that moved back) → `done` with the old guide directory. Nothing else is written.
 5. **Plan** (`guide/planRefresh.ts`, pure; stage `match`):
    1. `rebaseRanges` (§3.2) moves the old guide's ranges and evidence to the new head, then `absorbBlankLines` gives a blank line at a block's edge to that block, as for a reply.
@@ -95,12 +95,12 @@ cicerone refresh <guide> [--plan | --no-agent] [--events] [--lifeline]
 6. `--plan` → `done` with `guideDir` the old guide's and `headSha` the new head. Stop.
 7. **Take the change's lock** (§5), else `busy`.
 8. **Move the worktree** to the new head (`ensureWorktree`; stage `worktree`). The directory is the change's worktree under the current home (`worktreeDir(source)`), as `gather` moves; it is the session's own, and the guide written names it. A guide copied from another home (the app's tests copy one) therefore moves a worktree of its own home and never the one its session was written in.
-9. **The agent**, when the plan has stale sections or unplaced lines and `--no-agent` is absent (stage `agent`): `adapter.resume({ sessionId: old.session.sessionId, worktree, model, effort, prompt: refreshPrompt(…), schema: guideDraftJsonSchema() })`, then `validateAndRepair` (architecture §5.9) with one addition: each parsed reply first passes through `keepUnstale` (§3.5), given as its context's `adjust`. A `SESSION_GONE` is reworded as `ask` rewords it ("the session that wrote this guide is gone; regenerate the guide: cicerone generate <target> --force").
+9. **The agent**, when the plan has stale sections or unplaced lines and `--no-agent` is absent (stage `agent`): `adapter.resume({ sessionId: old.session.sessionId, worktree, model, effort, prompt: refreshPrompt(…), schema: guideDraftJsonSchema() })`, then `validateAndRepair` (architecture §5.9) with one addition: each parsed reply first passes through `keepUnstale` (§3.5), given as its context's `adjust`, and the unstale sections' lines are pinned (`keptLines`, §3.5) for its problems and its allocation. The stale set, for `<stale-sections>`, `keepUnstale` and the pins, is the plan's `staleSectionIds` and the old guide's `staleSectionIds` that still exist: a section an earlier `--no-agent` update left stale is rewritten now too. `plan.json` keeps the plan's own ids. A `SESSION_GONE` is reworded as `ask` rewords it ("the session that wrote this guide is gone; regenerate the guide: cicerone generate <target> --force").
 10. Without an agent call, the guide is the plan's: `staleSectionIds` are the old guide's stale sections that still exist, and under `--no-agent` the plan's too. `update.agent` is false under `--no-agent`, and also when nothing needed rewriting and the old guide was itself written without the agent; true otherwise. A `--no-agent` refresh whose sections all lost their lines has no guide to write: `usage`, naming `generate <target> --force`.
 11. **Carry the notes** (§6): threads and drafts of the old guide into the new guide directory.
 12. Write `fragments.json`, then `guide.json` (the commit marker), then `latest.json` (stage `write`). Emit `done` with the new guide directory. Release the lock.
 
-Steps 3 to 5 write the new head's `change.json`, `ticket.json` and `plan.json` before the lock, `--plan` or not: they are the same for every taker of the head.
+Step 5 writes `plan.json` before the lock. `change.json` and `ticket.json` are written before the lock only by `--plan`, and only when the head has no `change.json` yet, since a `generate` holding the lock may be writing that head with a ticket of its own; an update writes them under the lock, after checking again that its guide is still the latest (a `generate` may have written the new head's guide while it gathered).
 
 The guide written has the old guide's `session` unchanged (same id, same worktree), `changeHead` the new head, `update` set (§7) and an `inputHash` computed as `generate` would for this head from `guide.requested` (§7), so a later `generate` without `--force` finds it and does not start over.
 
@@ -125,7 +125,7 @@ So a line added inside a section's block joins that section, a line added at its
 `changedSections(before, after)`, over two `fragments.json` contents: for each section id, the set of its fragments' `lineKeys`. It returns `changed`, the ids in `after` whose set differs from `before`'s or that `before` lacks, and `removed`, the ids only in `before`. Tool sections are not sections and are never listed.
 
 - `RefreshPlan.staleSectionIds` = `changed` and `removed` for the rebased draft, which has only old ids, with blank lines' keys left out of both sides: a blank line explains nothing, so it never makes a section stale or calls the agent.
-- `Guide.update.changedSectionIds` = `changed` for the guide as written, blank lines left out the same way, so it includes sections the agent added.
+- `Guide.update.changedSectionIds` = `changed` for the guide as written, blank lines left out the same way, so it includes sections the agent added, and the `removed` ids that are still sections of the guide (a section that lost every line).
 - `Guide.staleSectionIds` keeps its meaning: sections whose lines changed and whose prose was not rewritten. Empty after an agent call.
 
 ### 3.4 Prompt — `prompts/refreshPrompt.ts`
@@ -150,7 +150,9 @@ So a line added inside a section's block joins that section, a line added at its
 
 `keepUnstale(reply, rebased, staleIds): GuideDraft`, pure. Every section of the rebased draft that is not stale replaces the reply's section of that id whole, and is added at the end when the reply left it out; its `uses` lose any id the result no longer has, since no repair round can change a section the reply may not change. Stale and new sections, the summary, the ordering and the ticket check are the reply's.
 
-A section whose lines did not change is therefore the same after an update, apart from its line numbers, whatever the reply says. Lines the reply gave to such a section come back as `uncovered` and go to a repair round like any other.
+`keptLines(fragments, staleIds, changeSet): Pins`, pure, over the plan's settled fragments: each line an unstale section owns, pinned to it. `guideProblems` and `allocateLines` take the pins: a pinned line goes to its section whatever range of the reply also claims it, and a pinned section claims no other line apart from a blank one (blank lines do not count for staleness either).
+
+A section whose lines did not change is therefore the same after an update, apart from its line numbers, whatever the reply says, and owns exactly the lines it owned: a stale or new range that widens over them, at any importance, gets the rest of its lines only. Lines the reply gave to such a section, and a line the reply let go that only an unstale section's range still covers, come back as `uncovered` and go to a repair round like any other.
 
 ### 3.6 Events and errors
 
@@ -181,10 +183,10 @@ The verdict is always an argument, never read from a file: what is posted is wha
 4. Take the change's lock (§5), else `busy`.
 5. `gh api repos/<o>/<r>/pulls/<n> --jq .head.sha` (REST, as `prs`). A head other than `guide.changeHead` is `stale-guide`: "the pull request has new commits; update the guide, then submit".
 6. Stage `submit`: `gh api repos/<o>/<r>/pulls/<n>/reviews --method POST --input - --jq '{id, url: .html_url}'`, with `{ commit_id: changeHead, event, body, comments }` on stdin. `event` is `APPROVE`, `REQUEST_CHANGES` or `COMMENT`.
-7. Append a `PostedReview` to `<guideDir>/reviews.json` (§7). Emit one `draft-not-posted` warning per draft without lines whose `quoted` is false: one that was never put into the summary (§9.5), as when `submit` is run from a terminal. Emit `done` with `reviewUrl`. Release the lock.
+7. Append a `PostedReview` to `<guideDir>/reviews.json` (§7), with the summary it posted as `body`, so the app can tell the posted summary's quoted blocks from drafts it still holds. Emit one `draft-not-posted` warning per draft without lines whose `quoted` is false: one that was never put into the summary (§9.5), as when `submit` is run from a terminal. Emit `done` with `reviewUrl`. Release the lock.
 
 - `commit_id` pins the review to the head that was read, so a push between steps 5 and 6 cannot move an approval onto unread code.
-- A failure of step 6 is `external` with GitHub's own message (a 422 for approving one's own pull request, a pending review left on GitHub, a line GitHub does not accept). Nothing is recorded and the drafts stay.
+- A failure of step 6 is `external` with GitHub's own message (a 422 for approving one's own pull request, a pending review left on GitHub, a line GitHub does not accept): gh's stderr without its `gh: ` prefix and without the command line, its lines joined as `<status>: <reason>; <reason>`, e.g. "Unprocessable Entity (HTTP 422): Can not approve your own pull request". Nothing is recorded and the drafts stay.
 - The review is posted before it is recorded. A crash between the two leaves the drafts in place; posting again duplicates the comments on GitHub. Accepted for the POC: GitHub has no idempotency key for reviews.
 - Read state plays no part. Whether to post with fragments unread is the reviewer's choice, shown in the dialog (§9.5).
 
@@ -218,7 +220,7 @@ A selection that crosses sides (deleted lines and their replacement) is one comm
 
 ## 6. Carrying threads and drafts
 
-`guide/carryThread.ts` and `guide/carryDraft.ts`, both pure, called by `refresh` and by `generate` when it writes the first guide for a head and the change's previous latest guide has notes. `generate --force` on a head that already has a guide carries nothing: the notes are there. The old guide's files are never changed.
+`guide/carryThread.ts` and `guide/carryDraft.ts`, both pure, called by `refresh` and by `generate` when it writes the first guide for a head and the change's previous latest guide has notes. `generate --force` on a head that already has a guide carries nothing, since the notes are there, but their sections may not be: before writing, each note in the head's directory is given (`reassignNote`, in `carryThread.ts`) the section that now owns the first changed line of its lines; else its own section when the new guide has it; else the first section, in reading order, with lines in the file of its lines or its `origin`; else the section that now owns the first line its section owned in the replaced `fragments.json`; else the guide's first section. Its lines and `origin` are unchanged. The old guide's files are never changed.
 
 | Note                           | Carried as                                                                                                                                                                                                             |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -302,6 +304,7 @@ export const PostedReview = z.strictObject({
   verdict: z.enum(ReviewVerdict),
   commitId: sha,
   draftIds: z.array(z.string()), // the drafts posted as line comments
+  body: z.string().default(''), // the summary posted; '' in a file written before it was recorded
   at: z.iso.datetime()
 });
 export const ReviewLog = z.strictObject({ reviews: z.array(PostedReview) });
@@ -762,3 +765,4 @@ Numbering continues qa-architecture.md's.
 | 64  | (owner, 2026-12-02) A draft whose lines changed is added to the review's summary as a quoted block, once; `DraftComment` gains `quoted`; `submit`'s `draft-not-posted` warning is only for one never quoted (replaces "kept and not posted")                                                                                                                                                     | The owner: not silently left out                                                                                                                    |
 | 65  | (owner, 2026-12-02) `Config` gains `newCommitCheckMinutes` (1 to 60, default 5, `null` for only on opening); `refresh` asks for a PR's head with one REST call before it gathers                                                                                                                                                                                                                 | The owner wants the interval adjustable down to a minute; one call per check is what keeps that inside GitHub's limits                              |
 | 66  | (owner, 2026-12-02) After a gone session an update offers "Write a new guide" and "Update without the agent"; `GuideUpdate` gains `agent`, and a guide with `agent` false shows a standing banner, a disabled Ask with its reason, and "Write a new guide" beside both. M4's "Regenerate guide" becomes the same background run (amends qa-architecture §5's error row, which left for Progress) | The owner: both paths, with the way back to a full guide always one click away                                                                      |
+| 67  | An unstale section's lines are pinned in a refresh's problems and allocation (`keptLines`), the old guide's stale sections join the stale set, `PostedReview` gains `body`, and `generate --force` in place moves notes to the sections that own their lines now (M5 review fixes)                                                                                                               |

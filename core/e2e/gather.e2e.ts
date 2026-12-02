@@ -458,6 +458,33 @@ describe('gather', () => {
     expect(run.events.filter((event) => event.kind === 'done')).toEqual([]);
   });
 
+  it('exits 4 naming gh when gh cannot be started', async () => {
+    const run = await runCicerone(['gather', PR_URL, '--events'], {
+      scenario: 'gather-pr',
+      vars: fixture.vars,
+      cwd: fixture.repoDir,
+      unrunnable: ['gh']
+    });
+
+    expect(run.exitCode, `stdout: ${run.stdout}\nstderr: ${run.stderr}`).toBe(4);
+    expect(run.events.at(-1)).toEqual({
+      kind: 'error',
+      code: 'external',
+      message: 'could not start gh (EACCES); check that gh can be run'
+    });
+  });
+
+  it('exits 4 naming the call when gh pr view prints something other than JSON', async () => {
+    const run = await gather([PR_URL, '--events'], { scenario: 'gather-pr-garbled' });
+
+    expect(run.exitCode, `stdout: ${run.stdout}\nstderr: ${run.stderr}`).toBe(4);
+    expect(run.events.at(-1)).toEqual({
+      kind: 'error',
+      code: 'external',
+      message: `gh pr view ${PR_URL} printed something other than GitHub's JSON; run again, and update gh if it keeps happening`
+    });
+  });
+
   it('an unrecorded call fails the run', async () => {
     const error = await gather([PR_URL], { scenario: 'gather-pr-unrecorded-issue' }).then(
       () => new Error('expected the harness to throw'),

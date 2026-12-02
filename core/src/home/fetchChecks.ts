@@ -4,6 +4,7 @@ import type { ChangeSource } from '../schema/ChangeSet.js';
 import { ChecksState, PrState } from '../schema/HomeData.js';
 import { classifyGhFailure } from './classifyGhFailure.js';
 import type { ListedPr } from './joinRows.js';
+import { parseGhJson } from '../runners/parseGhJson.js';
 import { queueGh } from './queueGh.js';
 
 type Fresh = Pick<ListedPr, 'isDraft' | 'checks' | 'conflicts'>;
@@ -89,8 +90,14 @@ async function fetchBatch(rows: OpenPr[]): Promise<[string, Fresh][]> {
   if (result.stdout.trim() === '') {
     return [];
   }
-  const { data } = GhReply.parse(JSON.parse(result.stdout));
-  return Object.values(data ?? {}).flatMap((entry) => {
+  const reply = parseGhJson(result.stdout, GhReply);
+  if (reply === null) {
+    process.stderr.write(
+      `could not read checks: gh printed ${result.stdout.length} bytes that are not GitHub's JSON\n`
+    );
+    return [];
+  }
+  return Object.values(reply.data ?? {}).flatMap((entry) => {
     const pr = entry?.pullRequest;
     if (!pr) {
       return [];
