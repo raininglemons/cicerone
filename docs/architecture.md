@@ -204,6 +204,8 @@ Designed in [qa-architecture.md](./qa-architecture.md) §2, which replaces the s
 
 ### `refresh <guide>` (M5)
 
+Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md), which replaces the sketch below.
+
 1. Read the old `guide.json`, `fragments.json`, `change.json`.
 2. `gather` at the current head (the worktree is moved to it, §3). Same head → `done`, nothing written.
 3. `changedPaths` → `rebaseRanges` → the deterministic half of `validateAndRepair` (no agent call) → `buildFragments` → `checkCoverage` → `staleSections`.
@@ -211,6 +213,8 @@ Designed in [qa-architecture.md](./qa-architecture.md) §2, which replaces the s
 5. Write `fragments.json`, `guide.json`, then `latest.json`, in the new head directory. Emit `done`. Read state needs no step: it is per change and per line (§5.10).
 
 ### `submit <guide> --verdict <v>` (M5)
+
+Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md), which replaces the sketch below.
 
 1. Read `guide.json`, `change.json`, `drafts.json` (app-written; its schema `ReviewDraft` is added in M5). Refuse (`USAGE`) for a `branch` source.
 2. Refuse (`STALE_GUIDE`) when `gh pr view --json headRefOid` no longer equals `changeHead`: comments would land on the wrong lines.
@@ -471,6 +475,8 @@ At most 4 agent calls. What is persisted is always the output of a `deriveOrder`
 | `criterion-missing`                          | An entry is added with verdict `unclear` and the note "Not assessed."                       |
 
 ### 5.10 Staleness and read state across heads (M5)
+
+Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md), which replaces the sketch below.
 
 Given the old and new `ChangeSet`:
 
