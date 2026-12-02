@@ -38,6 +38,7 @@ export const Config = z.strictObject({
       { provider: AgentProvider.CLAUDE, model: 'sonnet' },
       { provider: AgentProvider.CODEX, model: null }
     ]),
-  repos: z.record(RepoKey, z.string().refine(isAbsolute, 'must be an absolute path')).default({})
+  repos: z.record(RepoKey, z.string().refine(isAbsolute, 'must be an absolute path')).default({}),
+  newCommitCheckMinutes: z.int().min(1).max(60).nullable().default(5)
 });
 export type Config = z.infer<typeof Config>;

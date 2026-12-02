@@ -15,7 +15,8 @@ describe('Config', () => {
         { provider: AgentProvider.CLAUDE, model: 'sonnet' },
         { provider: AgentProvider.CODEX, model: null }
       ],
-      repos: {}
+      repos: {},
+      newCommitCheckMinutes: 5
     });
   });
 

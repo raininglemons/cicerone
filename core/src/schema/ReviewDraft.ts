@@ -15,6 +15,7 @@ export const DraftComment = z.strictObject({
   sectionId: z.string().min(1),
   lines: z.array(LineSpan).max(2),
   origin: NoteOrigin.nullable(),
+  quoted: z.boolean().default(false),
   body: z.string().min(1).max(65536),
   at: z.iso.datetime()
 });

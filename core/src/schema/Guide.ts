@@ -23,6 +23,7 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/);
 export const GuideUpdate = z.strictObject({
   fromHead: sha,
   changedSectionIds: z.array(z.string()),
+  agent: z.boolean().default(true),
   at: z.iso.datetime()
 });
 export type GuideUpdate = z.infer<typeof GuideUpdate>;

@@ -45,6 +45,7 @@ it('prints the defaults without writing a file when there is none', async () => 
 
   expect(report.path).toBe(configFile);
   expect(report.config.agentChoices).toEqual(DEFAULT_CHOICES);
+  expect(report.config.newCommitCheckMinutes).toBe(5);
   expect(existsSync(configFile)).toBe(false);
 });
 
@@ -55,7 +56,12 @@ it('--init writes every default to an absent file and prints its path', async ()
   expect(report.path).toBe(configFile);
   const written: unknown = JSON.parse(await readFile(configFile, 'utf8'));
   expect(written).toEqual(Config.parse({}));
-  expect(written).toMatchObject({ watchedRepos: [], agentChoices: DEFAULT_CHOICES, repos: {} });
+  expect(written).toMatchObject({
+    watchedRepos: [],
+    agentChoices: DEFAULT_CHOICES,
+    repos: {},
+    newCommitCheckMinutes: 5
+  });
   expect(report.config).toEqual(written);
   expect(run.calls).toEqual([]);
 });
@@ -73,14 +79,25 @@ it('--init leaves an edited file byte-identical and reports its values', async (
   expect(report.config.agent.model).toBe('sonnet');
 });
 
+it.each([1, null])('reports an edited newCommitCheckMinutes of %s as written', async (minutes) => {
+  await mkdir(home, { recursive: true });
+  await writeFile(configFile, `${JSON.stringify({ newCommitCheckMinutes: minutes })}\n`);
+
+  expect(reportOf(await config([])).config.newCommitCheckMinutes).toBe(minutes);
+});
+
 it.each([
   ['{ "watchedRepos": ["not a repo"] }\n', 'watchedRepos.0: not a repo is not a repository'],
   [
     '{ "repos": { "gitlab:acme/widgets": "/src/widgets" } }\n',
     'repos.gitlab:acme/widgets: gitlab:acme/widgets names the unknown host gitlab; accepted hosts: github'
+  ],
+  [
+    '{ "newCommitCheckMinutes": 0 }\n',
+    'newCommitCheckMinutes: Too small: expected number to be >=1'
   ]
 ])(
-  'an invalid repo key exits 2 naming the file and the key, and --init keeps the file',
+  'an invalid value exits 2 naming the file and the key, and --init keeps the file',
   async (invalid, reason) => {
     await mkdir(home, { recursive: true });
     await writeFile(configFile, invalid);

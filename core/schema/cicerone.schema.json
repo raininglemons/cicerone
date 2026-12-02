@@ -638,6 +638,10 @@
             "type": "string"
           }
         },
+        "agent": {
+          "default": true,
+          "type": "boolean"
+        },
         "at": {
           "type": "string",
           "format": "date-time",
@@ -1164,6 +1168,10 @@
             }
           ]
         },
+        "quoted": {
+          "default": false,
+          "type": "boolean"
+        },
         "body": {
           "type": "string",
           "minLength": 1,
@@ -1587,6 +1595,19 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "newCommitCheckMinutes": {
+          "default": 5,
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
