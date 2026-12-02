@@ -18,6 +18,7 @@ import { PROMPT_VERSION } from '../prompts/promptVersion.js';
 import { repairPrompt } from '../prompts/repairPrompt.js';
 import type { AgentSession } from '../schema/AgentSession.js';
 import type { ChangeSet } from '../schema/ChangeSet.js';
+import type { AgentConfig } from '../schema/Config.js';
 import { ErrorCode, EventKind, Stage, WarningCode } from '../schema/Event.js';
 import type { Fragment } from '../schema/Fragment.js';
 import type { Guide } from '../schema/Guide.js';
@@ -34,8 +35,11 @@ type Context = {
   changeSet: ChangeSet;
   ticket: Ticket | null;
   inputHash: string;
+  requested: AgentConfig;
   guideDir: string;
   emit: Emit;
+  // refresh puts back the sections the reply may not change
+  adjust?: (reply: GuideDraft) => GuideDraft;
 };
 
 type Checked = {
@@ -63,14 +67,14 @@ export async function validateAndRepair(
   session: AgentSession,
   ctx: Context
 ): Promise<{ guide: Guide; fragments: Fragment[] }> {
-  const { adapter, changeSet, ticket, emit } = ctx;
+  const { adapter, changeSet, emit } = ctx;
   const debugDir = join(ctx.guideDir, 'debug');
   await rm(debugDir, { recursive: true, force: true });
   let current = reply;
   for (let round = 0; ; round += 1) {
     await writeJson(join(debugDir, `round-${round}.json`), z.unknown(), current);
     emit({ kind: EventKind.PROGRESS, stage: Stage.VALIDATE, message: `checking reply ${round}` });
-    const checked = check(current, changeSet, ticket);
+    const checked = check(current, ctx);
     if (checked.problems.length === 0 || round === MAX_REPAIRS) {
       return finish(checked, session, ctx);
     }
@@ -92,12 +96,13 @@ export async function validateAndRepair(
   }
 }
 
-function check(reply: unknown, changeSet: ChangeSet, ticket: Ticket | null): Checked {
+function check(reply: unknown, { changeSet, ticket, adjust }: Context): Checked {
   const parsed = GuideDraft.safeParse(reply);
   if (!parsed.success) {
     return { draft: null, clamped: [], brokenEdges: [], problems: [schemaProblem(parsed.error)] };
   }
-  const { draft: inHunks, clamped } = clampRanges(parsed.data, changeSet);
+  const adjusted = adjust ? adjust(parsed.data) : parsed.data;
+  const { draft: inHunks, clamped } = clampRanges(adjusted, changeSet);
   const draft = absorbBlankLines(inHunks, changeSet);
   const { brokenEdges } = deriveOrder(draft.sections);
   return { draft, clamped, brokenEdges, problems: guideProblems(draft, changeSet, ticket) };
@@ -106,7 +111,7 @@ function check(reply: unknown, changeSet: ChangeSet, ticket: Ticket | null): Che
 function finish(
   { draft, clamped, brokenEdges, problems }: Checked,
   session: AgentSession,
-  { changeSet, ticket, inputHash, emit }: Context
+  { changeSet, ticket, inputHash, requested, emit }: Context
 ): { guide: Guide; fragments: Fragment[] } {
   if (draft === null) {
     throw new CiceroneError(
@@ -148,7 +153,9 @@ function finish(
       droppedRanges: settled.dropped,
       brokenEdges,
       unexplainedLines: uncovered.length
-    }
+    },
+    requested,
+    update: null
   };
   return { guide, fragments };
 }

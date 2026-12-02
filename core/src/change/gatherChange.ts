@@ -1,8 +1,14 @@
+import { CiceroneError } from '../errors/CiceroneError.js';
+import { assignLineKeys } from '../guide/assignLineKeys.js';
 import { runGit } from '../runners/runGit.js';
+import type { ChangedFile } from '../schema/ChangedFile.js';
 import type { ChangeSet, Commit } from '../schema/ChangeSet.js';
+import { DiffLineKind } from '../schema/DiffLine.js';
+import { ErrorCode } from '../schema/Event.js';
 import type { ResolvedChange } from './ChangeSource.js';
 import { parseDiff } from './parseDiff.js';
 import { parseNameStatus } from './parseNameStatus.js';
+import { previousChange } from './previousChange.js';
 
 const UNIT = '\x1f';
 const RECORD = '\x1e';
@@ -45,6 +51,9 @@ export async function gatherChange(resolved: ResolvedChange, repoDir: string): P
     `${baseSha}..${headSha}`
   ]);
 
+  const previous = await previousChange(resolved.source, headSha);
+  const files = assignLineKeys(previous, parseDiff(patch, parseNameStatus(nameStatus)), headSha);
+  checkKeys(files);
   return {
     source: resolved.source,
     baseSha,
@@ -53,9 +62,25 @@ export async function gatherChange(resolved: ResolvedChange, repoDir: string): P
     title: resolved.title,
     body: resolved.body,
     comments: resolved.comments,
-    files: parseDiff(patch, parseNameStatus(nameStatus)),
+    files,
     commits: parseLog(log)
   };
+}
+
+function checkKeys(files: ChangedFile[]): void {
+  const changedCount = (file: ChangedFile) =>
+    file.hunks.flatMap((hunk) => hunk.lines).filter((line) => line.kind !== DiffLineKind.CTX)
+      .length;
+  const wrong = files.find((file) => file.lineKeys.length !== Math.max(changedCount(file), 1));
+  const keys = files.flatMap((file) => file.lineKeys);
+  if (wrong === undefined && new Set(keys).size === keys.length) {
+    return;
+  }
+  const where = wrong === undefined ? 'a key is given twice' : wrong.path;
+  throw new CiceroneError(
+    ErrorCode.INVARIANT,
+    `line keys are not one per changed line, each once (${where}); nothing was written; please report this`
+  );
 }
 
 function parseLog(log: string): Commit[] {

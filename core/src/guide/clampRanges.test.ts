@@ -11,6 +11,7 @@ import type { LineSpan } from '../schema/LineSpan.js';
 import { SectionRole } from '../schema/Section.js';
 import { Verdict } from '../schema/TicketCheck.js';
 import { clampRanges } from './clampRanges.js';
+import { assignLineKeys } from './assignLineKeys.js';
 
 const patch = `diff --git a/src/pool.ts b/src/pool.ts
 index 1111111..2222222 100644
@@ -37,9 +38,13 @@ const changeSet: ChangeSet = {
   headRef: 'feat',
   title: '',
   body: '',
-  files: parseDiff(patch, [
-    { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false }
-  ]),
+  files: assignLineKeys(
+    null,
+    parseDiff(patch, [
+      { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false }
+    ]),
+    'b'.repeat(40)
+  ),
   commits: [],
   comments: []
 };

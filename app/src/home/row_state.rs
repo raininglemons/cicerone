@@ -152,7 +152,8 @@ mod tests {
                 "sectionCount": 4,
                 "criteriaMet": 0,
                 "criteriaTotal": 0,
-                "commitsBehind": null
+                "commitsBehind": null,
+                "review": null
             }
         });
         for (key, value) in changes.as_object().unwrap() {

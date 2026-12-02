@@ -14,6 +14,7 @@ export enum Stage {
   CLONE = 'clone',
   DIFF = 'diff',
   TICKET = 'ticket',
+  MATCH = 'match',
   WORKTREE = 'worktree',
   AGENT = 'agent',
   VALIDATE = 'validate',
@@ -27,7 +28,10 @@ export enum WarningCode {
   CRITERIA_FIELD_MISSING = 'criteria-field-missing',
   UNEXPLAINED_LINES = 'unexplained-lines',
   DIFF_SUMMARISED = 'diff-summarised',
-  CITATION_UNLINKED = 'citation-unlinked'
+  CITATION_UNLINKED = 'citation-unlinked',
+  THREAD_LEFT_BEHIND = 'thread-left-behind',
+  DRAFT_LEFT_BEHIND = 'draft-left-behind',
+  DRAFT_NOT_POSTED = 'draft-not-posted'
 }
 
 export enum ErrorCode {

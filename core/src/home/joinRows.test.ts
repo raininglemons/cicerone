@@ -55,7 +55,8 @@ const guide = (id: string, generatedAt: string): GuideOnDisk => ({
     model: 'opus',
     sectionCount: 3,
     criteriaMet: 1,
-    criteriaTotal: 2
+    criteriaTotal: 2,
+    review: null
   }
 });
 

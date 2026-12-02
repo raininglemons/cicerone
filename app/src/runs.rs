@@ -153,7 +153,7 @@ fn step_of(stage: Stage, wrote_guide: bool) -> Option<usize> {
     match stage {
         Stage::Resolve | Stage::Clone | Stage::Diff => Some(0),
         Stage::Ticket => Some(1),
-        Stage::Worktree => Some(2),
+        Stage::Match | Stage::Worktree => Some(2),
         Stage::Write if !wrote_guide => Some(2),
         Stage::Agent => Some(3),
         Stage::Validate | Stage::Repair => Some(4),

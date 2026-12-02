@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentSession } from './AgentSession.js';
+import { AgentConfig } from './Config.js';
 import { GuideDraft } from './GuideDraft.js';
 import { LineSpan } from './LineSpan.js';
 
@@ -17,8 +18,17 @@ export const GuideValidation = z.strictObject({
 });
 export type GuideValidation = z.infer<typeof GuideValidation>;
 
+const sha = z.string().regex(/^[0-9a-f]{40}$/);
+
+export const GuideUpdate = z.strictObject({
+  fromHead: sha,
+  changedSectionIds: z.array(z.string()),
+  at: z.iso.datetime()
+});
+export type GuideUpdate = z.infer<typeof GuideUpdate>;
+
 export const Guide = GuideDraft.extend({
-  changeHead: z.string().regex(/^[0-9a-f]{40}$/),
+  changeHead: sha,
   ticketKey: z.string().nullable(),
   session: AgentSession,
   promptVersion: z.int().positive(),
@@ -26,6 +36,8 @@ export const Guide = GuideDraft.extend({
   generatedAt: z.iso.datetime(),
   order: ReadingOrder,
   staleSectionIds: z.array(z.string()),
-  validation: GuideValidation
+  validation: GuideValidation,
+  requested: AgentConfig,
+  update: GuideUpdate.nullable()
 });
 export type Guide = z.infer<typeof Guide>;

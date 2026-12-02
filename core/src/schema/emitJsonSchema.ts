@@ -12,15 +12,19 @@ import { DoctorReport, ToolReport } from './DoctorReport.js';
 import { ErrorCodeSchema, Event, StageSchema, WarningCodeSchema } from './Event.js';
 import { Fragment } from './Fragment.js';
 import { FragmentSet } from './FragmentSet.js';
-import { Guide } from './Guide.js';
+import { Guide, GuideUpdate } from './Guide.js';
 import { GuideDraft } from './GuideDraft.js';
 import { HomeData, HomeRow, ListStatus } from './HomeData.js';
 import { Hunk } from './Hunk.js';
 import { LatestGuide } from './LatestGuide.js';
 import { LineRange } from './LineRange.js';
 import { LineSpan } from './LineSpan.js';
+import { NoteOrigin } from './NoteOrigin.js';
 import { ReadState } from './ReadState.js';
+import { RefreshPlan } from './RefreshPlan.js';
 import { RepoHostSchema } from './RepoRef.js';
+import { DraftComment, ReviewDraft, ReviewVerdictSchema } from './ReviewDraft.js';
+import { PostedReview, ReviewLog } from './ReviewLog.js';
 import { Section } from './Section.js';
 import { Thread, ThreadMessage } from './Thread.js';
 import { Ticket } from './Ticket.js';
@@ -38,13 +42,21 @@ const SHARED = {
   Section,
   TicketCheck,
   AgentSession,
+  GuideUpdate,
   Guide,
   Fragment,
   FragmentSet,
   ReadState,
+  NoteOrigin,
   ThreadMessage,
   Thread,
   AskRequest,
+  RefreshPlan,
+  ReviewVerdict: ReviewVerdictSchema,
+  DraftComment,
+  ReviewDraft,
+  PostedReview,
+  ReviewLog,
   Stage: StageSchema,
   WarningCode: WarningCodeSchema,
   ErrorCode: ErrorCodeSchema,

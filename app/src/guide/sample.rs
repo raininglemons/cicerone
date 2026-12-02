@@ -78,6 +78,8 @@ fn guide() -> Value {
         "validation": {
             "clampedRanges": [], "droppedRanges": [], "brokenEdges": [], "unexplainedLines": 0,
         },
+        "requested": { "provider": "claude", "model": null, "effort": null },
+        "update": null,
     })
 }
 
@@ -85,7 +87,7 @@ fn change() -> Value {
     let file = |path: &str, old: Value, status: &str, binary: bool| {
         json!({
             "path": path, "oldPath": old, "status": status, "isBinary": binary,
-            "hunks": [], "patchFingerprint": "p",
+            "hunks": [], "patchFingerprint": "p", "lineKeys": [format!("{path}#1")],
         })
     };
     json!({

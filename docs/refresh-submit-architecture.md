@@ -33,7 +33,7 @@ Replaces architecture §5.2's `lineKeys` rule and its known limit. No migration:
 
 ### 2.1 Where keys live
 
-`ChangedFile` gains `lineKeys`: one key per changed line in file order, or exactly one for a lineless file. `gatherChange` fills it, so every `change.json` carries its keys and `guide/lineKeys.ts` becomes a read of the field. `Fragment.lineKeys`, `Fragment.key`, `checkCoverage` and the app are unchanged: they already take keys as given. `gatherChange` checks the result (one key per changed line, no key twice in the `ChangeSet`) and fails with `INVARIANT` otherwise.
+`ChangedFile` gains `lineKeys`: one key per changed line in file order, or exactly one for a lineless file. `parseDiff` returns files without keys and `gatherChange` fills them from `previousChange` (§2.2), so every `change.json` carries its keys and `guide/lineKeys.ts` becomes a read of the field. `Fragment.lineKeys`, `Fragment.key`, `checkCoverage` and the app are unchanged: they already take keys as given. `gatherChange` checks the result (one key per changed line, no key twice in the `ChangeSet`) and fails with `INVARIANT` otherwise.
 
 ### 2.2 The previous head — `change/previousChange.ts`
 
@@ -59,7 +59,7 @@ Context lines are what make this right. With `}` added to one function and an id
 `assignLineKeys(previous, files, headSha)`, pure:
 
 1. A changed line paired with a changed line of the previous head takes that line's key.
-2. Any other changed line gets a fresh key: the first 32 hex characters of sha256 of `path ⏎ token ⏎ n ⏎ headSha`, with `n` the smallest number from 0 whose key is not already in the `ChangeSet`.
+2. Any other changed line gets a fresh key: the first 32 hex characters of sha256 of `path ⏎ token ⏎ n ⏎ headSha`, with `n` the smallest number from 0 whose key is not already in the `ChangeSet` or in the previous head's.
 3. A lineless file keeps the key of its paired file when both are lineless with equal fingerprints; otherwise its key is the hash of `path ⏎ patchFingerprint ⏎ headSha`.
 
 - **The carry-over, fixed.** A line added above an identical line pairs with nothing and gets a fresh key; every other line keeps its own.
@@ -95,7 +95,7 @@ cicerone refresh <guide> [--plan | --no-agent] [--events] [--lifeline]
 6. `--plan` → `done` with `guideDir` the old guide's and `headSha` the new head. Stop.
 7. **Take the change's lock** (§5), else `busy`.
 8. **Move the worktree** to the new head (`ensureWorktree`; stage `worktree`).
-9. **The agent**, when the plan has stale sections or unplaced lines and `--no-agent` is absent (stage `agent`): `adapter.resume({ sessionId: old.session.sessionId, worktree, model, effort, prompt: refreshPrompt(…), schema: guideDraftJsonSchema() })`, then `validateAndRepair` (architecture §5.9) with one addition: each parsed reply first passes through `keepUnstale` (§3.5). A `SESSION_GONE` is reworded as `ask` rewords it ("the session that wrote this guide is gone; regenerate the guide: cicerone generate <target> --force").
+9. **The agent**, when the plan has stale sections or unplaced lines and `--no-agent` is absent (stage `agent`): `adapter.resume({ sessionId: old.session.sessionId, worktree, model, effort, prompt: refreshPrompt(…), schema: guideDraftJsonSchema() })`, then `validateAndRepair` (architecture §5.9) with one addition: each parsed reply first passes through `keepUnstale` (§3.5), given as its context's `adjust`. A `SESSION_GONE` is reworded as `ask` rewords it ("the session that wrote this guide is gone; regenerate the guide: cicerone generate <target> --force").
 10. Without an agent call, the guide is the plan's: `staleSectionIds` is empty when nothing was stale, and the plan's stale sections that still exist under `--no-agent`. `update.agent` is false under `--no-agent` and true otherwise, also when nothing needed rewriting.
 11. `citationProblems` → `unlinkCitations`, as `generate`.
 12. **Carry the notes** (§6): threads and drafts of the old guide into the new guide directory.

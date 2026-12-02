@@ -13,12 +13,13 @@ type Command = { run: (argv: string[], emit: Emit) => Promise<void> };
 
 const generate = (): Promise<Command> => import('./commands/generate.js');
 const ask = (): Promise<Command> => import('./commands/ask.js');
+const refresh = (): Promise<Command> => import('./commands/refresh.js');
 
 const COMMANDS = new Map<string, () => Promise<Command>>([
   ['gather', () => import('./commands/gather.js')],
   ['generate', generate],
   ['ask', ask],
-  ['refresh', () => import('./commands/refresh.js')],
+  ['refresh', refresh],
   ['submit', () => import('./commands/submit.js')],
   ['prs', () => import('./commands/prs.js')],
   ['doctor', () => import('./commands/doctor.js')],
@@ -35,15 +36,16 @@ const USAGE = `usage:
                              [--force] [--events | --json] [--lifeline]
   cicerone ask      <guide> --section ID [--lines PATH:A-B[:old]]... --thread ID
                              [--events] [--lifeline]
-  cicerone refresh  <guide> [--events]
+  cicerone refresh  <guide> [--plan | --no-agent] [--events] [--lifeline]
   cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
   cicerone prs      --json [--cached]
   cicerone doctor   --json
   cicerone config   --json [--init]
 
 <target> is a GitHub PR URL or base..head; <guide> is a guide directory or a <target>.
-ask reads the question from stdin. With --lifeline, generate and ask cancel when their stdin
-closes, and ask's question is the first stdin line as {"question": "..."}.
+ask reads the question from stdin. With --lifeline, generate, refresh and ask cancel when their
+stdin closes, and ask's question is the first stdin line as {"question": "..."}.
+refresh --plan writes what would change and runs no agent; --no-agent marks stale sections.
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -55,7 +57,7 @@ async function main(argv: string[]): Promise<number> {
   const named = COMMANDS.get(first);
   const load = named ?? generate;
   const args = named ? rest : argv;
-  const hasLifeline = (load === generate || load === ask) && args.includes(LIFELINE);
+  const hasLifeline = [generate, ask, refresh].includes(load) && args.includes(LIFELINE);
   const sink = eventSink(argv.includes('--events') ? SinkMode.EVENTS : SinkMode.HUMAN);
   let isOver = false;
   const emit: Emit = (event) => {

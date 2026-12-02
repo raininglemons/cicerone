@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { ChangedFile } from '../schema/ChangedFile.js';
+import type { UnkeyedFile } from '../schema/ChangedFile.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
 import { lineToken } from './lineToken.js';
 
 export function patchFingerprint(
-  file: Omit<ChangedFile, 'patchFingerprint'>,
+  file: Omit<UnkeyedFile, 'patchFingerprint'>,
   header: { oldBlob: string; newBlob: string; modeChange: string }
 ): string {
   const body = file.isBinary

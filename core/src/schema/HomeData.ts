@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ChangeSource } from './ChangeSet.js';
 import { AgentProviderSchema } from './Config.js';
+import { ReviewVerdictSchema } from './ReviewDraft.js';
 
 export enum HomeList {
   REVIEW_REQUESTED = 'review-requested',
@@ -37,7 +38,10 @@ export const GuideSummary = z.strictObject({
   criteriaMet: z.int().nonnegative(),
   criteriaTotal: z.int().nonnegative(),
   // null when the PR head equals headSha, is unknown, or does not descend from it
-  commitsBehind: z.int().positive().nullable()
+  commitsBehind: z.int().positive().nullable(),
+  review: z
+    .strictObject({ verdict: ReviewVerdictSchema, at: z.iso.datetime(), url: z.string() })
+    .nullable()
 });
 export type GuideSummary = z.infer<typeof GuideSummary>;
 

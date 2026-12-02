@@ -43,7 +43,7 @@ fn open_answered(fixture: &Fixture, answer: &str) -> Rt {
     fs::create_dir_all(&threads).unwrap();
     let at = "2026-12-02T10:00:00.000Z";
     let thread = json!({
-        "id": "t-md", "sectionId": SECTION, "lines": [], "provider": "claude",
+        "id": "t-md", "sectionId": SECTION, "lines": [], "origin": null, "provider": "claude",
         "guideSessionId": session, "sessionId": "f04c1a2e-3b4d-4e5f-8a6b-7c8d9e0f1a2b",
         "createdAt": at,
         "messages": [

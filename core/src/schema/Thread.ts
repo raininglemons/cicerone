@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentProviderSchema } from './Config.js';
 import { LineSpan } from './LineSpan.js';
+import { NoteOrigin } from './NoteOrigin.js';
 
 export enum ThreadRole {
   USER = 'user',
@@ -18,6 +19,7 @@ export const Thread = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   sectionId: z.string().min(1),
   lines: z.array(LineSpan).max(2),
+  origin: NoteOrigin.nullable(),
   provider: AgentProviderSchema,
   guideSessionId: z.string().min(1),
   sessionId: z.string().min(1),

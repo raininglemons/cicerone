@@ -6,6 +6,7 @@ import { FileStatus } from '../schema/ChangedFile.js';
 import type { Fragment } from '../schema/Fragment.js';
 import { checkCoverage } from './checkCoverage.js';
 import { lineKeys } from './lineKeys.js';
+import { assignLineKeys } from './assignLineKeys.js';
 
 const patch = `diff --git a/src/pool.ts b/src/pool.ts
 index 1111111..2222222 100644
@@ -29,10 +30,14 @@ const changeSet: ChangeSet = {
   headRef: 'feat',
   title: '',
   body: '',
-  files: parseDiff(patch, [
-    { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false },
-    { status: FileStatus.RENAMED, path: 'docs/b.md', oldPath: 'docs/a.md', isTypeChange: false }
-  ]),
+  files: assignLineKeys(
+    null,
+    parseDiff(patch, [
+      { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false },
+      { status: FileStatus.RENAMED, path: 'docs/b.md', oldPath: 'docs/a.md', isTypeChange: false }
+    ]),
+    'b'.repeat(40)
+  ),
   commits: [],
   comments: []
 };

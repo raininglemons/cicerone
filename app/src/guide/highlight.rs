@@ -293,7 +293,7 @@ export function check(x: string) {
             .iter()
             .map(|(path, status, blob)| {
                 json!({ "path": path, "oldPath": null, "status": status, "isBinary": false,
-                    "hunks": [], "patchFingerprint": "f", "headBlob": blob })
+                    "hunks": [], "patchFingerprint": "f", "lineKeys": [path], "headBlob": blob })
             })
             .collect();
         serde_json::from_value(json!({

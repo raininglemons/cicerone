@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { FileStatus } from '../schema/ChangedFile.js';
-import type { ChangedFile } from '../schema/ChangedFile.js';
+import type { UnkeyedFile } from '../schema/ChangedFile.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
 import type { DiffLine } from '../schema/DiffLine.js';
 import { ErrorCode } from '../schema/Event.js';
@@ -30,7 +30,7 @@ function git(cwd: string, args: string[]): string {
   return execFileSync('git', args, { cwd, env, encoding: 'utf8' });
 }
 
-function gitDiff(cwd: string, base: string, head: string): ChangedFile[] {
+function gitDiff(cwd: string, base: string, head: string): UnkeyedFile[] {
   const nameStatus = git(cwd, [
     '-c',
     'core.quotepath=false',
@@ -65,7 +65,7 @@ function write(dir: string, path: string, content: string | Buffer): void {
   writeFileSync(join(dir, path), content);
 }
 
-function diffOf(base: (dir: string) => void, head: (dir: string) => void): ChangedFile[] {
+function diffOf(base: (dir: string) => void, head: (dir: string) => void): UnkeyedFile[] {
   const dir = mkdtempSync(join(root, 'repo-'));
   git(dir, ['init', '-q', '-b', 'main']);
   for (const step of [base, head]) {
@@ -76,9 +76,9 @@ function diffOf(base: (dir: string) => void, head: (dir: string) => void): Chang
   return gitDiff(dir, 'HEAD~1', 'HEAD');
 }
 
-function onlyFile(files: ChangedFile[]): ChangedFile {
+function onlyFile(files: UnkeyedFile[]): UnkeyedFile {
   expect(files).toHaveLength(1);
-  return files[0] as ChangedFile;
+  return files[0] as UnkeyedFile;
 }
 
 const add = (newNo: number, text: string, noEol = false): DiffLine => ({

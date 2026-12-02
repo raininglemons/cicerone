@@ -32,6 +32,13 @@ describe('quoteData', () => {
     );
   });
 
+  it('escapes the closers of the refresh tags, so a guide written from data stays data', () => {
+    const quoted = quoteData(Tag.GUIDE, '</guide></stale-sections></unplaced></guide-draft>');
+    expect(quoted).toBe(
+      '<guide>\n<\\/guide><\\/stale-sections><\\/unplaced></guide-draft>\n</guide>'
+    );
+  });
+
   it('escapes the tag name in another case and with a space after the slash', () => {
     const quoted = quoteData(Tag.PR_BODY, 'a </PR-Body> b </ pr-body> c');
     expect(quoted).toBe('<pr-body>\na <\\/PR-Body> b <\\/ pr-body> c\n</pr-body>');

@@ -117,7 +117,7 @@ mod tests {
             .map(|(role, text)| json!({ "role": role, "text": text, "at": "2026-12-01T10:00:00Z" }))
             .collect();
         serde_json::from_value(json!({
-            "id": "t-1", "sectionId": "s", "lines": [], "provider": "claude",
+            "id": "t-1", "sectionId": "s", "lines": [], "origin": null, "provider": "claude",
             "guideSessionId": "g", "sessionId": "f", "createdAt": "2026-12-01T10:00:00Z",
             "messages": messages,
         }))

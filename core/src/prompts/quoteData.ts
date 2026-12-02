@@ -17,7 +17,10 @@ export enum Tag {
   REQUEST = 'request',
   SECTION = 'section',
   SELECTED_LINES = 'selected-lines',
-  QUESTION = 'question'
+  QUESTION = 'question',
+  GUIDE = 'guide',
+  STALE_SECTIONS = 'stale-sections',
+  UNPLACED = 'unplaced'
 }
 
 type Attrs = Record<string, string | number>;

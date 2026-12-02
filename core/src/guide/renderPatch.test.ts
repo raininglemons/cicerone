@@ -6,6 +6,7 @@ import type { ChangedFile } from '../schema/ChangedFile.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
 import { renderPatch } from './renderPatch.js';
 import { sliceHunks } from './sliceHunks.js';
+import { assignLineKeys } from './assignLineKeys.js';
 
 const patch = `diff --git a/src/pool.ts b/src/pool.ts
 index 1111111..2222222 100644
@@ -60,7 +61,7 @@ const entries: NameStatusEntry[] = [
   { status: FileStatus.DELETED, path: 'src/old.ts', oldPath: null, isTypeChange: false },
   { status: FileStatus.RENAMED, path: 'src/b.ts', oldPath: 'src/a.ts', isTypeChange: false }
 ];
-const files = parseDiff(patch, entries);
+const files = assignLineKeys(null, parseDiff(patch, entries), 'b'.repeat(40));
 
 const reparse = (file: ChangedFile, rendered: string) =>
   parseDiff(rendered, [{ ...file, isTypeChange: false }])[0]!.hunks;
@@ -101,7 +102,8 @@ describe('renderPatch', () => {
       status,
       isBinary: true,
       hunks: [],
-      patchFingerprint: 'f'
+      patchFingerprint: 'f',
+      lineKeys: ['k']
     });
 
     expect(

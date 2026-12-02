@@ -120,6 +120,14 @@
           "type": "string",
           "minLength": 1
         },
+        "lineKeys": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "baseBlob": {
           "anyOf": [
             {
@@ -149,7 +157,8 @@
         "status",
         "isBinary",
         "hunks",
-        "patchFingerprint"
+        "patchFingerprint",
+        "lineKeys"
       ],
       "additionalProperties": false
     },
@@ -616,6 +625,32 @@
       ],
       "additionalProperties": false
     },
+    "GuideUpdate": {
+      "type": "object",
+      "properties": {
+        "fromHead": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "changedSectionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "fromHead",
+        "changedSectionIds",
+        "at"
+      ],
+      "additionalProperties": false
+    },
     "Guide": {
       "type": "object",
       "properties": {
@@ -758,6 +793,50 @@
             "unexplainedLines"
           ],
           "additionalProperties": false
+        },
+        "requested": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "default": "claude",
+              "$ref": "#/$defs/AgentProvider"
+            },
+            "model": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effort": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "update": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuideUpdate"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -773,7 +852,9 @@
         "generatedAt",
         "order",
         "staleSectionIds",
-        "validation"
+        "validation",
+        "requested",
+        "update"
       ],
       "additionalProperties": false
     },
@@ -868,6 +949,28 @@
         "additionalProperties": false
       }
     },
+    "NoteOrigin": {
+      "type": "object",
+      "properties": {
+        "headSha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "lines": {
+          "minItems": 1,
+          "maxItems": 2,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineSpan"
+          }
+        }
+      },
+      "required": [
+        "headSha",
+        "lines"
+      ],
+      "additionalProperties": false
+    },
     "ThreadMessage": {
       "type": "object",
       "properties": {
@@ -913,6 +1016,16 @@
             "$ref": "#/$defs/LineSpan"
           }
         },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoteOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "provider": {
           "$ref": "#/$defs/AgentProvider"
         },
@@ -941,6 +1054,7 @@
         "id",
         "sectionId",
         "lines",
+        "origin",
         "provider",
         "guideSessionId",
         "sessionId",
@@ -963,6 +1077,205 @@
       ],
       "additionalProperties": false
     },
+    "RefreshPlan": {
+      "type": "object",
+      "properties": {
+        "fromHead": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "toHead": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "staleSectionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removedSectionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "droppedLineKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "newLines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unplacedLines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "fromHead",
+        "toHead",
+        "staleSectionIds",
+        "removedSectionIds",
+        "droppedLineKeys",
+        "newLines",
+        "unplacedLines"
+      ],
+      "additionalProperties": false
+    },
+    "ReviewVerdict": {
+      "type": "string",
+      "enum": [
+        "approve",
+        "request-changes",
+        "comment"
+      ]
+    },
+    "DraftComment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "sectionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lines": {
+          "maxItems": 2,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineSpan"
+          }
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoteOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "id",
+        "sectionId",
+        "lines",
+        "origin",
+        "body",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "ReviewDraft": {
+      "type": "object",
+      "properties": {
+        "changeHead": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewVerdict"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "body": {
+          "type": "string"
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DraftComment"
+          }
+        }
+      },
+      "required": [
+        "changeHead",
+        "verdict",
+        "body",
+        "comments"
+      ],
+      "additionalProperties": false
+    },
+    "PostedReview": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verdict": {
+          "$ref": "#/$defs/ReviewVerdict"
+        },
+        "commitId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "draftIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "id",
+        "url",
+        "verdict",
+        "commitId",
+        "draftIds",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "ReviewLog": {
+      "type": "object",
+      "properties": {
+        "reviews": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PostedReview"
+          }
+        }
+      },
+      "required": [
+        "reviews"
+      ],
+      "additionalProperties": false
+    },
     "Stage": {
       "type": "string",
       "enum": [
@@ -970,6 +1283,7 @@
         "clone",
         "diff",
         "ticket",
+        "match",
         "worktree",
         "agent",
         "validate",
@@ -985,7 +1299,10 @@
         "criteria-field-missing",
         "unexplained-lines",
         "diff-summarised",
-        "citation-unlinked"
+        "citation-unlinked",
+        "thread-left-behind",
+        "draft-left-behind",
+        "draft-not-posted"
       ]
     },
     "ErrorCode": {
@@ -1462,6 +1779,35 @@
                       "type": "null"
                     }
                   ]
+                },
+                "review": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "verdict": {
+                          "$ref": "#/$defs/ReviewVerdict"
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "verdict",
+                        "at",
+                        "url"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -1473,7 +1819,8 @@
                 "sectionCount",
                 "criteriaMet",
                 "criteriaTotal",
-                "commitsBehind"
+                "commitsBehind",
+                "review"
               ],
               "additionalProperties": false
             },

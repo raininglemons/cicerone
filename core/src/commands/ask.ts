@@ -82,6 +82,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
         id: args.threadId,
         sectionId: args.sectionId,
         lines: args.lines,
+        origin: null,
         provider,
         guideSessionId,
         createdAt: now()

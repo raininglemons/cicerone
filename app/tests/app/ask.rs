@@ -569,6 +569,7 @@ fn an_unreadable_thread_file_is_named_not_hidden() {
         "id": "t-whole",
         "sectionId": SECTION,
         "lines": [{ "path": PATH, "side": "new", "start": 10, "end": 10 }],
+        "origin": null,
         "provider": "claude",
         "guideSessionId": written["session"]["sessionId"],
         "sessionId": "f04c1a2e-3b4d-4e5f-8a6b-7c8d9e0f1a2b",

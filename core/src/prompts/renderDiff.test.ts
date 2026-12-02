@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDiff } from '../change/parseDiff.js';
 import { FileStatus } from '../schema/ChangedFile.js';
 import { renderDiff } from './renderDiff.js';
+import { assignLineKeys } from '../guide/assignLineKeys.js';
 
 const patch = `diff --git a/src/pool.ts b/src/pool.ts
 index 1111111..2222222 100644
@@ -37,11 +38,15 @@ index 7777777..8888888 100644
 +new note
 `;
 
-const files = parseDiff(patch, [
-  { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false },
-  { status: FileStatus.DELETED, path: 'src/old.ts', oldPath: null, isTypeChange: false },
-  { status: FileStatus.MODIFIED, path: 'NOTES.txt', oldPath: null, isTypeChange: false }
-]);
+const files = assignLineKeys(
+  null,
+  parseDiff(patch, [
+    { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false },
+    { status: FileStatus.DELETED, path: 'src/old.ts', oldPath: null, isTypeChange: false },
+    { status: FileStatus.MODIFIED, path: 'NOTES.txt', oldPath: null, isTypeChange: false }
+  ]),
+  'b'.repeat(40)
+);
 
 const rendered = (index: number) => renderDiff(files.slice(index, index + 1)).split('\n');
 

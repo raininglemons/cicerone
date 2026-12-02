@@ -9,6 +9,7 @@ import { Side } from '../schema/LineSpan.js';
 import { SectionRole } from '../schema/Section.js';
 import type { Section } from '../schema/Section.js';
 import { allocateLines } from './allocateLines.js';
+import { assignLineKeys } from './assignLineKeys.js';
 
 const patch = `diff --git a/src/pool.ts b/src/pool.ts
 index 1111111..2222222 100644
@@ -43,10 +44,14 @@ const changeSet: ChangeSet = {
   headRef: 'feat',
   title: '',
   body: '',
-  files: parseDiff(patch, [
-    { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false },
-    { status: FileStatus.DELETED, path: 'src/old.ts', oldPath: null, isTypeChange: false }
-  ]),
+  files: assignLineKeys(
+    null,
+    parseDiff(patch, [
+      { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false },
+      { status: FileStatus.DELETED, path: 'src/old.ts', oldPath: null, isTypeChange: false }
+    ]),
+    'b'.repeat(40)
+  ),
   commits: [],
   comments: []
 };

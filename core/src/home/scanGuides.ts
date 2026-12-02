@@ -79,7 +79,8 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
         model: guide.session.model,
         sectionCount: guide.sections.length,
         criteriaMet: guide.ticketCheck.filter((check) => check.verdict === Verdict.MET).length,
-        criteriaTotal: guide.ticketCheck.length
+        criteriaTotal: guide.ticketCheck.length,
+        review: null
       }
     };
   } catch (error) {

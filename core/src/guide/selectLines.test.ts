@@ -4,6 +4,7 @@ import { FileStatus } from '../schema/ChangedFile.js';
 import { Side } from '../schema/LineSpan.js';
 import { lineKeys } from './lineKeys.js';
 import { selectLines } from './selectLines.js';
+import { assignLineKeys } from './assignLineKeys.js';
 
 const patch = `diff --git a/src/pool.ts b/src/pool.ts
 index 1111111..2222222 100644
@@ -23,9 +24,13 @@ index 1111111..2222222 100644
  z
 `;
 
-const [file] = parseDiff(patch, [
-  { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false }
-]);
+const [file] = assignLineKeys(
+  null,
+  parseDiff(patch, [
+    { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false }
+  ]),
+  'b'.repeat(40)
+);
 
 const span = (side: Side, start: number, end: number) => ({
   path: 'src/pool.ts',

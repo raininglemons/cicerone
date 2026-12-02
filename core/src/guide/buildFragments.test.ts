@@ -9,7 +9,7 @@ import { parseNameStatus } from '../change/parseNameStatus.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSet } from '../schema/ChangeSet.js';
 import { FileStatus } from '../schema/ChangedFile.js';
-import type { ChangedFile } from '../schema/ChangedFile.js';
+import type { ChangedFile, UnkeyedFile } from '../schema/ChangedFile.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
 import type { DiffLine } from '../schema/DiffLine.js';
 import { ToolSection } from '../schema/Fragment.js';
@@ -23,6 +23,7 @@ import { allocateLines } from './allocateLines.js';
 import { buildFragments } from './buildFragments.js';
 import { checkCoverage } from './checkCoverage.js';
 import { deriveOrder } from './deriveOrder.js';
+import { assignLineKeys } from './assignLineKeys.js';
 import { lineKeys } from './lineKeys.js';
 import { renderPatch } from './renderPatch.js';
 
@@ -76,12 +77,16 @@ const changeSetOf = (
 });
 
 const changeSet: ChangeSet = changeSetOf(
-  parseDiff(patch, [
-    { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false },
-    { status: FileStatus.MODIFIED, path: 'assets/logo.png', oldPath: null, isTypeChange: false },
-    { status: FileStatus.DELETED, path: 'src/old.ts', oldPath: null, isTypeChange: false },
-    { status: FileStatus.RENAMED, path: 'docs/b.md', oldPath: 'docs/a.md', isTypeChange: false }
-  ])
+  assignLineKeys(
+    null,
+    parseDiff(patch, [
+      { status: FileStatus.MODIFIED, path: 'src/pool.ts', oldPath: null, isTypeChange: false },
+      { status: FileStatus.MODIFIED, path: 'assets/logo.png', oldPath: null, isTypeChange: false },
+      { status: FileStatus.DELETED, path: 'src/old.ts', oldPath: null, isTypeChange: false },
+      { status: FileStatus.RENAMED, path: 'docs/b.md', oldPath: 'docs/a.md', isTypeChange: false }
+    ]),
+    'b'.repeat(40)
+  )
 );
 
 const range = (
@@ -103,7 +108,7 @@ const section = (id: string, ranges: LineRange[], uses: string[] = []): Section 
   checks: []
 });
 
-const changedOf = (file: ChangedFile) =>
+const changedOf = (file: UnkeyedFile) =>
   file.hunks.flatMap((hunk) => hunk.lines).filter((line) => line.kind !== DiffLineKind.CTX);
 const showLine = (line: DiffLine) =>
   `${line.kind} ${line.kind === DiffLineKind.ADD ? line.newNo : line.oldNo}`;
@@ -217,9 +222,13 @@ describe('buildFragments over the singleton fixture', () => {
   const diff = (...args: string[]) =>
     git('-c', 'core.quotepath=false', 'diff', ...args, '--find-renames', baseSha, headSha);
   const fixture: ChangeSet = changeSetOf(
-    parseDiff(
-      diff('--no-color', '--no-ext-diff', '--no-textconv', '--full-index', '--unified=3'),
-      parseNameStatus(diff('--name-status', '-z'))
+    assignLineKeys(
+      null,
+      parseDiff(
+        diff('--no-color', '--no-ext-diff', '--no-textconv', '--full-index', '--unified=3'),
+        parseNameStatus(diff('--name-status', '-z'))
+      ),
+      headSha
     ),
     baseSha,
     headSha

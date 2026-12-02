@@ -84,6 +84,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     changeSet,
     ticket,
     inputHash: hash,
+    requested: agent,
     guideDir: dir,
     emit
   });

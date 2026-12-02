@@ -1,6 +1,6 @@
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { patchFingerprint } from '../guide/patchFingerprint.js';
-import type { ChangedFile } from '../schema/ChangedFile.js';
+import type { UnkeyedFile } from '../schema/ChangedFile.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
 import { ErrorCode } from '../schema/Event.js';
 import type { Hunk } from '../schema/Hunk.js';
@@ -167,7 +167,7 @@ function readBlocks(patch: string): Block[] {
   return blocks;
 }
 
-function toFile(entry: NameStatusEntry, first: Block, rest: Block[]): ChangedFile {
+function toFile(entry: NameStatusEntry, first: Block, rest: Block[]): UnkeyedFile {
   const blocks = [first, ...rest];
   const last = rest.at(-1) ?? first;
   const file = {
@@ -191,7 +191,7 @@ function blobId(id: string): string | null {
   return id === '' || MISSING.test(id) ? null : id;
 }
 
-export function parseDiff(patch: string, entries: NameStatusEntry[]): ChangedFile[] {
+export function parseDiff(patch: string, entries: NameStatusEntry[]): UnkeyedFile[] {
   const blocks = readBlocks(patch);
   let next = 0;
   const files = entries.map((entry) => {

@@ -17,8 +17,11 @@ export const ChangedFile = z.strictObject({
   isBinary: z.boolean(),
   hunks: z.array(Hunk),
   patchFingerprint: z.string().min(1),
+  lineKeys: z.array(z.string().min(1)).min(1),
   // Optional so a change.json written before these fields still loads.
   baseBlob: blob.nullable().optional(),
   headBlob: blob.nullable().optional()
 });
 export type ChangedFile = z.infer<typeof ChangedFile>;
+
+export type UnkeyedFile = Omit<ChangedFile, 'lineKeys'>;
