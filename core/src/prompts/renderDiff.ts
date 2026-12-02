@@ -35,7 +35,7 @@ function hunkHeader(file: ChangedFile, hunk: Hunk): string {
   return `@@ ${sideSpans({ ...file, hunks: [hunk] }).join(', ')} @@`;
 }
 
-function renderLine(line: DiffLine, width: number): string[] {
+export function renderLine(line: DiffLine, width: number): string[] {
   const number = (n: number | null) => (n === null ? '-' : String(n)).padStart(width);
   const row = `${number(line.oldNo)} ${number(line.newNo)} ${SIGN[line.kind]} ${line.text}`;
   return line.noEol ? [row, '\\ No newline at end of file'] : [row];

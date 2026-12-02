@@ -46,7 +46,7 @@ A failure after step 7 leaves the thread file with its question unanswered (deci
 
 ### 2.1 Prompt — `prompts/askPrompt.ts`
 
-`askPrompt(section, lines, changeSet, threadId, question)`, the same for a first question and a follow-up, for both agents:
+`askPrompt(section, lines, changeSet, threadId, question)`, the same for a first question and a follow-up, for both agents. `section` is an `AskSection`: the guide's `Section`, or `{ id, paths }` for a tool section, the paths of its fragments in `fragments.json`. The `path` attribute of `<selected-lines>` is the file's head path, also for an old-side span of a renamed file:
 
 | Block                                           | Content                                                                                                                                                                                                                                                                                                                                                                | Built by                                |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
