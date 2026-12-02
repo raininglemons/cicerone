@@ -210,13 +210,13 @@ impl Asks {
 pub fn load_threads(guide_dir: &Path) -> (BTreeMap<String, Thread>, Option<String>);  // an unreadable file is skipped, named in the notice, never deleted
 pub fn load_thread(guide_dir: &Path, id: &str) -> Option<Thread>;
 pub enum Reply<'a> { Answer(&'a str), Unanswered, Queued, Answering { text: &'a str, activity: Option<&'a str> }, Failed(&'a str) }
-pub fn exchanges<'a>(thread: Option<&'a Thread>, ask: Option<&'a Ask>) -> Vec<(&'a str, Reply<'a>)>;  // disk, then the live ask
+pub fn exchanges<'a, P>(thread: Option<&'a Thread>, ask: Option<&'a Ask<P>>) -> Vec<(&'a str, Reply<'a>)>;  // disk, then the live ask; when the file already ends with the ask's question unanswered, the ask's reply takes that place
 
 // guide/selection.rs — pure
 pub struct Picked { pub lines: Vec<LineSpan>, pub rows: usize, pub anchor: LineRef }
 pub fn picked(diff: &FileDiff, range: LineRange) -> Option<Picked>;
 pub fn range(diff: &FileDiff, file: usize, lines: &[LineSpan]) -> Option<LineRange>;  // a stored thread's rows, first to last, when shown: open_thread selects it
-pub fn anchor(diff: &FileDiff, lines: &[LineSpan]) -> Option<LineRef>;   // a stored thread's last row, when shown
+pub fn anchor(diff: &FileDiff, lines: &[LineSpan]) -> Option<LineRef>;   // a stored thread's last shown row; None when none of its rows is shown
 
 // state.rs
 pub struct State { /* … */ pub asks: Asks }
