@@ -43,7 +43,8 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `FragmentSet.ts`    | `FragmentSet` — the content of `fragments.json`                                   |
 | `LatestGuide.ts`    | `LatestGuide` — the content of `latest.json`                                      |
 | `ReadState.ts`      | `ReadMark`, `ReadState`                                                           |
-| `Thread.ts`         | `ThreadRole`, `ThreadMessage`, `Thread`                                           |
+| `Thread.ts`         | `ThreadRole`, `ThreadMessage`, `Thread` (M4: qa-architecture.md §2.4)             |
+| `AskRequest.ts`     | `AskRequest`: the first stdin line of `ask --lifeline` (M4)                       |
 | `Event.ts`          | `EventKind`, `Stage`, `WarningCode`, `ErrorCode`, `Event`                         |
 | `Config.ts`         | `AgentProviderSchema`, `AgentConfig`, `JiraConfig`, `AgentChoice`, `Config`       |
 | `ConfigReport.ts`   | `ConfigReport` — what `config --json` prints (M3b)                                |
@@ -142,7 +143,7 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `prompts/generationSystem.ts`      | `generationSystem()`                                                             | new                                           |
 | `prompts/generationPrompt.ts`      | `generationPrompt(changeSet, ticket)`                                            | new                                           |
 | `prompts/repairPrompt.ts`          | `repairPrompt(problems, changeSet)`                                              | port+ `walkthrough-repair.js` (`problemDiff`) |
-| `prompts/askPrompt.ts`             | `askPrompt(section, span, changeSet, question)` (M4)                             | new                                           |
+| `prompts/askPrompt.ts`             | `askPrompt(section, lines, changeSet, threadId, question)` (M4)                  | new                                           |
 | `prompts/refreshPrompt.ts`         | `refreshPrompt(staleIds, changeSet)` (M5)                                        | new                                           |
 | `agent/AgentAdapter.ts`            | `interface AgentAdapter`, `AgentRun`, `AgentEvent`                               | new                                           |
 | `agent/pickAdapter.ts`             | `pickAdapter(provider): AgentAdapter`                                            | new                                           |
@@ -194,17 +195,11 @@ Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never
 6. `citationProblems` → `unlinkCitations` (SHOULD).
 7. `writeJson`: `fragments.json`, then `guide.json` (the commit marker step 2 trusts, so it goes last), then `latest.json`; raw replies to `debug/`. Emit `done`. With `--json`, print `{ guideDir, order, unexplainedLines }` on stdout.
 
-`--force` overwrites `guide.json` and `fragments.json` in place. That is safe: read state is keyed per changed line (§5.2), so it does not depend on how the new guide groups them, and existing threads keep resuming their own forks.
+`--force` overwrites `guide.json` and `fragments.json` in place. That is safe: read state is keyed per changed line (§5.2), so it does not depend on how the new guide groups them, and existing threads keep resuming their own sessions (qa-architecture.md §2.4).
 
-### `ask <guide> --section <id> [--lines path:a-b[:old]] --thread <id>` (M4)
+### `ask <guide> --section <id> [--lines path:a-b[:old]]… --thread <id>` (M4)
 
-1. `resolveGuideDir`; read `guide.json`, `change.json`, `threads/<id>.json` (may be absent). The question is read from stdin.
-2. Check the section exists and, with `--lines`, that the span passes the range validity rule (§5.3).
-3. `git -C <worktree> rev-parse HEAD` must equal `guide.changeHead`; otherwise `STALE_GUIDE` ("the worktree is at a newer head; ask on the latest guide"). The worktree is shared by every head of a change (§3), so an older guide's line numbers no longer match it.
-4. No thread yet → `adapter.fork({ sessionId: guide.session.sessionId, … })`; thread exists → `adapter.resume({ sessionId: thread.forkSessionId, …, schema: null })`. Both take `worktree`, `model` and `effort` from `guide.session`. Prompt from `askPrompt`.
-5. Forward `text` and `activity` events as they arrive.
-6. Append the user and agent messages; `writeJson` the thread (with the fork's session id). Emit `done` with `threadId`.
-7. A session the CLI no longer has → `SESSION_GONE` ("run cicerone generate --force").
+Designed in [qa-architecture.md](./qa-architecture.md) §2, which replaces the sketch that stood here. In short: read the guide and the thread; check the section, the spans and that the worktree is at `changeHead` (`STALE_GUIDE` otherwise); take the guide's lock (`BUSY` otherwise); `adapter.fork` from the guide's session for a new thread, `adapter.resume` of the thread's session after; save the question once the session has started; forward `text` and `activity`; save the answer; emit `done` with `threadId`. A session the CLI no longer has is `SESSION_GONE`.
 
 ### `refresh <guide>` (M5)
 
@@ -253,7 +248,7 @@ cicerone gather   <target> [--ticket KEY | --no-ticket] [--repo-dir DIR] [--even
 cicerone generate <target> [--ticket KEY | --no-ticket] [--repo-dir DIR]
                            [--provider claude|codex] [--model M] [--effort E]
                            [--force] [--events | --json] [--lifeline]
-cicerone ask      <guide> --section ID [--lines PATH:A-B[:old]] --thread ID [--events]   question on stdin
+cicerone ask      <guide> --section ID [--lines PATH:A-B[:old]]… --thread ID [--events] [--lifeline]   question on stdin
 cicerone refresh  <guide> [--events]
 cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
 cicerone prs      --json [--cached]                                   M3b: home-architecture.md §3
@@ -276,7 +271,8 @@ cicerone config   --json [--init]
 | 6    | `invariant`    | `checkCoverage` found a missing or duplicated line. Nothing is written                   |
 | 7    | `session-gone` | The guide's session cannot be resumed                                                    |
 | 8    | `stale-guide`  | The guide is not for the current head: `ask` on a moved worktree, `submit` on a moved PR |
-| 9    | `cancelled`    | `generate --lifeline` saw its stdin close and stopped the agent CLI                      |
+| 9    | `cancelled`    | `generate` or `ask` with `--lifeline` saw its stdin close and stopped the agent CLI      |
+| 10   | `busy`         | `ask` while another `ask` is answering on the same guide (M4)                            |
 
 ### Event protocol (`--events`)
 
@@ -550,7 +546,7 @@ type AgentRun = {
 | Session id    | `thread_id` from the `thread.started` event                                                                                                                                                                                                                                                                                                                        |
 | Reply         | The last `agent_message` item in the stream, through `parseJsonReply`. `--output-last-message` is not used: the stream already has it                                                                                                                                                                                                                              |
 | Resume        | `codex exec resume <id> …` with the same flags; `codex exec resume` accepts `--output-schema <FILE>` (in its `--help`, and a resumed run returned schema-shaped JSON), so resume passes the schema file like start. `[PROMPT]` of `-` reads the prompt from stdin. The final reply is the `text` of the last `item.completed` whose `item.type` is `agent_message` |
-| Fork          | None. `fork` resumes the guide's own session; `Thread.forkSessionId` then equals the guide's session id. One question at a time (spec risk 3)                                                                                                                                                                                                                      |
+| Fork          | None. `fork` resumes the guide's own session; `Thread.sessionId` then equals the guide's session id. One question at a time (spec risk 3)                                                                                                                                                                                                                          |
 
 Never `--ephemeral`. No per-project `trust_level` override: codex splits `-c` keys on `.`, so `projects."<worktree>"` cannot name a path under `~/.cicerone`; the read-only sandbox, `--ignore-user-config` and `project_doc_max_bytes=0` are the isolation.
 
@@ -595,14 +591,7 @@ The reply is a full `GuideDraft`, not a patch: one schema, one validation path.
 
 ### Q&A prompt (M4)
 
-`askPrompt`, sent to a fork (first question of a thread) or to that fork (later questions):
-
-1. `<section id="…">`: the section's ranges as `path:side:start-end`, one per line. The guide text is not repeated: the session wrote it. Repeating the id and ranges is what survives a compacted context (spec risk 4).
-2. With `--lines`: `<selected-lines path side start end>` holding those diff lines from `renderDiff`.
-3. `<question>`: the reviewer's text through `quoteData`.
-4. "Answer the question about this section. Cite `path:line`. Read files from the working directory when the diff is not enough. Reply in markdown."
-
-No schema, so the answer streams as `text` events on every question.
+`askPrompt`: [qa-architecture.md](./qa-architecture.md) §2.1. The section id and ranges, the selected lines and the question, each inside tags, on every question; no schema, so the answer streams.
 
 ## 7. Ticket sources
 
@@ -835,7 +824,7 @@ Recorded agent replies for this fixture are hand-built, modelled on the real str
 | a detected key Jira does not know falls through to the linked issue | A `ticket-unavailable` warning; `ticket.json` is `raininglemons/cicerone#12` |
 | `--ticket` with acli signed out exits 3                             | Exit code; message names `acli jira auth login`                              |
 
-**M4 — `ask.e2e.ts`:** the first question forks the guide's session (`--resume <guide id> --fork-session`); the second in the same thread resumes the fork (`--resume <fork id>`, no `--fork-session`); both calls carry `--include-partial-messages` and both emit `text` events before `done`; the thread file holds both exchanges in order; the stdin names the section id and its ranges; with codex, both questions resume the guide's session; a vanished session exits 7; a worktree moved off `changeHead` exits 8 with no agent call.
+**M4 — `ask.e2e.ts`:** the table in [qa-architecture.md](./qa-architecture.md) §8. The first question forks the guide's session, a follow-up resumes the fork, codex resumes the guide's session; the prompt repeats the section and the selected lines; the answer streams and is stored; the lifeline cancels; a second `ask` on the guide is `busy`; a vanished session exits 7 and a moved worktree 8.
 
 **M5 — `refresh.e2e.ts`, `submit.e2e.ts`:** a line untouched by the new head has the same key in the new `fragments.json`, a changed line does not; the section that owns a changed file is in `staleSectionIds`, its neighbours are not; the fragments at the new head cover `expectedLineIds` for the new head exactly once; the worktree directory is the same path at the new head; `refresh` never touches `readstate.json`; `submit` posts the named comments with `commit_id` = `changeHead` (the logged stdin), and exits 8 when the PR head moved.
 
@@ -888,7 +877,7 @@ One task, after M2b: `tickets/jira/**` (+ unit tests for `adfToMarkdown`), `core
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | M3        | rune app, read-only: serde types from `cicerone.schema.json`; summary, ticket check, sections from `order`, fragments through `DiffView`; strategy toggle; line marks to `readstate.json`, ticks derived from them                                                                  |
 | M3b       | Home and in-app generation ([home-architecture.md](./home-architecture.md)): `prs`, `doctor`, `config`, `generate --lifeline`, a managed clone (`locateRepo` gains a `CICERONE_HOME/repos/` fallback); the app's Home, Setup and Progress screens, its process runner and the toast |
-| M4        | Replaces `commands/ask.ts`; `prompts/askPrompt.ts`, `ask.e2e.ts`; the app's ask box, streamed annotation and thread panel                                                                                                                                                           |
+| M4        | Q&A in the app ([qa-architecture.md](./qa-architecture.md)): replaces `commands/ask.ts`; `prompts/askPrompt.ts`, `guide/selectLines.ts`, `storage/guideLock.ts`, `ask --lifeline`, `ask.e2e.ts`; the app's `Asks`, thread card in the diff and thread panel                         |
 | M5        | `matchLines`, `rebaseRanges`, `staleSections`, `prompts/refreshPrompt.ts`; replaces `commands/refresh.ts` and `commands/submit.ts`; `ReviewDraft` schema; new-head banner, draft comments, submit dialog                                                                            |
 | M6        | Packaging and signing; `cicerone <target>` opens the app; how the packaged app finds the CLIs (spec risk 16)                                                                                                                                                                        |
 

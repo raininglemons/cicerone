@@ -47,7 +47,7 @@ The work is split at the process boundary. The core owns everything that touches
 | --- | --- | --- |
 | `cicerone generate <pr> [--ticket KEY] --events [--lifeline]` | Progress events; then `change.json`, `guide.json`, `fragments.json` under `~/.cicerone/guides/<repo>/<pr>/<head>/`. With `--lifeline`, closing its stdin cancels the run | Generating from Home; each row's progress and the progress screen; Cancel |
 | `cicerone prs --json [--cached]` | One JSON line: the PRs awaiting the reviewer, their own, and those in watched repos (through `gh`), joined with the guides on disk; cached in `~/.cicerone/cache/home.json` | The Home screen's lists and each row's guide state |
-| `cicerone ask <guide> --section <id> [--lines path:a-b] --thread <id>` | Streamed `{kind: 'text' \| 'activity' \| 'done'}` lines; thread saved to disk | Q&A under a section, or under selected lines |
+| `cicerone ask <guide> --section <id> [--lines path:a-b[:old]]… --thread <id> --events [--lifeline]` | Streamed `{kind: 'text' \| 'activity' \| 'done'}` lines; the thread saved under the guide's `threads/`. The question comes on stdin; with `--lifeline`, closing stdin cancels the answer | Q&A on a section or on selected lines: the thread card in the diff and the thread panel; Stop ([qa-architecture.md](./qa-architecture.md)) |
 | `cicerone refresh <guide>` | New guide for the new head, with stale sections marked | The "new head" banner |
 | `cicerone submit <guide> --verdict …` | Posts the review through `gh` | The submit dialog |
 | `cicerone doctor --json` | Which of `git`, `gh`, `node`, `acli`, `claude`, `codex` are installed and signed in | The setup check, shown first whenever something required is missing |
@@ -115,7 +115,7 @@ type AgentSession = { provider: 'claude' | 'codex'; model: string; sessionId: st
 
 // Reviewer progress, keyed by content so a rebase that does not touch the lines keeps it.
 type ReadState = Record<string /* Fragment.key or Section.id */, { read: boolean; at: string }>;
-type Thread = { sectionId: string; forkSessionId: string; messages: { role: 'user' | 'agent'; text: string; at: string }[] };
+type Thread = { id: string; sectionId: string; lines: LineSpan[]; provider: 'claude' | 'codex'; guideSessionId: string; sessionId: string; createdAt: string; messages: { role: 'user' | 'agent'; text: string; at: string }[] };   // sessionId: the fork (claude) or the guide's session (codex)
 ```
 
 **Invariants** (enforced by code, never by the prompt)
@@ -178,8 +178,8 @@ The POC needs all 26 MUSTs; the SHOULDs can slip. Each MUST traces back to a suc
 | R4 | Keyboard navigation (next/previous section, mark read, ask) | SHOULD |
 | R5 | Expand context around a fragment from the worktree | SHOULD |
 | **Ask** |  |  |
-| Q1 | Ask on a section or a selected line range; the CLI resumes the guide's session (forked per thread) with the section id and ranges as the prompt | MUST |
-| Q2 | Stream the answers; keep each thread on disk next to the guide | MUST |
+| Q1 | Ask on a section or on selected lines; the CLI resumes the guide's session (claude: forked once per thread, the fork resumed after; codex: the session itself), one question at a time per guide, with the section id, its ranges and the selected lines repeated in every prompt | MUST |
+| Q2 | Stream the answers; keep each thread on disk next to the guide; an answer can be stopped, which stops the agent CLI and keeps the question | MUST |
 | **Update** |  |  |
 | U1 | On a new head, mark sections stale by patch fingerprint and keep read state for fragments whose content is unchanged | MUST |
 | U2 | Regenerate only the stale sections by resuming the session with the new diff of those files | SHOULD |
@@ -263,7 +263,7 @@ The biggest risk is that the agent's `uses` edges are wrong, which would make bo
 | --- | --- | --- |
 | 1 | Are the agent's `uses` edges accurate enough to derive reading order? | Compare against the TypeScript import and call graph from the worktree on the acceptance PR. If they're poor, seed `uses` from that graph and let the agent only adjust it |
 | 2 | Does `--json-schema` work on a resumed or forked claude session? | Spike in milestone 1 |
-| 3 | No confirmed fork for `codex exec` | Accept one question at a time for codex in the POC; note it in the UI |
+| 3 | No confirmed fork for `codex exec` | codex questions resume the guide's own session. One question at a time per guide for both agents in the POC; a second waits, shown as queued (qa-architecture.md, decision 2) |
 | 4 | A large PR fills the generating session's context, so a resumed Q&A turn may compact and lose detail | Each Q&A prompt repeats the section id and its ranges; measure answer quality on the acceptance PR |
 | 5 | Assigning each line once can hide a line from a second section that needs it | Show an "also relevant to §N" link on fragments that other sections' ranges overlap |
 | 6 | `consumers-first` relies on deleted lines at call sites being easy to read | The viewer shows `del` lines in full, not collapsed, inside fragments |
@@ -279,7 +279,7 @@ The biggest risk is that the agent's `uses` edges are wrong, which would make bo
 | 11 | rune is pre-release, with no releases or tags; apps pin a git rev of `dev`, and the API moves between pins | Pin one rev in `Cargo.toml`, upgrade deliberately, and keep UI code to a thin layer over the files the core writes |
 | 12 | rune doesn't accept pull requests, so bugs can't be fixed upstream | Open issues; for a blocking bug, patch a fork via `[patch]` and record why |
 | 13 | `rune-cli` doesn't package or sign apps | Package and sign with `cargo-packager`; confirm notarisation works in milestone 6 |
-| 14 | Line annotations holding long Q&A threads may make the diff list jump as rows change height | Collapse a thread to its latest answer inside the diff and open the full thread in a side panel; check in milestone 4 |
+| 14 | Line annotations holding long Q&A threads may make the diff list jump as rows change height | Settled in the M4 design: a thread is a card of fixed height in the diff (latest question and answer, one line each) and the full thread opens in a side panel; a headless test pins the height (qa-architecture.md §4) |
 | 15 | The installed app needs Node and `cicerone` on the machine | `cicerone doctor` on first launch says what's missing; porting the core to Rust stays an option once the POC proves the idea |
 
 **Home and in-app generation risks** (milestone 3b; design in [home-architecture.md](./home-architecture.md))
@@ -311,8 +311,8 @@ Build headless first and judge the guide as JSON on the acceptance PR. The viewe
 
 - Done when: on the owner's Mac, Home lists the real review queue; a PR pasted from a repo with no local clone generates and opens; two generations run at once; Cancel leaves no agent process behind; and "← All PRs" returns from the reader.
 
-4. **Q&A in the app.** Line selection and section-level ask call `cicerone ask`, the stream renders as a line annotation, and threads persist. Check risk 14. Q&A resumes the generating session through the same CLI: `claude --resume <id> --fork-session` and `codex exec resume <id>` (owner, 2026-12-01). The M4 ACP spike (docs/spike-m4/findings.md) found the protocol workable but parked it: the Claude bridge runs Claude as the Agent SDK, which the subscription terms point at API keys; codex-acp forces the worktree trusted, so a PR's own `.codex/config.toml` started its MCP server and its `AGENTS.md` steered answers on the owner's Mac. ACP returns when a bridge lets the client keep the project untrusted, and for agents beyond claude and codex.
-      - Done when: a question like "what did `AuthClient` stop doing?" gets an answer citing the right lines, with no ticket or summary pasted into the prompt.
+4. **Q&A in the app.** Line selection and section-level ask call `cicerone ask`; the thread shows as a line annotation collapsed to its latest answer, the stream renders in a thread panel beside the diff, and threads persist (risk 14). Design and tasks: [qa-architecture.md](./qa-architecture.md). Q&A resumes the generating session through the same CLI: `claude --resume <id> --fork-session` and `codex exec resume <id>` (owner, 2026-12-01). The M4 ACP spike (docs/spike-m4/findings.md) found the protocol workable but parked it: the Claude bridge runs Claude as the Agent SDK, which the subscription terms point at API keys; codex-acp forces the worktree trusted, so a PR's own `.codex/config.toml` started its MCP server and its `AGENTS.md` steered answers on the owner's Mac. ACP returns when a bridge lets the client keep the project untrusted, and for agents beyond claude and codex.
+      - Done when: a question like "what did `AuthClient` stop doing?" gets an answer citing the right lines, with no ticket or summary pasted into the prompt; a follow-up remembers it; the thread is there after a relaunch; and stopping an answer leaves no agent process behind.
 5. **Updates and submit.** `cicerone refresh` marks stale sections and carries read state forward by content; the app shows a new-head banner. Draft comments live as line annotations and go to GitHub through `cicerone submit`. Home's "Update guide" switches to `refresh` and says how many read lines changed; its "Submit review" action is wired (H2).
 6. **Install.** Package and sign a macOS `.app` with `cargo-packager`; `cicerone <pr-url>` opens the app on the guide; settle how the packaged app finds the CLIs (risk 16). The setup check and generation from the app arrived in milestone 3b.
       - Done when: the signed app runs on a second Mac that has only the CLIs installed, and reviews the acceptance PR start to finish.
