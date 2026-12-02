@@ -1,9 +1,14 @@
 use std::fs;
+use std::num::NonZeroU64;
 
 use rune::ElementInfo;
 use serde_json::json;
 
-use crate::support::{Fixture, Rt, SIZE, holds, open_section, rect, settle, texts};
+use cicerone_app::schema::{DraftComment, LineSpan, LineSpanSide};
+
+use crate::support::{
+    Fixture, Rt, SIZE, holds, is_shown, open_section, rect, settle, tap, text, texts,
+};
 
 const SECTION: &str = "connection-manager";
 const LONG: &str = "+    const connection = await ConnectionManager.shared().acquire(this.endpoint, { retries: 3, onClose: reconnect });";
@@ -166,4 +171,46 @@ fn dragging_the_panels_edge_resizes_it_and_its_answers() {
         420.0,
         "a double-click resets it"
     );
+}
+
+#[test]
+fn a_line_comment_in_the_submit_dialog_opens_its_draft_in_its_section() {
+    let fixture = Fixture::new("a_line_comment_opens_its_draft");
+    let mut rt = fixture.launch();
+    open_section(&mut rt, SECTION);
+    let draft = DraftComment {
+        at: "2026-12-02T10:00:00Z".parse().unwrap(),
+        body: "Should request() retry here?".parse().unwrap(),
+        id: "d-0123456789ab".parse().unwrap(),
+        lines: vec![LineSpan {
+            end: NonZeroU64::new(10).unwrap(),
+            path: "src/auth/AuthClient.ts".parse().unwrap(),
+            side: LineSpanSide::New,
+            start: NonZeroU64::new(10).unwrap(),
+        }],
+        origin: None,
+        quoted: false,
+        section_id: "auth-client-call-site".parse().unwrap(),
+    };
+    rt.update(move |s, _| {
+        s.review_mut().drafts.save(draft);
+        s.open_submit();
+    });
+    settle(&mut rt);
+    assert!(holds(&text(&rt, "comments"), "AuthClient.ts:10"));
+
+    tap(&mut rt, "comments/comment-d-0123456789ab");
+    assert!(!is_shown(&rt, "submit-dialog"));
+    assert_eq!(
+        text(&rt, "section-title"),
+        fixture.section_title("auth-client-call-site")
+    );
+    assert!(holds(
+        &text(&rt, "draft-title"),
+        "Comment on AuthClient.ts 10"
+    ));
+    assert!(holds(
+        &text(&rt, "draft-text"),
+        "Should request() retry here?"
+    ));
 }

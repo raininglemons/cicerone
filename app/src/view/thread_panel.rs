@@ -3,29 +3,34 @@ use rune_kit::{IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, Text
 
 use super::header::{NO_SESSION, WAITS};
 use super::reader::numbered;
+use super::setup::Press;
 use crate::asks::{Ask, AskStatus, MAX_REQUEST, request_line};
 use crate::guide::threads::{Reply, exchanges, is_saved};
 use crate::schema::{ChangeSource, ErrorCode, LineSpan, LineSpanSide, Thread};
 use crate::state::{COMPOSER, Panel, Review, State};
 
-const PAD_X: f32 = 18.0;
+pub(super) const PAD_X: f32 = 18.0;
 const PLACEHOLDER: &str = "Ask about this section or the selected lines";
 
-enum Look {
+pub(super) enum Look {
     Primary,
-    Stop,
+    Danger,
     Plain,
 }
 
-pub fn thread_panel(s: &State, w: f32, k: &Kit, _cx: &mut Cx<State>) -> El {
-    let review = s.review();
-    let panel = col()
-        .key("thread-panel")
+pub(super) fn panel_column(key: &str, w: f32, k: &Kit) -> El {
+    col()
+        .key(key)
         .w(w)
         .h_full()
         .min_h(0.0)
         .fill(k.c.layer_01)
-        .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_muted);
+        .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_muted)
+}
+
+pub fn thread_panel(s: &State, w: f32, k: &Kit, _cx: &mut Cx<State>) -> El {
+    let review = s.review();
+    let panel = panel_column("thread-panel", w, k);
     let Some(open) = &review.panel else {
         return panel;
     };
@@ -35,42 +40,10 @@ pub fn thread_panel(s: &State, w: f32, k: &Kit, _cx: &mut Cx<State>) -> El {
         Panel::Draft(_) | Panel::NewDraft { .. } => return panel,
     };
     let live = ask.is_some_and(Ask::is_live);
-    let waits = s.is_updating() || review.updated.is_some();
-    let foot = if review.has_session() {
-        composer(review, open, live, !s.can_send(), waits, k)
-    } else {
-        no_session(review.is_latest && !s.is_updating(), k)
-    };
     panel
         .child(head(review, open, thread, ask, k))
         .child(messages(review, open, thread, ask, w - 2.0 * PAD_X, k))
-        .child(foot)
-}
-
-/// In the composer's place while the guide has no session: the messages stay readable.
-fn no_session(can_write: bool, k: &Kit) -> El {
-    let mut write = button("Write a new guide", Look::Plain, k).key("new-guide");
-    write = if can_write {
-        write.on_press_tx(|s: &mut State, tx: &mut Tx| s.write_new_guide(tx))
-    } else {
-        write.disabled(true).opacity(0.45)
-    };
-    row()
-        .w_full()
-        .gap(12.0)
-        .items_center()
-        .px(PAD_X)
-        .py(14.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
-        .child(
-            text(NO_SESSION)
-                .font(k.ty.text_small)
-                .color(k.c.text_muted)
-                .wrap()
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .child(write)
+        .child(composer(s, review, open, live, k))
 }
 
 fn head(review: &Review, open: &Panel, thread: Option<&Thread>, ask: Option<&Ask>, k: &Kit) -> El {
@@ -98,30 +71,27 @@ fn head(review: &Review, open: &Panel, thread: Option<&Thread>, ask: Option<&Ask
         let by = format!("Answered by the session that wrote this guide · {provider} · {model}");
         (by, k.c.text_muted)
     };
+    panel_head(
+        ("thread", "Close thread"),
+        text(title).key("thread-title"),
+        text(agent).key("thread-agent").color(tone),
+        k,
+    )
+}
+
+pub(super) fn panel_head(name: (&str, &str), title: El, subtitle: El, k: &Kit) -> El {
     let close = IconButton::new(k.glyph.close)
         .variant(IconButtonVariant::GhostMuted)
-        .label("Close thread")
+        .label(name.1)
         .on_press(|s: &mut State| s.close_panel())
         .build(k)
-        .key("thread-close");
+        .key(format!("{}-close", name.0));
     let words = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(3.0)
-        .child(
-            text(title)
-                .key("thread-title")
-                .font(strong(k.ty.body))
-                .color(k.c.text_base)
-                .wrap(),
-        )
-        .child(
-            text(agent)
-                .key("thread-agent")
-                .font(k.ty.text_xsmall)
-                .color(tone)
-                .wrap(),
-        );
+        .child(title.font(strong(k.ty.body)).color(k.c.text_base).wrap())
+        .child(subtitle.font(k.ty.text_xsmall).wrap());
     row()
         .w_full()
         .gap(10.0)
@@ -133,7 +103,7 @@ fn head(review: &Review, open: &Panel, thread: Option<&Thread>, ask: Option<&Ask
         .child(close)
 }
 
-fn subject(review: &Review, section: &str, lines: &[LineSpan]) -> String {
+pub(super) fn subject(review: &Review, section: &str, lines: &[LineSpan]) -> String {
     let Some(first) = lines.first() else {
         return match numbered(review, section) {
             Some((at, n)) => format!("§{n} {}", review.guide.title(at)),
@@ -342,16 +312,20 @@ fn failed(
     let mut actions = row().gap(8.0);
     match code {
         Some(ErrorCode::SessionGone) if on_guide_session && is_pr => {
-            let regenerate = button("Regenerate guide", Look::Plain, k)
-                .key("regenerate")
-                .on_press_tx(|s: &mut State, tx: &mut Tx| s.write_new_guide(tx));
+            let regenerate = button("Regenerate guide", Look::Plain, true, k, press(write_new))
+                .key("regenerate");
             actions = actions.child(regenerate);
         }
         Some(ErrorCode::SessionGone) => {}
         Some(ErrorCode::Prerequisite) => {
-            let setup = button("Open setup", Look::Plain, k)
-                .key("open-setup")
-                .on_press(|s: &mut State| s.open_setup());
+            let setup = button(
+                "Open setup",
+                Look::Plain,
+                true,
+                k,
+                press(|s, _| s.open_setup()),
+            )
+            .key("open-setup");
             actions = actions.child(setup).child(ask_again(k));
         }
         _ => actions = actions.child(ask_again(k)),
@@ -373,12 +347,35 @@ fn note(head: &str, tone: Color, fill: Color, border: Color, k: &Kit) -> El {
 }
 
 fn ask_again(k: &Kit) -> El {
-    button("Ask again", Look::Plain, k)
-        .key("ask-again")
-        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask_again(tx))
+    button(
+        "Ask again",
+        Look::Plain,
+        true,
+        k,
+        press(|s, tx| s.ask_again(tx)),
+    )
+    .key("ask-again")
 }
 
-fn composer(review: &Review, open: &Panel, live: bool, blocked: bool, waits: bool, k: &Kit) -> El {
+fn write_new(s: &mut State, tx: &mut Tx) {
+    s.write_new_guide(tx);
+}
+
+pub(super) fn waits(s: &State, review: &Review) -> Option<&'static str> {
+    if s.is_updating() || review.updated.is_some() {
+        Some(WAITS)
+    } else if !review.is_latest {
+        Some("This guide is for an older head")
+    } else {
+        None
+    }
+}
+
+fn composer(s: &State, review: &Review, open: &Panel, live: bool, k: &Kit) -> El {
+    if !review.has_session() {
+        return no_session(review.is_latest && !s.is_updating(), k);
+    }
+    let waiting = waits(s, review);
     let label = match open {
         Panel::Thread(_) => "Follow-up",
         _ => "Question",
@@ -393,28 +390,18 @@ fn composer(review: &Review, open: &Panel, live: bool, blocked: bool, waits: boo
         .build(k)
         .key(COMPOSER);
     let too_long = request_line(review.composer.text.trim()).len() > MAX_REQUEST;
-    let hint = if too_long {
-        text("Question too long")
+    let hint = match (too_long, waiting) {
+        (true, _) => text("Question too long")
             .key("too-long")
-            .color(k.c.danger.fg)
-    } else if blocked && waits {
-        text(WAITS).color(k.c.text_muted)
-    } else {
-        text("⌘↩ to send").color(k.c.text_muted)
+            .color(k.c.danger.fg),
+        (false, Some(why)) if !live => text(why).key("send-waits").color(k.c.text_muted),
+        _ => text("⌘↩ to send").color(k.c.text_muted),
     };
     let action = if live {
-        button("Stop", Look::Stop, k)
-            .key("stop")
-            .on_press(|s: &mut State| s.stop())
-    } else if blocked {
-        button("Ask", Look::Primary, k)
-            .key("send")
-            .disabled(true)
-            .opacity(0.45)
+        button("Stop", Look::Danger, false, k, press(|s, _| s.stop())).key("stop")
     } else {
-        button("Ask", Look::Primary, k)
-            .key("send")
-            .on_press_tx(|s: &mut State, tx: &mut Tx| s.send(tx))
+        let send = s.can_send().then(|| press(|s, tx| s.send(tx))).flatten();
+        button("Ask", Look::Primary, false, k, send).key("send")
     };
     let foot = row()
         .w_full()
@@ -433,33 +420,57 @@ fn composer(review: &Review, open: &Panel, live: bool, blocked: bool, waits: boo
         .child(foot)
 }
 
-fn button(label: &str, look: Look, k: &Kit) -> El {
+/// In the composer's place while the guide has no session: the messages stay readable.
+fn no_session(can_write: bool, k: &Kit) -> El {
+    let on = can_write.then(|| press(write_new)).flatten();
+    let write = button("Write a new guide", Look::Plain, false, k, on);
+    row()
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .px(PAD_X)
+        .py(14.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
+        .child(
+            text(NO_SESSION)
+                .key("no-session")
+                .font(k.ty.text_small)
+                .color(k.c.text_muted)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(write.key("new-guide"))
+}
+
+pub(super) fn press(f: impl Fn(&mut State, &mut Tx) + 'static) -> Option<Press> {
+    Some(Box::new(f))
+}
+
+/// The panels' buttons: 30 pt, or 28 pt with smaller type when `small`; no press disables.
+pub(super) fn button(label: &str, look: Look, small: bool, k: &Kit, on: Option<Press>) -> El {
     let danger = k.c.danger;
-    let (fill, border, ink, h, px, font) = match look {
-        Look::Primary => (
-            k.c.bg_accent,
-            k.c.bg_accent,
-            k.c.bg_base,
-            30.0,
-            14.0,
-            strong(k.ty.text_small),
-        ),
-        Look::Stop => (
+    let (fill, border, ink) = match look {
+        Look::Primary => (k.c.bg_accent, k.c.bg_accent, k.c.bg_base),
+        Look::Danger => (
             k.c.layer_02.mix(danger.bg, 0.4),
             danger.bg.mix(danger.icon, 0.15),
             danger.fg,
-            30.0,
-            14.0,
-            strong(k.ty.text_small),
         ),
         Look::Plain => (
             k.c.surface_base.mix(k.c.layer_02, 0.6),
             k.c.border_strong,
             k.c.text_base,
-            28.0,
-            12.0,
-            k.ty.text_xsmall,
         ),
+    };
+    let (h, px, font) = if small {
+        (28.0, 12.0, k.ty.text_xsmall)
+    } else {
+        (30.0, 14.0, k.ty.text_small)
+    };
+    let font = match look {
+        Look::Primary => strong(font),
+        _ => font,
     };
     let b = row()
         .h(h)
@@ -476,9 +487,13 @@ fn button(label: &str, look: Look, k: &Kit) -> El {
                 .a11y_hidden(),
         )
         .role("button")
-        .label(label)
-        .cursor(Cursor::Pointer);
-    k.interactive(b)
+        .label(label);
+    match on {
+        Some(on) => k
+            .interactive(b.cursor(Cursor::Pointer))
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| on(s, tx)),
+        None => b.disabled(true).opacity(0.45),
+    }
 }
 
 fn prose(words: String, color: Color, k: &Kit) -> El {
@@ -489,7 +504,7 @@ fn prose(words: String, color: Color, k: &Kit) -> El {
         .w_full()
 }
 
-fn strong(font: TextStyle) -> TextStyle {
+pub(super) fn strong(font: TextStyle) -> TextStyle {
     TextStyle {
         weight: 600.0,
         ..font
