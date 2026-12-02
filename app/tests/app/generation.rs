@@ -193,6 +193,16 @@ fn pasting_a_pr_opens_its_guide_or_starts_one() {
     wait_for(&mut rt, "the launch jobs", |rt| {
         fetched(&home, rt) && with_state(rt, |s| s.home.config.is_some() && !s.setup.checking())
     });
+    // Home checks moved heads for new commits after the fetch; let those finish before counting calls.
+    let mut quiet = 0;
+    wait_for(&mut rt, "the plan checks", |rt| {
+        quiet = if with_state(rt, |s| s.plans.is_running()) {
+            0
+        } else {
+            quiet + 1
+        };
+        quiet >= 30
+    });
     let paste = |rt: &mut Rt, text: &str| {
         let text = text.to_owned();
         with_state(rt, move |s| s.home.paste.replace_text(text));
