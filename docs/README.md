@@ -1,17 +1,17 @@
 # Cicerone documentation
 
-| Doc                                                                | Covers                                                                                                                                                |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [spec.md](./spec.md)                                               | The POC spec: success criteria, scope, domain model, pipeline, requirements, risks, build order                                                       |
-| [architecture.md](./architecture.md)                               | The design: module map, data flow, storage, CLI and events, algorithms, adapters, plan                                                                |
-| [app-architecture.md](./app-architecture.md)                       | The rune app (M3): crate layout, state machines, data, screens, headless tests, gate, tasks                                                           |
-| [home-architecture.md](./home-architecture.md)                     | Home and in-app generation (M3b): `prs`, `doctor`, `config`, the process runner, row states, tasks                                                    |
-| [qa-architecture.md](./qa-architecture.md)                         | Q&A in the app (M4): `ask`, the prompt, sessions per agent, threads on disk, the thread card and panel, tasks                                         |
-| [refresh-submit-architecture.md](./refresh-submit-architecture.md) | Updates and submit (M5): line keys across heads, `refresh`, the change lock, carried threads and drafts, `submit`, tasks                              |
-| [settings-merge-architecture.md](./settings-merge-architecture.md) | Settings and merge (M7): `config --set`, custom instructions, appearance, custom reading orders, `merge` and the submit dialog's merge control, tasks |
-| [code-style.md](./code-style.md)                                   | How code is written here, in TypeScript and Rust                                                                                                      |
-| [testing.md](./testing.md)                                         | Unit tests worth writing; e2e tests that can fail; fakes and fixtures                                                                                 |
-| [agent-workflow.md](./agent-workflow.md)                           | How agents build and review changes: design first, worktrees, adversarial review, merge                                                               |
+| Doc                                                                | Covers                                                                                                                                                                          |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [spec.md](./spec.md)                                               | The POC spec: success criteria, scope, domain model, pipeline, requirements, risks, build order                                                                                 |
+| [architecture.md](./architecture.md)                               | The design: module map, data flow, storage, CLI and events, algorithms, adapters, plan                                                                                          |
+| [app-architecture.md](./app-architecture.md)                       | The rune app (M3): crate layout, state machines, data, screens, headless tests, gate, tasks                                                                                     |
+| [home-architecture.md](./home-architecture.md)                     | Home and in-app generation (M3b): `prs`, `doctor`, `config`, the process runner, row states, tasks                                                                              |
+| [qa-architecture.md](./qa-architecture.md)                         | Q&A in the app (M4): `ask`, the prompt, sessions per agent, threads on disk, the thread card and panel, tasks                                                                   |
+| [refresh-submit-architecture.md](./refresh-submit-architecture.md) | Updates and submit (M5): line keys across heads, `refresh`, the change lock, carried threads and drafts, `submit`, tasks                                                        |
+| [settings-merge-architecture.md](./settings-merge-architecture.md) | Settings and merge (M7): `config --set`, custom instructions, appearance, reading orders and tests beside their code, `merge` with auto-merge, `tidy` and local clean-up, tasks |
+| [code-style.md](./code-style.md)                                   | How code is written here, in TypeScript and Rust                                                                                                                                |
+| [testing.md](./testing.md)                                         | Unit tests worth writing; e2e tests that can fail; fakes and fixtures                                                                                                           |
+| [agent-workflow.md](./agent-workflow.md)                           | How agents build and review changes: design first, worktrees, adversarial review, merge                                                                                         |
 
 ## Keeping these docs alive
 
