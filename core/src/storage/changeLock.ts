@@ -2,29 +2,38 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { link, mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { ErrorCode } from '../schema/Event.js';
 
+export enum LockHolder {
+  GATHER = 'gather',
+  GENERATE = 'generate',
+  REFRESH = 'refresh',
+  ASK = 'ask',
+  SUBMIT = 'submit'
+}
+
 const LEASE_MS = 10_000;
 
-export type GuideLock = { release: () => void };
+export type ChangeLock = { release: () => void };
 
-export async function lockGuide(guideDir: string): Promise<GuideLock> {
-  const dir = join(guideDir, 'threads');
-  const path = join(dir, '.ask.lock');
-  await mkdir(dir, { recursive: true });
-  const token = `${process.pid} ${randomUUID()}`;
+export async function lockChange(changeDir: string, holder: LockHolder): Promise<ChangeLock> {
+  const path = join(changeDir, '.lock');
+  await mkdir(changeDir, { recursive: true });
+  const token = `${process.pid} ${randomUUID()} ${holder}`;
   // Linking a complete temp file is exclusive and never leaves a lock without its pid.
-  const temp = join(dir, `.ask.lock.${randomUUID()}.tmp`);
+  const temp = join(changeDir, `.lock.${randomUUID()}.tmp`);
   await writeFile(temp, token);
   try {
     if (!(await tryLink(temp, path))) {
-      if (await isHeld(path)) {
-        throw busy();
+      const held = await heldBy(path);
+      if (held !== null) {
+        throw busy(held);
       }
       await rm(path, { force: true });
       if (!(await tryLink(temp, path))) {
-        throw busy();
+        throw busy((await heldBy(path)) ?? holder);
       }
     }
   } finally {
@@ -59,19 +68,22 @@ async function tryLink(from: string, to: string): Promise<boolean> {
   }
 }
 
-async function isHeld(path: string): Promise<boolean> {
+const Holder = z.enum(LockHolder).catch(LockHolder.GENERATE);
+
+async function heldBy(path: string): Promise<LockHolder | null> {
   const [text, info] = await Promise.all([
     readFile(path, 'utf8').catch(() => ''),
     stat(path).catch(() => null)
   ]);
-  const pid = Number(text.split(' ')[0]);
-  return (
+  const [pidText, , holder] = text.split(' ');
+  const pid = Number(pidText);
+  const isHeld =
     info !== null &&
     Date.now() - info.mtimeMs < LEASE_MS &&
     Number.isInteger(pid) &&
     pid > 0 &&
-    isAlive(pid)
-  );
+    isAlive(pid);
+  return isHeld ? Holder.parse(holder) : null;
 }
 
 function readText(path: string): string | null {
@@ -91,9 +103,12 @@ function isAlive(pid: number): boolean {
   }
 }
 
-function busy(): CiceroneError {
-  return new CiceroneError(
-    ErrorCode.BUSY,
-    'another question is being answered on this guide; wait for it to finish'
-  );
+function busy(holder: LockHolder): CiceroneError {
+  const what =
+    holder === LockHolder.ASK
+      ? 'a question is being answered on this change'
+      : holder === LockHolder.SUBMIT
+        ? 'a review is being posted for this change'
+        : 'the guide for this change is being written';
+  return new CiceroneError(ErrorCode.BUSY, `${what}; wait for it to finish`);
 }

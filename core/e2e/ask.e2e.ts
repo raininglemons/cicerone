@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -66,11 +66,11 @@ afterEach(() => {
   killLeaked(leaked.splice(0));
 });
 
-const guideDir = () =>
-  join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7', fixture.vars.headSha);
+const changeDir = () => join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
+const guideDir = () => join(changeDir(), fixture.vars.headSha);
 const worktreeDir = () => join(home, 'worktrees', 'github', 'raininglemons__cicerone', 'pr-7');
 const threadPath = (id: string) => join(guideDir(), 'threads', `${id}.json`);
-const lockPath = () => join(guideDir(), 'threads', '.ask.lock');
+const lockPath = () => join(changeDir(), '.lock');
 const request = (question: string) => JSON.stringify({ question });
 
 function cicerone(args: string[], scenario: string, stdin: RunOptions['stdin'] = '') {
@@ -95,6 +95,12 @@ async function generateGuide(scenario = 'ask-claude', args: string[] = []): Prom
 
 function ask(thread: string, args: string[], stdin: RunOptions['stdin'], scenario = 'ask-claude') {
   return cicerone(['ask', guideDir(), '--thread', thread, '--events', ...args], scenario, stdin);
+}
+
+const worktreeHead = async () => (await git(worktreeDir(), ['rev-parse', 'HEAD'])).trim();
+
+async function holdLock(holder: string) {
+  await writeFile(lockPath(), `${process.pid} 0e1d ${holder}`);
 }
 
 async function readThread(id: string): Promise<Thread> {
@@ -233,6 +239,9 @@ describe('ask', () => {
       const selected = onlyBlock(stdin, 'selected-lines');
       expect(selected.attrs).toEqual({ path: AUTH_CLIENT, new: '10-11', old: '13-17' });
       expect(diffRows(selected.inner)).toEqual(SELECTED_ROWS);
+      expect(stdin).toContain(
+        `The working directory is at head ${fixture.vars.headSha.slice(0, 7)}.`
+      );
       for (const absent of ['<ticket', '<diff', PR_BODY_MARKER, TICKET_MARKER, OTHER_FILE_LINE]) {
         expect(stdin).not.toContain(absent);
       }
@@ -406,18 +415,63 @@ describe('ask', () => {
     expect(existsSync(threadPath('t-1'))).toBe(false);
   });
 
-  it('a worktree moved off the head exits 8 with no agent call', async () => {
+  it("a worktree left at another head is moved back to the guide's head", async () => {
     await generateGuide();
     await git(worktreeDir(), ['checkout', '--quiet', '--detach', fixture.vars.baseSha]);
+    const asked = await ask('t-1', ON_LINES, QUESTION);
+
+    expectExit(asked, 0);
+    expect(onlyCall(asked).cwd).toBe(await realpath(worktreeDir()));
+    expect(await worktreeHead()).toBe(fixture.vars.headSha);
+    expect(asked.events.at(-1)).toMatchObject({ kind: EventKind.DONE, threadId: 't-1' });
+  });
+
+  it('a guide that is not the latest is refused, leaving the worktree alone', async () => {
+    await generateGuide();
+    const newer = fixture.vars.baseSha;
+    await git(worktreeDir(), ['checkout', '--quiet', '--detach', newer]);
+    await writeFile(join(changeDir(), 'latest.json'), JSON.stringify({ headSha: newer }));
     const stale = await ask('t-1', ON_LINES, QUESTION);
 
     expectExit(stale, 8);
-    expect(stale.events.at(-1)).toMatchObject({
-      kind: EventKind.ERROR,
-      code: ErrorCode.STALE_GUIDE
-    });
+    const last = stale.events.at(-1);
+    expect(last).toMatchObject({ kind: EventKind.ERROR, code: ErrorCode.STALE_GUIDE });
+    expect(last?.kind === EventKind.ERROR ? last.message : '').toContain(newer.slice(0, 7));
     expect(agentCalls(stale)).toEqual([]);
+    expect(await worktreeHead()).toBe(newer);
     expect(existsSync(threadPath('t-1'))).toBe(false);
+    expect(existsSync(lockPath())).toBe(false);
+  });
+
+  it('a missing worktree is a gone session', async () => {
+    await generateGuide();
+    await rm(worktreeDir(), { recursive: true, force: true });
+    const gone = await ask('t-1', ON_LINES, QUESTION);
+
+    expectExit(gone, 7);
+    const last = gone.events.at(-1);
+    expect(last).toMatchObject({ kind: EventKind.ERROR, code: ErrorCode.SESSION_GONE });
+    expect(last?.kind === EventKind.ERROR ? last.message : '').toMatch(
+      /cicerone generate .*--force/
+    );
+    expect(agentCalls(gone)).toEqual([]);
+  });
+
+  it('a question waits while the guide for the change is being written', async () => {
+    await generateGuide();
+    await git(worktreeDir(), ['checkout', '--quiet', '--detach', fixture.vars.baseSha]);
+    await holdLock('refresh');
+    const busy = await ask('t-1', ON_LINES, QUESTION);
+
+    expectExit(busy, 10);
+    const last = busy.events.at(-1);
+    expect(last).toMatchObject({ kind: EventKind.ERROR, code: ErrorCode.BUSY });
+    expect(last?.kind === EventKind.ERROR ? last.message : '').toBe(
+      'the guide for this change is being written; wait for it to finish'
+    );
+    expect(agentCalls(busy)).toEqual([]);
+    expect(await worktreeHead()).toBe(fixture.vars.baseSha);
+    expect(await readFile(lockPath(), 'utf8')).toBe(`${process.pid} 0e1d refresh`);
   });
 
   it('closing the lifeline stops the agent and keeps the question', async () => {
@@ -446,10 +500,27 @@ describe('ask', () => {
     expect(after.events.at(-1)).toMatchObject({ kind: EventKind.DONE, threadId: 't-2' });
   });
 
+  it('a signal ends the answer and removes the lock', async () => {
+    await generateGuide();
+    const running = ask(
+      't-1',
+      [...ON_LINES, '--lifeline'],
+      { firstLine: request(QUESTION), close: () => new Promise(() => {}) },
+      'ask-hang'
+    );
+    await until(() => existsSync(threadPath('t-1')));
+    const [pid] = (await readFile(lockPath(), 'utf8')).split(' ');
+    process.kill(Number(pid), 'SIGTERM');
+    const ended = await running;
+    leaked.push(...agentCalls(ended).map((call) => call.pid));
+
+    expectExit(ended, 143);
+    expect(existsSync(lockPath())).toBe(false);
+  });
+
   it('a lock whose pid now belongs to another process is replaced', async () => {
     await generateGuide();
-    await mkdir(dirname(lockPath()), { recursive: true });
-    await writeFile(lockPath(), `${process.pid} 0e1d`);
+    await holdLock('generate');
     const minuteAgo = new Date(Date.now() - 60_000);
     await utimes(lockPath(), minuteAgo, minuteAgo);
     const asked = await ask('t-1', ['--section', SECTION], QUESTION);
@@ -475,7 +546,7 @@ describe('ask', () => {
     ]);
   });
 
-  it('a second ask on the guide is refused while one runs', async () => {
+  it('a second ask on the change is refused while one runs', async () => {
     const guide = await generateGuide();
     let release = () => {};
     const released = new Promise<void>((resolve) => (release = resolve));
@@ -493,7 +564,11 @@ describe('ask', () => {
     const after = await ask('t-3', ['--section', SECTION], FOLLOW_UP);
 
     expectExit(refused, 10);
-    expect(refused.events.at(-1)).toMatchObject({ kind: EventKind.ERROR, code: ErrorCode.BUSY });
+    expect(refused.events.at(-1)).toMatchObject({
+      kind: EventKind.ERROR,
+      code: ErrorCode.BUSY,
+      message: 'a question is being answered on this change; wait for it to finish'
+    });
     expect(agentCalls(refused)).toEqual([]);
     expect(existsSync(threadPath('t-2'))).toBe(false);
     expectExit(cancelled, 9);

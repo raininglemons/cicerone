@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import type { AgentRun } from '../agent/AgentAdapter.js';
@@ -21,10 +20,11 @@ import { ToolSection } from '../schema/Fragment.js';
 import type { Fragment } from '../schema/Fragment.js';
 import { FragmentSet } from '../schema/FragmentSet.js';
 import { Guide } from '../schema/Guide.js';
+import { LatestGuide } from '../schema/LatestGuide.js';
 import { Side } from '../schema/LineSpan.js';
 import type { LineSpan } from '../schema/LineSpan.js';
 import { Thread, ThreadRole } from '../schema/Thread.js';
-import { lockGuide } from '../storage/guideLock.js';
+import { LockHolder, lockChange } from '../storage/changeLock.js';
 import { resolveGuideDir } from '../storage/guidePaths.js';
 import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
@@ -45,10 +45,11 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     fragments.filter((fragment) => fragment.sectionId === section.id).flatMap((f) => f.lineKeys)
   );
   checkLines(args.lines, section, changeSet);
-  await checkWorktree(guide, changeSet.source);
 
-  const lock = await lockGuide(dir);
+  const lock = await lockChange(dirname(dir), LockHolder.ASK);
   try {
+    await checkLatest(dir, guide);
+    await checkOutHead(guide, changeSet.source);
     const threadPath = join(dir, 'threads', `${args.threadId}.json`);
     // Read under the lock: the thread file is read, extended and rewritten.
     const existing = await readJson(threadPath, Thread);
@@ -177,18 +178,29 @@ function checkLines(lines: LineSpan[], section: AskSection, changeSet: ChangeSet
   }
 }
 
-async function checkWorktree(guide: Guide, source: ChangeSource): Promise<void> {
-  const { worktree } = guide.session;
-  if (!existsSync(worktree)) {
-    throw guideSessionGone(source);
-  }
-  const head = (await runGit(['rev-parse', 'HEAD'], { cwd: worktree })).trim();
-  if (head !== guide.changeHead) {
+async function checkLatest(dir: string, guide: Guide): Promise<void> {
+  const latest = await readJson(join(dirname(dir), 'latest.json'), LatestGuide);
+  if (latest?.headSha !== guide.changeHead) {
+    const newer = latest === null ? 'the current head' : latest.headSha.slice(0, 7);
     throw new CiceroneError(
       ErrorCode.STALE_GUIDE,
-      `the worktree is at ${head.slice(0, 7)}, not this guide's head ${guide.changeHead.slice(0, 7)}; open the guide for the current head`
+      `this guide is for an older head; open the guide for ${newer}`
     );
   }
+}
+
+// A failed update can leave the worktree at a newer head; under the lock nothing else is using it.
+async function checkOutHead(guide: Guide, source: ChangeSource): Promise<void> {
+  const { worktree } = guide.session;
+  const head = await runGit(['rev-parse', 'HEAD'], { cwd: worktree }).catch(() => '');
+  if (head.trim() === guide.changeHead) {
+    return;
+  }
+  await runGit(['checkout', '--quiet', '--detach', guide.changeHead], { cwd: worktree }).catch(
+    () => {
+      throw guideSessionGone(source);
+    }
+  );
 }
 
 function checkSameThread(thread: Thread, args: AskArgs, guide: Guide): void {
