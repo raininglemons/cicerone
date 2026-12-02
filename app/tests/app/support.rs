@@ -11,7 +11,7 @@ use cicerone_app::guide::Source;
 use cicerone_app::home::Fetch;
 use cicerone_app::process::Cicerone;
 use cicerone_app::schema::{Fragment, FragmentSet, Guide, ReadMark, ReadState};
-use cicerone_app::state::State;
+use cicerone_app::state::{Panel, State};
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Pick, Runtime};
 use rune_kit::diff::{LineRef, Side};
 use serde_json::Value;
@@ -174,8 +174,23 @@ impl HomeFixture {
         }
     }
 
+    /// The same home and call log, run against the fakes of another scenario.
+    pub fn with_scenario(&self, scenario: &str) -> HomeFixture {
+        HomeFixture {
+            home: self.home.clone(),
+            log: self.log.clone(),
+            scenario: scenario.to_owned(),
+            vars: self.vars.clone(),
+        }
+    }
+
     /// Every call the fake CLIs logged, as (tool, argv, pid).
     pub fn calls(&self) -> Vec<(String, Vec<String>, u32)> {
+        let calls = self.call_log().into_iter();
+        calls.map(|c| (c.tool, c.argv, c.pid)).collect()
+    }
+
+    pub fn call_log(&self) -> Vec<Call> {
         let Ok(log) = fs::read_to_string(&self.log) else {
             return Vec::new();
         };
@@ -184,15 +199,39 @@ impl HomeFixture {
                 let call: Value = serde_json::from_str(line).unwrap();
                 let argv = call["argv"].as_array().unwrap();
                 let argv = argv.iter().map(|a| a.as_str().unwrap().to_owned());
-                let pid = call["pid"].as_u64().unwrap() as u32;
-                (
-                    call["tool"].as_str().unwrap().to_owned(),
-                    argv.collect(),
-                    pid,
-                )
+                Call {
+                    tool: call["tool"].as_str().unwrap().to_owned(),
+                    argv: argv.collect(),
+                    stdin: call["stdin"].as_str().unwrap_or_default().to_owned(),
+                    pid: call["pid"].as_u64().unwrap() as u32,
+                }
             })
             .collect()
     }
+}
+
+pub struct Call {
+    pub tool: String,
+    pub argv: Vec<String>,
+    pub stdin: String,
+    pub pid: u32,
+}
+
+impl Call {
+    pub fn arg(&self, flag: &str) -> Option<&str> {
+        let at = self.argv.iter().position(|a| a == flag)?;
+        self.argv.get(at + 1).map(String::as_str)
+    }
+
+    pub fn has(&self, flag: &str) -> bool {
+        self.argv.iter().any(|a| a == flag)
+    }
+}
+
+#[allow(clippy::disallowed_methods)] // `kill -0` asks whether a pid is alive, portably
+pub fn alive(pid: u32) -> bool {
+    let probe = Command::new("kill").args(["-0", &pid.to_string()]).output();
+    probe.is_ok_and(|out| out.status.success())
 }
 
 /// The launch fetch has asked GitHub and answered, so no `prs` is left to log calls.
@@ -215,6 +254,15 @@ pub fn wait_for(rt: &mut Rt, what: &str, mut done: impl FnMut(&mut Rt) -> bool) 
         thread::sleep(Duration::from_millis(15));
     }
     panic!("waited 60 s for {what}; showing {:?}", every_text(rt));
+}
+
+/// Steps frames for `wall` of real time, for a check that nothing happens meanwhile.
+pub fn idle(rt: &mut Rt, wall: Duration) {
+    let deadline = Instant::now() + wall;
+    while Instant::now() < deadline {
+        rt.frame(1.0 / 30.0);
+        thread::sleep(Duration::from_millis(15));
+    }
 }
 
 pub fn wait_shown(rt: &mut Rt, selector: &str) {
@@ -481,10 +529,7 @@ fn is_at(e: &ElementInfo, selector: &str) -> bool {
 }
 
 fn is_under(e: &ElementInfo, selector: &str) -> bool {
-    let want: Vec<&str> = selector.split('/').collect();
-    keyed_segments(&e.path)
-        .windows(want.len())
-        .any(|w| w == want.as_slice())
+    is_inside(&e.path, selector)
 }
 
 pub fn element(rt: &Rt, selector: &str) -> Option<ElementInfo> {
@@ -609,6 +654,59 @@ pub fn press_key(rt: &mut Rt, key: Key) {
     settle(rt);
 }
 
+pub fn type_text(rt: &mut Rt, text: &str) {
+    rt.key(KeyEvent {
+        key: Key::Text(text.to_owned()),
+        mods: Mods::default(),
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// ⌘ with `key`: one frame, so what the chord starts is seen before it can finish.
+pub fn press_cmd(rt: &mut Rt, key: Key) {
+    let mods = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    rt.key(KeyEvent { key, mods });
+    rt.frame(1.0 / 60.0);
+}
+
+/// Whether the element at `selector`, or one inside it, has keyboard focus.
+pub fn is_focused(rt: &Rt, selector: &str) -> bool {
+    rt.elements()
+        .into_iter()
+        .any(|e| !e.exiting && e.focused && is_under(&e, selector))
+}
+
+/// The paths of every element keyed `key`, wherever it is.
+pub fn paths_of(rt: &Rt, key: &str) -> Vec<String> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .map(|e| e.path)
+        .collect()
+}
+
+pub fn is_inside(path: &str, selector: &str) -> bool {
+    let want: Vec<&str> = selector.split('/').collect();
+    keyed_segments(path)
+        .windows(want.len())
+        .any(|w| w == want.as_slice())
+}
+
+/// The thread the panel shows; a sent question's id is minted by the app.
+pub fn panel_thread(rt: &mut Rt) -> String {
+    with_state(rt, |s| match &s.review().panel {
+        Some(Panel::Thread(id)) => id.clone(),
+        _ => panic!("the panel shows no thread"),
+    })
+}
+
+pub fn quit(rt: &mut Rt) {
+    with_state(rt, State::quit);
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Checked,
@@ -693,6 +791,42 @@ pub fn reveal_new_line(rt: &mut Rt, file: usize, line: u32) {
 
 pub fn added_row(file: usize, line: u32) -> String {
     format!("df{file}.n{line}")
+}
+
+/// The diff row of a deleted or added line, as rune keys it.
+pub fn changed_row(file: usize, at: LineRef) -> String {
+    match at.side {
+        Side::Old => format!("df{file}.o{}", at.line),
+        Side::New => added_row(file, at.line),
+    }
+}
+
+/// Drags down the line numbers from `from` to `to`, rune's gesture for selecting lines.
+pub fn select_lines(rt: &mut Rt, file: usize, from: LineRef, to: LineRef) {
+    rt.update(move |s, tx| s.review_mut().reader.diff.scroll_to_line(file, from, tx));
+    settle(rt);
+    let number = |rt: &Rt, at: LineRef| {
+        let row = changed_row(file, at);
+        let cell = if at.side == Side::Old { "no" } else { "nn" };
+        let el = element_in(rt, &row, cell).unwrap_or_else(|| panic!("{row} is not laid out"));
+        (el.rect[0] + el.rect[2] / 2.0, el.rect[1] + el.rect[3] / 2.0)
+    };
+    let (x, top) = number(rt, from);
+    let bottom = number(rt, to).1;
+    rt.pointer_down(x, top);
+    rt.frame(1.0 / 60.0);
+    for step in 1..=4 {
+        rt.pointer_move(x, top + (bottom - top) * step as f32 / 4.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_up(x, bottom);
+    settle(rt);
+    let range = with_state(rt, |s| s.review().reader.diff.selection());
+    let ends = range.map(|r| (r.file, r.start, r.end));
+    assert!(
+        ends == Some((file, from, to)) || ends == Some((file, to, from)),
+        "the drag selected {range:?}"
+    );
 }
 
 pub fn tick_fragment(rt: &mut Rt, file: usize) {

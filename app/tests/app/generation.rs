@@ -1,13 +1,12 @@
 use std::path::Path;
-use std::process::Command;
 
 use cicerone_app::home::RowId;
 use cicerone_app::runs::{Finished, Outcome, STEP_LABELS};
 
 use crate::home::{PR7_TITLE, PR9, PR11, wait_for_rows};
 use crate::support::{
-    HomeFixture, Rt, element_in, fetched, holds, home_fixture, is_shown, row_action, row_key,
-    row_state, row_state_is, settle, tap, tap_action, tap_now, text, wait_for, wait_shown,
+    HomeFixture, Rt, alive, element_in, fetched, holds, home_fixture, is_shown, row_action,
+    row_key, row_state, row_state_is, settle, tap, tap_action, tap_now, text, wait_for, wait_shown,
     with_state,
 };
 
@@ -35,12 +34,6 @@ fn agent_calls(home: &HomeFixture) -> Vec<(Vec<String>, u32)> {
         .filter(|(tool, argv, _)| tool == "claude" && argv.first().is_some_and(|a| a == "-p"))
         .map(|(_, argv, pid)| (argv, pid))
         .collect()
-}
-
-#[allow(clippy::disallowed_methods)] // `kill -0` asks whether a pid is alive, portably
-fn alive(pid: u32) -> bool {
-    let probe = Command::new("kill").args(["-0", &pid.to_string()]).output();
-    probe.is_ok_and(|out| out.status.success())
 }
 
 fn holds_guide_json(dir: &Path) -> bool {
