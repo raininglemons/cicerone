@@ -39,7 +39,8 @@ export enum ErrorCode {
   INVARIANT = 'invariant',
   SESSION_GONE = 'session-gone',
   STALE_GUIDE = 'stale-guide',
-  CANCELLED = 'cancelled'
+  CANCELLED = 'cancelled',
+  BUSY = 'busy'
 }
 
 export const StageSchema = z.enum(Stage);

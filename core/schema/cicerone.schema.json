@@ -864,6 +864,33 @@
         "additionalProperties": false
       }
     },
+    "ThreadMessage": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "user",
+            "agent"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "role",
+        "text",
+        "at"
+      ],
+      "additionalProperties": false
+    },
     "Thread": {
       "type": "object",
       "properties": {
@@ -876,46 +903,33 @@
           "minLength": 1
         },
         "lines": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LineSpan"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "maxItems": 2,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineSpan"
+          }
         },
-        "forkSessionId": {
+        "provider": {
+          "$ref": "#/$defs/AgentProvider"
+        },
+        "guideSessionId": {
           "type": "string",
           "minLength": 1
         },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
         "messages": {
+          "minItems": 1,
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "role": {
-                "type": "string",
-                "enum": [
-                  "user",
-                  "agent"
-                ]
-              },
-              "text": {
-                "type": "string"
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-              }
-            },
-            "required": [
-              "role",
-              "text",
-              "at"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/ThreadMessage"
           }
         }
       },
@@ -923,8 +937,25 @@
         "id",
         "sectionId",
         "lines",
-        "forkSessionId",
+        "provider",
+        "guideSessionId",
+        "sessionId",
+        "createdAt",
         "messages"
+      ],
+      "additionalProperties": false
+    },
+    "AskRequest": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "question"
       ],
       "additionalProperties": false
     },
@@ -964,7 +995,8 @@
         "invariant",
         "session-gone",
         "stale-guide",
-        "cancelled"
+        "cancelled",
+        "busy"
       ]
     },
     "Event": {

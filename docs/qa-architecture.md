@@ -31,7 +31,7 @@ cicerone ask <guide> --section ID [--lines PATH:A-B[:old]]… --thread ID [--eve
 
 ### Steps (`commands/ask.ts`)
 
-1. Parse the flags; `readQuestion()` (`runners/lifeline.ts`).
+1. Parse the flags; `readQuestion()` (`runners/lifeline.ts`). Under `--lifeline`, `cli.ts` calls `watchLifeline(onClosed, { hasFirstLine: true })`, which holds stdin referenced until the first line arrives and keeps it for `readQuestion`; a lifeline closed before that line is `cancelled`.
 2. `resolveGuideDir`; read `guide.json`, `change.json`, `threads/<id>.json` (may be absent), and `fragments.json` only for a tool section.
 3. Validate. The section exists. Each span names a file of the `ChangeSet` (`findFile`, architecture §5.3) with `start ≤ end`; an old-side span must also be valid by §5.3 (deleted lines are always inside a hunk); a new-side span may run outside the hunks, because the reader can select context it expanded.
 4. `git -C <worktree> rev-parse HEAD` must equal `guide.changeHead`, else `stale-guide`. A missing worktree is `session-gone`: a session cannot be resumed without its directory.

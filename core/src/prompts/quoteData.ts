@@ -14,7 +14,10 @@ export enum Tag {
   DIFF = 'diff',
   PROBLEMS = 'problems',
   INSTRUCTIONS = 'instructions',
-  REQUEST = 'request'
+  REQUEST = 'request',
+  SECTION = 'section',
+  SELECTED_LINES = 'selected-lines',
+  QUESTION = 'question'
 }
 
 type Attrs = Record<string, string | number>;

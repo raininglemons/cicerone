@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { AgentSession } from './AgentSession.js';
+import { AskRequest } from './AskRequest.js';
 import { ChangedFile } from './ChangedFile.js';
 import { ChangeSet, ChangeSource } from './ChangeSet.js';
 import { AgentChoice, AgentProviderSchema, Config } from './Config.js';
@@ -20,7 +21,7 @@ import { LineRange } from './LineRange.js';
 import { LineSpan } from './LineSpan.js';
 import { ReadState } from './ReadState.js';
 import { Section } from './Section.js';
-import { Thread } from './Thread.js';
+import { Thread, ThreadMessage } from './Thread.js';
 import { Ticket } from './Ticket.js';
 import { TicketCheck } from './TicketCheck.js';
 
@@ -40,7 +41,9 @@ const SHARED = {
   Fragment,
   FragmentSet,
   ReadState,
+  ThreadMessage,
   Thread,
+  AskRequest,
   Stage: StageSchema,
   WarningCode: WarningCodeSchema,
   ErrorCode: ErrorCodeSchema,
