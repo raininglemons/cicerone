@@ -13,9 +13,10 @@ import type { FakeCall } from './harness/runWithFakes.js';
 const REPO = 'raininglemons/cicerone';
 const ORIGIN_URL = `https://github.com/${REPO}.git`;
 const PR_REF = 'refs/cicerone/pr-7/head';
-const reposDir = (home: string) => join(home, 'repos');
+const reposDir = (home: string) => join(home, 'repos', 'github');
 const managedDir = (home: string) => join(reposDir(home), 'raininglemons__cicerone');
-const worktreeDir = (home: string) => join(home, 'worktrees', 'raininglemons__cicerone', 'pr-7');
+const worktreeDir = (home: string) =>
+  join(home, 'worktrees', 'github', 'raininglemons__cicerone', 'pr-7');
 
 let fixture: Fixture;
 let elsewhere: string;

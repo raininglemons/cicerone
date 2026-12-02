@@ -34,6 +34,7 @@ The POC is a TypeScript core CLI plus an installable desktop app built with rune
 **Constraints**
 
 - **Privacy.** Source code only goes to the agent CLI the user picked. The tool itself makes no network calls apart from `gh` and `acli`.
+- **Repos carry their host** (owner, 2026-12-02). Every repo key, on disk, in the config and in the app, names its host (`github:owner/repo`; a bare `owner/repo` reads as GitHub), so another provider joins without a refactor. Only GitHub is built in the POC; when Azure DevOps is scoped, `az` joins `gh` and `acli` in the network rule above.
 - **The user's own sign-in.** Cicerone runs the `claude` and `codex` CLIs unmodified, as published, and each user signs in through the CLI's own flow. Cicerone never reads, stores or passes on credentials or session tokens, never calls a model API directly, and never presents itself to Anthropic or OpenAI as anything but the CLI it runs. Usage counts against the user's own plan or API key, for their own reviews; the tool is never a way for one account to serve other people. If it is ever offered to others, each person signs in with their own account and the product name uses neither Claude Code's nor Anthropic's names. Sources: Claude Code legal and compliance (code.claude.com/docs/en/legal-and-compliance) and "Log in to your Claude account" (support.claude.com/en/articles/13189465), checked 2026-12-01; OpenAI's Codex terms not yet checked.
 - **Read-only agent.** The agent runs read-only on a checkout of the PR head. It never edits the repo or pushes.
 - **Stack.** Core in TypeScript on Node 22 or later. App in Rust on rune, pinned to one git rev of its dev branch. No database: JSON files.
@@ -45,7 +46,7 @@ The work is split at the process boundary. The core owns everything that touches
 
 | Core command (TypeScript) | Writes or streams | App (rune) uses it for |
 | --- | --- | --- |
-| `cicerone generate <pr> [--ticket KEY] --events [--lifeline]` | Progress events; then `change.json`, `guide.json`, `fragments.json` under `~/.cicerone/guides/<repo>/<pr>/<head>/`. With `--lifeline`, closing its stdin cancels the run | Generating from Home; each row's progress and the progress screen; Cancel |
+| `cicerone generate <pr> [--ticket KEY] --events [--lifeline]` | Progress events; then `change.json`, `guide.json`, `fragments.json` under `~/.cicerone/guides/<host>/<repo>/<pr>/<head>/`. With `--lifeline`, closing its stdin cancels the run | Generating from Home; each row's progress and the progress screen; Cancel |
 | `cicerone prs --json [--cached]` | One JSON line: the PRs awaiting the reviewer, their own, and those in watched repos (through `gh`), joined with the guides on disk; cached in `~/.cicerone/cache/home.json` | The Home screen's lists and each row's guide state |
 | `cicerone ask <guide> --section <id> [--lines path:a-b[:old]]… --thread <id> --events [--lifeline]` | Streamed `{kind: 'text' \| 'activity' \| 'done'}` lines; the thread saved under the guide's `threads/`. The question comes on stdin; with `--lifeline`, closing stdin cancels the answer | Q&A on a section or on selected lines: the thread card in the diff and the thread panel; Stop ([qa-architecture.md](./qa-architecture.md)) |
 | `cicerone refresh <guide>` | New guide for the new head, with stale sections marked | The "new head" banner |
@@ -65,7 +66,7 @@ There are four things: a change under review, the ticket it answers, the guide t
 ```ts
 // What is being reviewed. Built deterministically from git/gh.
 type ChangeSet = {
-  source: { kind: 'pr'; repo: string; number: number } | { kind: 'branch'; repo: string; base: string; head: string };
+  source: { kind: 'pr'; host: 'github'; repo: string; number: number } | { kind: 'branch'; repo: string; base: string; head: string };
   baseSha: string;
   headSha: string;                 // a guide is bound to exactly one head
   files: ChangedFile[];

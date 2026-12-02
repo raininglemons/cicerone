@@ -26,7 +26,9 @@ export async function readJson<S extends z.ZodType>(
   const parsed = schema.safeParse(json);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    const where = issue ? `${issue.path.join('.') || '(root)'}: ${issue.message}` : 'invalid';
+    // A record key's own message (an unknown repo host, say) sits one level down.
+    const message = issue?.code === 'invalid_key' ? issue.issues[0]?.message : issue?.message;
+    const where = issue ? `${issue.path.join('.') || '(root)'}: ${message}` : 'invalid';
     throw new CiceroneError(
       ErrorCode.USAGE,
       `${path} does not match its schema (${where}); fix or delete it`

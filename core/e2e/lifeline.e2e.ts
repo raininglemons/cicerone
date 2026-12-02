@@ -7,7 +7,8 @@ import { isRunning, killLeaked } from './harness/isRunning.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 import type { FakeCall, RunOptions } from './harness/runWithFakes.js';
 
-const changeDir = (home: string) => join(home, 'guides', 'raininglemons__cicerone', 'pr-7');
+const changeDir = (home: string) =>
+  join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
 const QUIT_BUDGET_MS = 2000;
 
 let fixture: Fixture;

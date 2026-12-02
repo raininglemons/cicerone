@@ -20,6 +20,7 @@ import { LatestGuide } from './LatestGuide.js';
 import { LineRange } from './LineRange.js';
 import { LineSpan } from './LineSpan.js';
 import { ReadState } from './ReadState.js';
+import { RepoHostSchema } from './RepoRef.js';
 import { Section } from './Section.js';
 import { Thread, ThreadMessage } from './Thread.js';
 import { Ticket } from './Ticket.js';
@@ -49,6 +50,7 @@ const SHARED = {
   ErrorCode: ErrorCodeSchema,
   Event,
   AgentProvider: AgentProviderSchema,
+  RepoHost: RepoHostSchema,
   AgentChoice,
   Config,
   ConfigReport,

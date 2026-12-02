@@ -13,7 +13,7 @@ let fixture: Fixture;
 let home: string;
 
 const guideDir = () =>
-  join(home, 'guides', 'raininglemons__cicerone', 'pr-7', fixture.vars.headSha);
+  join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7', fixture.vars.headSha);
 
 function cicerone(args: string[]) {
   return runCicerone(args, {

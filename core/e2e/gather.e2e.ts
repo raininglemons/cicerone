@@ -20,10 +20,12 @@ import { git } from './harness/git.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 import { UnrecordedCall } from './harness/runWithFakes.js';
 
-const changeDir = (home: string) => join(home, 'guides', 'raininglemons__cicerone', 'pr-7');
-const worktreeDir = (home: string) => join(home, 'worktrees', 'raininglemons__cicerone', 'pr-7');
+const changeDir = (home: string) =>
+  join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
+const worktreeDir = (home: string) =>
+  join(home, 'worktrees', 'github', 'raininglemons__cicerone', 'pr-7');
 const rangeDir = (home: string, key: string) =>
-  join(home, 'guides', 'raininglemons__cicerone', `range-${key}`);
+  join(home, 'guides', 'local', 'raininglemons__cicerone', `range-${key}`);
 const ORIGIN_URL = 'https://github.com/raininglemons/cicerone.git';
 
 let fixture: Fixture;
@@ -301,8 +303,10 @@ describe('gather', () => {
     const run = await gather(['https://github.com/Raininglemons/Cicerone/pull/7']);
     expectSuccess(run);
 
-    expect(await readdir(join(run.home, 'guides'))).toEqual(['raininglemons__cicerone']);
+    expect(await readdir(join(run.home, 'guides'))).toEqual(['github']);
+    expect(await readdir(join(run.home, 'guides', 'github'))).toEqual(['raininglemons__cicerone']);
     expect((await readChange(headDir(run))).source).toMatchObject({
+      host: 'github',
       repo: 'raininglemons/cicerone',
       number: 7
     });
@@ -318,7 +322,8 @@ describe('gather', () => {
     const run = await gather([`main..${HEAD_REF}`]);
     expectSuccess(run);
 
-    expect(await readdir(join(run.home, 'guides'))).toEqual(['raininglemons__cicerone']);
+    expect(await readdir(join(run.home, 'guides'))).toEqual(['local']);
+    expect(await readdir(join(run.home, 'guides', 'local'))).toEqual(['raininglemons__cicerone']);
   });
 
   it('takes the linked GitHub issue when no flag is given', async () => {

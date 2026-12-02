@@ -69,20 +69,28 @@ it('--init leaves an edited file byte-identical and reports its values', async (
   const report = reportOf(await config(['--init']));
 
   expect(await readFile(configFile, 'utf8')).toBe(edited);
-  expect(report.config.watchedRepos).toEqual(['raininglemons/cicerone']);
+  expect(report.config.watchedRepos).toEqual(['github:raininglemons/cicerone']);
   expect(report.config.agent.model).toBe('sonnet');
 });
 
-it('an invalid watchedRepos entry exits 2 naming the file and the key, and --init keeps the file', async () => {
-  const invalid = '{ "watchedRepos": ["not a repo"] }\n';
-  await mkdir(home, { recursive: true });
-  await writeFile(configFile, invalid);
+it.each([
+  ['{ "watchedRepos": ["not a repo"] }\n', 'watchedRepos.0: not a repo is not a repository'],
+  [
+    '{ "repos": { "gitlab:acme/widgets": "/src/widgets" } }\n',
+    'repos.gitlab:acme/widgets: gitlab:acme/widgets names the unknown host gitlab; accepted hosts: github'
+  ]
+])(
+  'an invalid repo key exits 2 naming the file and the key, and --init keeps the file',
+  async (invalid, reason) => {
+    await mkdir(home, { recursive: true });
+    await writeFile(configFile, invalid);
 
-  const run = await config(['--init']);
+    const run = await config(['--init']);
 
-  expect(run.exitCode).toBe(2);
-  expect(run.stdout).toBe('');
-  expect(run.stderr).toContain(configFile);
-  expect(run.stderr).toContain('watchedRepos.0');
-  expect(await readFile(configFile, 'utf8')).toBe(invalid);
-});
+    expect(run.exitCode).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain(configFile);
+    expect(run.stderr).toContain(reason);
+    expect(await readFile(configFile, 'utf8')).toBe(invalid);
+  }
+);

@@ -82,7 +82,7 @@ fn generate_runs_cicerone_and_the_row_follows_it() {
 fn a_finished_generation_shows_a_toast_that_opens_the_guide() {
     let home = home_fixture("a_finished_generation_shows_a_toast", "home");
     let mut rt = launch_on_watched(&home);
-    let toast = "toast-raininglemons__cicerone:pr-9";
+    let toast = "toast-github:raininglemons__cicerone:pr-9";
 
     tap_action(&mut rt, PR9);
     wait_shown(&mut rt, toast);
@@ -111,7 +111,7 @@ fn a_finished_generation_shows_a_toast_that_opens_the_guide() {
         is_shown(rt, "title") && text(rt, "title") == PR11_TITLE
     });
     assert!(
-        !is_shown(&rt, "toast-raininglemons__cicerone:pr-11"),
+        !is_shown(&rt, "toast-github:raininglemons__cicerone:pr-11"),
         "the success clears #11's failed toast"
     );
 }

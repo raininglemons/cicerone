@@ -176,7 +176,7 @@ Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never
 
 ### `gather <target>`
 
-1. `parseTarget` → PR or `base..head`. GitHub owner and repo names are case-insensitive, so the core keeps them lower-cased everywhere: `parseTarget` lower-cases a PR URL's, `locateRepo` the origin's (which names a range's repo), `Config` lower-cases `watchedRepos` and the keys of `repos` as it parses, and `listPrs` lower-cases `gh search`'s `nameWithOwner`. `source.repo`, guide and worktree paths and Home's row ids are therefore in one case.
+1. `parseTarget` → PR or `base..head`. A PR's repo is a `RepoRef` (`schema/RepoRef.ts`): `{ host, repo }`, `repo` being `owner/repo`, so a PR source is itself one; `parseRepoRef` and `formatRepoRef` are the one parse and format of its text form `github:owner/repo`, where a bare `owner/repo` reads as GitHub and any other prefix is refused naming the accepted hosts (owner, 2026-12-02: only `github` in the POC). GitHub owner and repo names are case-insensitive, so the core keeps them lower-cased everywhere: `parseTarget` lower-cases a PR URL's, `locateRepo` the origin's (which names a range's repo), `Config` normalises `watchedRepos` and the keys of `repos` to the lower-cased prefixed form as it parses, and `listPrs` lower-cases `gh search`'s `nameWithOwner`. `source.repo`, guide and worktree paths and Home's row ids are therefore in one case.
 2. `locateRepo` → the local clone. Fails with `PREREQUISITE` and the fix ("run from a clone of owner/repo or pass --repo-dir") when none matches.
 3. `ChangeSource.resolve()`:
    - **pr:** `gh pr view <url> --json number,title,body,url,baseRefName,headRefName,closingIssuesReferences`; `git fetch --no-tags origin +refs/pull/<n>/head:refs/cicerone/pr-<n>/head +refs/heads/<base>:refs/cicerone/pr-<n>/base`; `headSha = git rev-parse` of the fetched head (git, not gh, is the source of SHAs); `baseSha = git merge-base base head`; `gh api repos/<o>/<r>/pulls/<n>/comments --paginate --jq '.[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}'`.
@@ -221,21 +221,21 @@ Designed in [qa-architecture.md](./qa-architecture.md) §2, which replaces the s
 
 ## 3. Storage layout
 
-`CICERONE_HOME` defaults to `~/.cicerone`. `<repo>` is `<owner>__<repo>` (or `local__<dirname>` when `origin` is not GitHub). `<change>` is `pr-<n>` or `range-<encodeURIComponent(source.head)>`: the branch the head ref names, or the short head SHA when detached (§2), encoded so that `feature/x` (`feature%2Fx`) and `feature-x` stay apart.
+`CICERONE_HOME` defaults to `~/.cicerone`. `<host>` is the PR's host (`github`), or `local` for a `base..head` range, which is read from a clone and never from a host. `<repo>` is `<owner>__<repo>` (or `local__<dirname>` when `origin` is not GitHub). `<change>` is `pr-<n>` or `range-<encodeURIComponent(source.head)>`: the branch the head ref names, or the short head SHA when detached (§2), encoded so that `feature/x` (`feature%2Fx`) and `feature-x` stay apart.
 
-| Path                                                    | Shape              | Written by                                                                         | Read by                              |
-| ------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------- | ------------------------------------ |
-| `config.json`                                           | `Config`           | The user, by hand                                                                  | core                                 |
-| `guides/<repo>/<change>/latest.json`                    | `LatestGuide`      | core (`generate`, `refresh`), only after that head's `guide.json`                  | core, app                            |
-| `guides/<repo>/<change>/readstate.json`                 | `ReadState`        | **app** only                                                                       | app                                  |
-| `guides/<repo>/<change>/<headSha>/change.json`          | `ChangeSet`        | core (`gather`)                                                                    | core, app                            |
-| `guides/<repo>/<change>/<headSha>/ticket.json`          | `Ticket`           | core (`gather`); absent when no ticket                                             | core, app                            |
-| `guides/<repo>/<change>/<headSha>/guide.json`           | `Guide`            | core (`generate`, `refresh`)                                                       | core, app                            |
-| `guides/<repo>/<change>/<headSha>/fragments.json`       | `FragmentSet`      | core (`generate`, `refresh`)                                                       | core, app                            |
-| `guides/<repo>/<change>/<headSha>/threads/<id>.json`    | `Thread`           | core (`ask`)                                                                       | core, app                            |
-| `guides/<repo>/<change>/<headSha>/drafts.json`          | `ReviewDraft` (M5) | **app**                                                                            | core (`submit`)                      |
-| `guides/<repo>/<change>/<headSha>/debug/round-<n>.json` | raw agent reply    | core                                                                               | people; the source of new recordings |
-| `worktrees/<repo>/<change>/`                            | git worktree       | core (`gather`: `git worktree add --detach`; later heads: `git checkout --detach`) | the agent                            |
+| Path                                                           | Shape              | Written by                                                                         | Read by                              |
+| -------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------- | ------------------------------------ |
+| `config.json`                                                  | `Config`           | The user, by hand                                                                  | core                                 |
+| `guides/<host>/<repo>/<change>/latest.json`                    | `LatestGuide`      | core (`generate`, `refresh`), only after that head's `guide.json`                  | core, app                            |
+| `guides/<host>/<repo>/<change>/readstate.json`                 | `ReadState`        | **app** only                                                                       | app                                  |
+| `guides/<host>/<repo>/<change>/<headSha>/change.json`          | `ChangeSet`        | core (`gather`)                                                                    | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/ticket.json`          | `Ticket`           | core (`gather`); absent when no ticket                                             | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/guide.json`           | `Guide`            | core (`generate`, `refresh`)                                                       | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/fragments.json`       | `FragmentSet`      | core (`generate`, `refresh`)                                                       | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/threads/<id>.json`    | `Thread`           | core (`ask`)                                                                       | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/drafts.json`          | `ReviewDraft` (M5) | **app**                                                                            | core (`submit`)                      |
+| `guides/<host>/<repo>/<change>/<headSha>/debug/round-<n>.json` | raw agent reply    | core                                                                               | people; the source of new recordings |
+| `worktrees/<host>/<repo>/<change>/`                            | git worktree       | core (`gather`: `git worktree add --detach`; later heads: `git checkout --detach`) | the agent                            |
 
 - **One worktree per change, not per head.** claude keys sessions by working directory (`~/.claude/projects/<cwd>/<id>.jsonl`), so the path a session was started in must not change for as long as it is resumed. `refresh` moves the same directory to the new head; `ask` on an older head's guide is refused (§2).
 - **`latest.json` always names a head that has a guide.** `gather` alone does not write it.

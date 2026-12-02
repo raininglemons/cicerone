@@ -5,6 +5,8 @@ import type { ChangeSource } from '../schema/ChangeSet.js';
 import type { Config } from '../schema/Config.js';
 import { HomeList, ListProblemCode, PrState } from '../schema/HomeData.js';
 import type { HomeData, HomeRow, ListStatus } from '../schema/HomeData.js';
+import { parseRepoRef, RepoHost } from '../schema/RepoRef.js';
+import type { RepoRef } from '../schema/RepoRef.js';
 import { classifyGhFailure } from './classifyGhFailure.js';
 import type { ListedPr } from './joinRows.js';
 import { queueGh } from './queueGh.js';
@@ -13,7 +15,7 @@ import type { GuideOnDisk } from './scanGuides.js';
 
 type Lists = HomeData['lists'];
 type Problem = NonNullable<ListStatus['problem']>;
-type Listing = { repo: string; entry: GhListEntry };
+type Listing = { ref: RepoRef; entry: GhListEntry };
 type PrSource = Extract<ChangeSource, { kind: ChangeSourceKind.PR }>;
 
 const SEARCH_FIELDS = 'number,title,repository,author,updatedAt,url,isDraft';
@@ -62,21 +64,23 @@ export async function listPrs(
 ): Promise<{ rows: ListedPr[]; lists: Lists }> {
   const now = new Date().toISOString();
   const cachedById = new Map(cache.rows.map((row) => [row.id, row]));
-  const cachedIn = (list: HomeList, repo: string | null) =>
+  const cachedIn = (list: HomeList, ref: RepoRef | null) =>
     cache.rows
-      .filter((row) => row.lists.includes(list) && (repo === null || row.source.repo === repo))
+      .filter((row) => row.lists.includes(list) && (ref === null || isIn(row, ref)))
       .map((row) => ({ ...row, lists: [list] }));
 
   const fetches = await Promise.all([
     fetchList(HomeList.REVIEW_REQUESTED, null, search('--review-requested=@me')),
     fetchList(HomeList.MINE, null, search('--author=@me')),
-    ...config.watchedRepos.map((repo) => fetchList(HomeList.WATCHED, repo, pulls(repo)))
+    ...config.watchedRepos
+      .map(parseRepoRef)
+      .map((ref) => fetchList(HomeList.WATCHED, ref, pulls(ref)))
   ]);
   const fresh = new Map<string, { listing: Listing; lists: HomeList[] }>();
   const stale: ListedPr[] = [];
-  for (const { list, repo, result } of fetches) {
+  for (const { list, ref, result } of fetches) {
     if ('problem' in result) {
-      stale.push(...cachedIn(list, repo));
+      stale.push(...cachedIn(list, ref));
       continue;
     }
     for (const listing of result.listings) {
@@ -122,8 +126,16 @@ export async function listPrs(
 
 type ListResult = { listings: Listing[] } | { problem: Problem };
 
-async function fetchList(list: HomeList, repo: string | null, result: Promise<ListResult>) {
-  return { list, repo, result: await result };
+async function fetchList(list: HomeList, ref: RepoRef | null, result: Promise<ListResult>) {
+  return { list, ref, result: await result };
+}
+
+function isIn(row: ListedPr, ref: RepoRef): boolean {
+  return (
+    row.source.kind === ChangeSourceKind.PR &&
+    row.source.host === ref.host &&
+    row.source.repo === ref.repo
+  );
 }
 
 async function search(who: string): Promise<ListResult> {
@@ -143,32 +155,32 @@ async function search(who: string): Promise<ListResult> {
   const entries = z.array(GhSearchEntry).parse(JSON.parse(result.stdout));
   return {
     listings: entries.map(({ repository, author, ...entry }) => ({
-      repo: repository.nameWithOwner.toLowerCase(),
+      ref: { host: RepoHost.GITHUB, repo: repository.nameWithOwner.toLowerCase() },
       entry: { ...entry, author: author?.login ?? null }
     }))
   };
 }
 
-async function pulls(repo: string): Promise<ListResult> {
+async function pulls(ref: RepoRef): Promise<ListResult> {
   const result = await queueGh([
     'api',
-    `repos/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=50`,
+    `repos/${ref.repo}/pulls?state=open&sort=updated&direction=desc&per_page=50`,
     '--jq',
     WATCHED_JQ
   ]);
   if (result.exitCode !== 0) {
-    return { problem: problem(result, repo) };
+    return { problem: problem(result, ref.repo) };
   }
   return {
-    listings: jsonLines(result.stdout).map((line) => ({ repo, entry: GhListEntry.parse(line) }))
+    listings: jsonLines(result.stdout).map((line) => ({ ref, entry: GhListEntry.parse(line) }))
   };
 }
 
 async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<ListedPr> {
-  const { repo, entry } = listing;
+  const { ref, entry } = listing;
   const base: ListedPr = {
     id: idOf(listing),
-    source: { kind: ChangeSourceKind.PR, repo, number: entry.number, url: entry.url },
+    source: prSource(listing),
     title: entry.title,
     author: entry.author,
     updatedAt: entry.updatedAt,
@@ -184,7 +196,7 @@ async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<
     const { headSha, state, files, additions, deletions } = cached;
     return { ...base, headSha, state, files, additions, deletions };
   }
-  const detail = await fetchDetail(repo, entry.number);
+  const detail = await fetchDetail(ref.repo, entry.number);
   if (detail === NOT_FOUND) {
     return { ...base, state: PrState.UNKNOWN };
   }
@@ -256,8 +268,12 @@ function problem({ stderr }: Collected, repo?: string): Problem {
   return { code, message: messages[code] };
 }
 
-function idOf({ repo, entry }: Listing): string {
-  return rowId({ kind: ChangeSourceKind.PR, repo, number: entry.number, url: entry.url });
+function prSource({ ref, entry }: Listing): PrSource {
+  return { kind: ChangeSourceKind.PR, ...ref, number: entry.number, url: entry.url };
+}
+
+function idOf(listing: Listing): string {
+  return rowId(prSource(listing));
 }
 
 function jsonLines(text: string): unknown[] {

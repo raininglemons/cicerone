@@ -67,8 +67,8 @@ afterEach(() => {
 });
 
 const guideDir = () =>
-  join(home, 'guides', 'raininglemons__cicerone', 'pr-7', fixture.vars.headSha);
-const worktreeDir = () => join(home, 'worktrees', 'raininglemons__cicerone', 'pr-7');
+  join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7', fixture.vars.headSha);
+const worktreeDir = () => join(home, 'worktrees', 'github', 'raininglemons__cicerone', 'pr-7');
 const threadPath = (id: string) => join(guideDir(), 'threads', `${id}.json`);
 const lockPath = () => join(guideDir(), 'threads', '.ask.lock');
 const request = (question: string) => JSON.stringify({ question });

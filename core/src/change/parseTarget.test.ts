@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
+import { RepoHost } from '../schema/RepoRef.js';
 import { parseTarget } from './parseTarget.js';
 
-const pr7 = { kind: ChangeSourceKind.PR, owner: 'raininglemons', repo: 'cicerone', number: 7 };
+const pr7 = {
+  kind: ChangeSourceKind.PR,
+  host: RepoHost.GITHUB,
+  repo: 'raininglemons/cicerone',
+  number: 7
+};
 
 describe('parseTarget', () => {
   it.each([
@@ -13,15 +19,15 @@ describe('parseTarget', () => {
     'https://github.com/raininglemons/cicerone/pull/7/files',
     'https://github.com/raininglemons/cicerone/pull/7?diff=split',
     'https://github.com/raininglemons/cicerone/pull/7#discussion_r1'
-  ])('reads owner, repo and number from %s', (url) => {
+  ])('reads the GitHub repo and number from %s', (url) => {
     expect(parseTarget(url)).toEqual(pr7);
   });
 
   it('keeps dots and dashes in owner and repo names', () => {
     expect(parseTarget('https://github.com/some-org/my.repo/pull/12')).toEqual({
       kind: ChangeSourceKind.PR,
-      owner: 'some-org',
-      repo: 'my.repo',
+      host: RepoHost.GITHUB,
+      repo: 'some-org/my.repo',
       number: 12
     });
   });

@@ -446,7 +446,7 @@ Rows 45–48 were run as one scratch build with each break behind an environment
 | 60 | `Home::arrive` does not count read progress again | H12: "1 / 15 read" never shows | — |
 | 61 | `Runs::start` drops `--model` | H4: the `claude` call has no `--model` | — |
 | 62 | a run that ends `Done` does not re-join the disk (`prs --cached`) | H4: #9 never reads "Guide ready" | H6 |
-| 63 | `Toasts::push` drops Guide ready toasts | H5: no `toast-raininglemons__cicerone:pr-9` | — |
+| 63 | `Toasts::push` drops Guide ready toasts | H5: no `toast-github:raininglemons__cicerone:pr-9` | — |
 | 64 | the toast key writes the raw row id | H5: the same | — |
 | 65 | a Guide ready toast opens Progress instead of the guide | H5: `title` | — |
 | 66 | `promote` starts one run at a time, whatever `max_running` | H6: #11 "Queued" when both should run | — |

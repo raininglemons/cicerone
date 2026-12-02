@@ -5,13 +5,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { runGit } from '../runners/runGit.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
+import { RepoHost } from '../schema/RepoRef.js';
 import { locateRepo } from './locateRepo.js';
 import type { Target } from './parseTarget.js';
 
 const pr = {
   kind: ChangeSourceKind.PR,
-  owner: 'raininglemons',
-  repo: 'cicerone',
+  host: RepoHost.GITHUB,
+  repo: 'raininglemons/cicerone',
   number: 7
 } as const;
 const range = { kind: ChangeSourceKind.BRANCH, base: 'main', head: 'topic' } as const;

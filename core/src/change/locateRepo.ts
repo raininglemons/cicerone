@@ -5,6 +5,7 @@ import { runGit } from '../runners/runGit.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { Event } from '../schema/Event.js';
 import { ErrorCode } from '../schema/Event.js';
+import { formatRepoRef } from '../schema/RepoRef.js';
 import { worktreeDir } from '../storage/guidePaths.js';
 import { managedClone } from './managedClone.js';
 import type { Target } from './parseTarget.js';
@@ -28,7 +29,7 @@ export async function locateRepo(
     return { dir: clone.dir, repo: clone.originRepo ?? `local/${basename(clone.dir)}` };
   }
 
-  const repo = `${target.owner}/${target.repo}`;
+  const { repo } = target;
   const isOfRepo = (clone: Clone) => clone.originRepo === repo;
   const explicit = async (dir: string, fix: string) => {
     const clone = await requireClone(dir, fix);
@@ -52,19 +53,21 @@ export async function locateRepo(
   if (owning !== null) {
     return { dir: owning, repo };
   }
-  const configured = repos[repo];
+  const key = formatRepoRef(target);
+  const configured = repos[key];
   if (configured !== undefined) {
-    return explicit(configured, `fix repos["${repo}"] in config.json`);
+    return explicit(configured, `fix repos["${key}"] in config.json`);
   }
-  return { dir: await managedClone(target.owner, target.repo, emit), repo };
+  return { dir: await managedClone(target, emit), repo };
 }
 
 async function worktreeClone(target: Extract<Target, { kind: ChangeSourceKind.PR }>) {
   const worktree = worktreeDir({
     kind: ChangeSourceKind.PR,
-    repo: `${target.owner}/${target.repo}`,
+    host: target.host,
+    repo: target.repo,
     number: target.number,
-    url: `https://github.com/${target.owner}/${target.repo}/pull/${target.number}`
+    url: `https://github.com/${target.repo}/pull/${target.number}`
   });
   if (!existsSync(join(worktree, '.git'))) {
     return null;

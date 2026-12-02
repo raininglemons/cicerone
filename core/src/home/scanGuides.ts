@@ -22,10 +22,15 @@ export type GuideOnDisk = {
 };
 
 export async function scanGuides(home: string): Promise<GuideOnDisk[]> {
-  const root = join(home, 'guides');
-  const changeDirs = (await Promise.all((await subdirs(root)).map(subdirs))).flat();
+  const hosts = await subdirs(join(home, 'guides'));
+  const repos = await below(hosts);
+  const changeDirs = await below(repos);
   const guides = await Promise.all(changeDirs.map(readChange));
   return guides.filter((guide) => guide !== null);
+}
+
+async function below(dirs: string[]): Promise<string[]> {
+  return (await Promise.all(dirs.map(subdirs))).flat();
 }
 
 async function subdirs(dir: string): Promise<string[]> {

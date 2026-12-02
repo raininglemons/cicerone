@@ -124,9 +124,10 @@ mod tests {
 
     fn row(changes: Value) -> HomeRow {
         let mut row = json!({
-            "id": "acme__widgets/pr-7",
+            "id": "github/acme__widgets/pr-7",
             "source": {
                 "kind": "pr",
+                "host": "github",
                 "repo": "acme/widgets",
                 "number": 7,
                 "url": "https://github.com/acme/widgets/pull/7"
@@ -143,7 +144,7 @@ mod tests {
             "ticketKey": null,
             "lists": ["review-requested"],
             "guide": {
-                "dir": format!("/guides/acme__widgets/pr-7/{GUIDE_HEAD}"),
+                "dir": format!("/guides/github/acme__widgets/pr-7/{GUIDE_HEAD}"),
                 "headSha": GUIDE_HEAD,
                 "generatedAt": "2026-12-01T09:00:00Z",
                 "provider": "claude",
@@ -292,7 +293,7 @@ mod tests {
     fn a_pr_or_branch_never_read_from_github_shows_its_guide_as_usual() {
         let unread = row(json!({ "state": "unchecked", "headSha": null, "lists": [] }));
         let branch = row(json!({
-            "id": "acme__widgets/range-feature",
+            "id": "local/acme__widgets/range-feature",
             "source": { "kind": "branch", "repo": "acme/widgets", "base": "main", "head": "feature" },
             "state": "unchecked",
             "headSha": null,

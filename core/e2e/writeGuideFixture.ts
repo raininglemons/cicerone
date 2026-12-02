@@ -25,5 +25,5 @@ export async function writeGuideFixture(home: string, grouping: Grouping): Promi
   if (run.exitCode !== 0) {
     throw new Error(`generate exited ${run.exitCode}\n${run.stderr}`);
   }
-  return join(home, 'guides', 'raininglemons__cicerone', 'pr-7', vars.headSha);
+  return join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7', vars.headSha);
 }

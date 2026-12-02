@@ -12,7 +12,7 @@ pub const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 pub fn write(name: &str) -> Paths {
     let home = std::env::temp_dir().join(format!("cicerone-guide-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
-    let change_dir = home.join("guides/o__r/pr-1");
+    let change_dir = home.join("guides/github/o__r/pr-1");
     let guide_dir = change_dir.join(HEAD);
     fs::create_dir_all(&guide_dir).unwrap();
     let put = |file: &str, value: Value| {
@@ -89,7 +89,7 @@ fn change() -> Value {
         })
     };
     json!({
-        "source": { "kind": "pr", "repo": "o/r", "number": 1, "url": "https://example.test/1" },
+        "source": { "kind": "pr", "host": "github", "repo": "o/r", "number": 1, "url": "https://example.test/1" },
         "baseSha": "f".repeat(40),
         "headSha": HEAD,
         "headRef": "feature",

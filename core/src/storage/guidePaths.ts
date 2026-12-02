@@ -5,6 +5,7 @@ import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
 import { LatestGuide } from '../schema/LatestGuide.js';
+import type { RepoRef } from '../schema/RepoRef.js';
 import { ciceroneHome } from './home.js';
 import { readJson } from './readJson.js';
 
@@ -18,6 +19,10 @@ export function guideDir(source: ChangeSource, headSha: string): string {
 
 export function worktreeDir(source: ChangeSource): string {
   return join(ciceroneHome(), 'worktrees', ...changeSegments(source));
+}
+
+export function cloneDir(ref: RepoRef): string {
+  return join(ciceroneHome(), 'repos', ref.host, repoSegment(ref.repo));
 }
 
 export async function resolveGuideDir(arg: string): Promise<string> {
@@ -35,13 +40,18 @@ export async function resolveGuideDir(arg: string): Promise<string> {
   );
 }
 
-function changeSegments(source: ChangeSource): [string, string] {
-  const repo = segment(source.repo.replace('/', '__'));
-  const change =
-    source.kind === ChangeSourceKind.PR
-      ? `pr-${source.number}`
-      : `range-${encodeURIComponent(source.head)}`;
-  return [repo, change];
+// A range is read from a local clone, never from a host, so it is keyed `local` beside the hosts.
+export function changeSegments(source: ChangeSource): [string, string, string] {
+  if (source.kind === ChangeSourceKind.PR) {
+    return [source.host, repoSegment(source.repo), `pr-${source.number}`];
+  }
+  return [LOCAL, repoSegment(source.repo), `range-${encodeURIComponent(source.head)}`];
+}
+
+const LOCAL = 'local';
+
+function repoSegment(repo: string): string {
+  return segment(repo.replace('/', '__'));
 }
 
 function segment(text: string): string {

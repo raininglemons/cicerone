@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { ChangeSet, ChangeSourceKind } from '../src/schema/ChangeSet.js';
+import { RepoHost } from '../src/schema/RepoRef.js';
 import { HEAD_REF, PR_URL } from './harness/buildFixture.js';
 import { git, gitEnv } from './harness/git.js';
 import { runCicerone } from './harness/runCicerone.js';
@@ -67,7 +68,7 @@ export async function writeHomeFixture(out: string): Promise<HomeFixture> {
   const core = (args: string[], cwd: string) => coreRun(args, { vars, cwd, home });
   await core(['generate', PR_URL], repoDir);
   await core(['generate', RANGE], repoDir);
-  const pr7 = join(home, 'guides', 'raininglemons__cicerone', 'pr-7');
+  const pr7 = join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
   await copyGuide(pr7, 'acme/tools', 5, headSha);
   await copyGuide(pr7, 'acme/gone', 4, headSha);
   await core(['prs', '--json'], home);
@@ -102,6 +103,7 @@ async function copyGuide(from: string, repo: string, number: number, headSha: st
   const change = ChangeSet.parse(JSON.parse(await readFile(changePath, 'utf8')));
   const source = {
     kind: ChangeSourceKind.PR,
+    host: RepoHost.GITHUB,
     repo,
     number,
     url: `https://github.com/${repo}/pull/${number}`

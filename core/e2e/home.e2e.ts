@@ -13,19 +13,19 @@ import type { FakeCall } from './harness/runWithFakes.js';
 import { GENERATABLE_PRS, writeHomeFixture, type HomeFixture } from './writeHomeFixture.js';
 
 const ROW_IDS = [
-  'acme__gone/pr-4',
-  'acme__tools/pr-5',
-  'acme__widgets/pr-41',
-  'raininglemons__cicerone/pr-11',
-  'raininglemons__cicerone/pr-7',
-  'raininglemons__cicerone/pr-9',
-  'raininglemons__cicerone/range-feature%2FHAY-318-connection-singleton'
+  'github/acme__gone/pr-4',
+  'github/acme__tools/pr-5',
+  'github/acme__widgets/pr-41',
+  'github/raininglemons__cicerone/pr-11',
+  'github/raininglemons__cicerone/pr-7',
+  'github/raininglemons__cicerone/pr-9',
+  'local/raininglemons__cicerone/range-feature%2FHAY-318-connection-singleton'
 ];
 const WITH_GUIDE = [
-  'acme__gone/pr-4',
-  'acme__tools/pr-5',
-  'raininglemons__cicerone/pr-7',
-  'raininglemons__cicerone/range-feature%2FHAY-318-connection-singleton'
+  'github/acme__gone/pr-4',
+  'github/acme__tools/pr-5',
+  'github/raininglemons__cicerone/pr-7',
+  'local/raininglemons__cicerone/range-feature%2FHAY-318-connection-singleton'
 ];
 const prUrl = (n: number) => `https://github.com/raininglemons/cicerone/pull/${n}`;
 
@@ -88,7 +88,10 @@ describe('the home scenario', () => {
     const doctor = await json(await cicerone(fixture, ['doctor', '--json']), DoctorReport);
     expect(doctor.ready).toBe(true);
     const config = await json(await cicerone(fixture, ['config', '--json']), ConfigReport);
-    expect(config.config.watchedRepos).toEqual(['raininglemons/cicerone', 'acme/gone']);
+    expect(config.config.watchedRepos).toEqual([
+      'github:raininglemons/cicerone',
+      'github:acme/gone'
+    ]);
 
     const cached = await json(await cicerone(fixture, ['prs', '--json', '--cached']), HomeData);
     expect([...rowsOf(cached).keys()].sort()).toEqual(ROW_IDS);
@@ -98,12 +101,14 @@ describe('the home scenario', () => {
         .map((row) => row.id)
         .sort()
     ).toEqual(WITH_GUIDE);
-    expect(rowsOf(cached).get('raininglemons__cicerone/pr-7')?.guide?.dir).toBe(fixture.guideDir);
+    expect(rowsOf(cached).get('github/raininglemons__cicerone/pr-7')?.guide?.dir).toBe(
+      fixture.guideDir
+    );
     const stale = cached.rows.filter(
       (row) => row.guide && row.headSha && row.headSha !== row.guide.headSha
     );
     expect(stale.map((row) => [row.id, row.guide?.commitsBehind])).toEqual([
-      ['acme__gone/pr-4', 3]
+      ['github/acme__gone/pr-4', 3]
     ]);
 
     const fetched = await json(await cicerone(fixture, ['prs', '--json']), HomeData);
@@ -134,13 +139,13 @@ describe('the home scenario', () => {
       .flatMap(events)
       .flatMap((e) => (e.kind === EventKind.PROGRESS ? [e.stage] : []));
     expect(stages).toContain(Stage.CLONE);
-    expect(existsSync(join(fixture.home, 'repos', 'raininglemons__cicerone'))).toBe(true);
+    expect(existsSync(join(fixture.home, 'repos', 'github', 'raininglemons__cicerone'))).toBe(true);
 
     const after = rowsOf(
       await json(await cicerone(fixture, ['prs', '--json', '--cached']), HomeData)
     );
     for (const n of GENERATABLE_PRS) {
-      const row = after.get(`raininglemons__cicerone/pr-${n}`);
+      const row = after.get(`github/raininglemons__cicerone/pr-${n}`);
       expect(row?.guide?.headSha, `pr-${n}`).toBe(row?.headSha);
     }
     const agentCalls = (await calls(fixture.log)).filter(
@@ -177,7 +182,7 @@ describe('the home scenario', () => {
     const pid = (await agentCall())?.pid ?? 0;
     await until(() => !isAlive(pid));
     const { headSha } = JSON.parse(await readFile(fixture.vars, 'utf8')) as { headSha: string };
-    const pr9 = join(copy, 'guides', 'raininglemons__cicerone', 'pr-9', headSha);
+    const pr9 = join(copy, 'guides', 'github', 'raininglemons__cicerone', 'pr-9', headSha);
     expect(existsSync(join(pr9, 'change.json'))).toBe(true);
     expect(existsSync(join(pr9, 'guide.json'))).toBe(false);
 
@@ -190,7 +195,7 @@ describe('the home scenario', () => {
     expect(doctor.tools.find((tool) => tool.name === ToolName.GH)?.hint).toBe('gh auth login');
     const data = await json(await cicerone(fixture, ['prs', '--json'], signedOut), HomeData);
     expect([...rowsOf(data).keys()].sort()).toEqual(ROW_IDS);
-    expect(rowsOf(data).get('raininglemons__cicerone/pr-7')?.guide?.dir).toBe(
+    expect(rowsOf(data).get('github/raininglemons__cicerone/pr-7')?.guide?.dir).toBe(
       fixture.guideDir.replace(fixture.home, copy)
     );
     for (const list of Object.values(HomeList)) {

@@ -162,6 +162,9 @@
               "type": "string",
               "const": "pr"
             },
+            "host": {
+              "$ref": "#/$defs/RepoHost"
+            },
             "repo": {
               "type": "string",
               "minLength": 1
@@ -178,6 +181,7 @@
           },
           "required": [
             "kind",
+            "host",
             "repo",
             "number",
             "url"
@@ -1142,6 +1146,12 @@
         "codex"
       ]
     },
+    "RepoHost": {
+      "type": "string",
+      "enum": [
+        "github"
+      ]
+    },
     "AgentChoice": {
       "type": "object",
       "properties": {
@@ -1227,8 +1237,7 @@
           "default": [],
           "type": "array",
           "items": {
-            "type": "string",
-            "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+            "type": "string"
           }
         },
         "agentChoices": {
@@ -1256,8 +1265,7 @@
           "default": {},
           "type": "object",
           "propertyNames": {
-            "type": "string",
-            "pattern": "^[\\w.-]+\\/[\\w.-]+$"
+            "type": "string"
           },
           "additionalProperties": {
             "type": "string"

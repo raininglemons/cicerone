@@ -61,8 +61,10 @@ const CLAUDE_MODEL = 'claude-haiku-5-5';
 const CODEX_THREAD = '019ac0de-5b6e-7c41-9a3f-2d1e0c9b8a76';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const changeDir = (home: string) => join(home, 'guides', 'raininglemons__cicerone', 'pr-7');
-const worktreeDir = (home: string) => join(home, 'worktrees', 'raininglemons__cicerone', 'pr-7');
+const changeDir = (home: string) =>
+  join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
+const worktreeDir = (home: string) =>
+  join(home, 'worktrees', 'github', 'raininglemons__cicerone', 'pr-7');
 const id = (path: string, kind: 'add' | 'del', no: number) => `${path}\0${kind}\0${no}`;
 const range = (path: string, kind: 'add' | 'del', from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => id(path, kind, from + i));

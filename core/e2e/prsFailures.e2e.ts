@@ -4,18 +4,19 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ChangeSet, ChangeSourceKind } from '../src/schema/ChangeSet.js';
 import { HomeData, HomeList, ListProblemCode } from '../src/schema/HomeData.js';
+import { RepoHost } from '../src/schema/RepoRef.js';
 import { buildFixture, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 
-const GONE_GUIDE = 'acme__gone/pr-2';
-const BROKEN = 'acme__broken/pr-1';
+const GONE_GUIDE = 'github/acme__gone/pr-2';
+const BROKEN = 'github/acme__broken/pr-1';
 const LISTED_IDS = [
-  'acme__gone/pr-4',
-  'acme__tools/pr-5',
-  'acme__widgets/pr-41',
-  'raininglemons__cicerone/pr-11',
-  'raininglemons__cicerone/pr-7',
-  'raininglemons__cicerone/pr-9'
+  'github/acme__gone/pr-4',
+  'github/acme__tools/pr-5',
+  'github/acme__widgets/pr-41',
+  'github/raininglemons__cicerone/pr-11',
+  'github/raininglemons__cicerone/pr-7',
+  'github/raininglemons__cicerone/pr-9'
 ];
 
 let fixture: Fixture;
@@ -67,13 +68,13 @@ async function generate(): Promise<void> {
 }
 
 async function copyGuide(repo: string, number: number): Promise<string> {
-  const from = join(home, 'guides', 'raininglemons__cicerone', 'pr-7');
-  const to = join(home, 'guides', repo.replace('/', '__'), `pr-${number}`);
+  const from = join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
+  const to = join(home, 'guides', 'github', repo.replace('/', '__'), `pr-${number}`);
   await cp(from, to, { recursive: true });
   const changePath = join(to, fixture.vars.headSha, 'change.json');
   const change = ChangeSet.parse(JSON.parse(await readFile(changePath, 'utf8')));
   const url = `https://github.com/${repo}/pull/${number}`;
-  const source = { kind: ChangeSourceKind.PR, repo, number, url };
+  const source = { kind: ChangeSourceKind.PR, host: RepoHost.GITHUB, repo, number, url };
   await writeFile(changePath, JSON.stringify({ ...change, source }));
   return to;
 }
@@ -126,14 +127,14 @@ describe('cicerone prs when gh fails', () => {
     const after = homeData(await prs('prs-watched-404'));
     const titleOf = (data: HomeData, id: string) => data.rows.find((row) => row.id === id)?.title;
 
-    expect(titleOf(before, 'raininglemons__cicerone/pr-9')).toBe(
+    expect(titleOf(before, 'github/raininglemons__cicerone/pr-9')).toBe(
       'Draft: retry budget for the sync worker'
     );
-    expect(titleOf(after, 'raininglemons__cicerone/pr-9')).toBe(
+    expect(titleOf(after, 'github/raininglemons__cicerone/pr-9')).toBe(
       'Draft: retry budget for the sync worker, renamed'
     );
-    expect(after.rows.find((row) => row.id === 'acme__gone/pr-4')).toEqual(
-      before.rows.find((row) => row.id === 'acme__gone/pr-4')
+    expect(after.rows.find((row) => row.id === 'github/acme__gone/pr-4')).toEqual(
+      before.rows.find((row) => row.id === 'github/acme__gone/pr-4')
     );
   });
 
@@ -167,11 +168,13 @@ describe('cicerone prs when gh fails', () => {
 
     const data = homeData(await prs('prs-signed-out'));
 
-    expect(data.rows.find((row) => row.id === 'raininglemons__cicerone/pr-7')).toMatchObject({
-      state: 'unchecked',
-      headSha: null,
-      lists: [],
-      guide: { headSha: fixture.vars.headSha }
-    });
+    expect(data.rows.find((row) => row.id === 'github/raininglemons__cicerone/pr-7')).toMatchObject(
+      {
+        state: 'unchecked',
+        headSha: null,
+        lists: [],
+        guide: { headSha: fixture.vars.headSha }
+      }
+    );
   });
 });

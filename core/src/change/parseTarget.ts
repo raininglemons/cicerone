@@ -1,9 +1,11 @@
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
+import { RepoHost } from '../schema/RepoRef.js';
+import type { RepoRef } from '../schema/RepoRef.js';
 
 export type Target =
-  | { kind: ChangeSourceKind.PR; owner: string; repo: string; number: number }
+  | ({ kind: ChangeSourceKind.PR; number: number } & RepoRef)
   | { kind: ChangeSourceKind.BRANCH; base: string; head: string };
 
 const PR_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/([1-9]\d*)(?:[/?#].*)?$/;
@@ -14,8 +16,8 @@ export function parseTarget(arg: string): Target {
   if (pr) {
     return {
       kind: ChangeSourceKind.PR,
-      owner: (pr[1] ?? '').toLowerCase(),
-      repo: (pr[2] ?? '').toLowerCase(),
+      host: RepoHost.GITHUB,
+      repo: `${pr[1]}/${pr[2]}`.toLowerCase(),
       number: Number(pr[3])
     };
   }

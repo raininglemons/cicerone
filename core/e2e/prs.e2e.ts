@@ -9,18 +9,18 @@ import { HomeData, HomeList } from '../src/schema/HomeData.js';
 import { buildFixture, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 
-const FIXTURE_PR = 'raininglemons__cicerone/pr-7';
+const FIXTURE_PR = 'github/raininglemons__cicerone/pr-7';
 const MOVED_HEAD = '1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c';
 const WIDGETS_UPDATED = '2026-11-30T12:00:00Z';
 const COMPARE_MOVED = `repos/raininglemons/cicerone/compare/{head}...${MOVED_HEAD}`;
 const LISTED = {
-  [HomeList.REVIEW_REQUESTED]: [FIXTURE_PR, 'acme__widgets/pr-41'],
-  [HomeList.MINE]: ['acme__tools/pr-5', 'raininglemons__cicerone/pr-11'],
+  [HomeList.REVIEW_REQUESTED]: [FIXTURE_PR, 'github/acme__widgets/pr-41'],
+  [HomeList.MINE]: ['github/acme__tools/pr-5', 'github/raininglemons__cicerone/pr-11'],
   [HomeList.WATCHED]: [
     FIXTURE_PR,
-    'raininglemons__cicerone/pr-11',
-    'raininglemons__cicerone/pr-9',
-    'acme__gone/pr-4'
+    'github/raininglemons__cicerone/pr-11',
+    'github/raininglemons__cicerone/pr-9',
+    'github/acme__gone/pr-4'
   ]
 };
 const DETAIL_CALLS = [
@@ -101,12 +101,12 @@ describe('cicerone prs', () => {
     }
     expect(row(data, FIXTURE_PR)?.lists).toEqual([HomeList.REVIEW_REQUESTED, HomeList.WATCHED]);
     expect(data.rows.map((candidate) => candidate.id)).toEqual([
-      'acme__tools/pr-5',
+      'github/acme__tools/pr-5',
       FIXTURE_PR,
-      'acme__widgets/pr-41',
-      'raininglemons__cicerone/pr-11',
-      'raininglemons__cicerone/pr-9',
-      'acme__gone/pr-4'
+      'github/acme__widgets/pr-41',
+      'github/raininglemons__cicerone/pr-11',
+      'github/raininglemons__cicerone/pr-9',
+      'github/acme__gone/pr-4'
     ]);
     expect(row(data, FIXTURE_PR)).toMatchObject({
       title: 'Share one connection through ConnectionManager',
@@ -118,8 +118,8 @@ describe('cicerone prs', () => {
       deletions: 58,
       guide: null
     });
-    expect(row(data, 'raininglemons__cicerone/pr-9')?.isDraft).toBe(true);
-    expect(data.watchedRepos).toEqual(['raininglemons/cicerone', 'acme/gone']);
+    expect(row(data, 'github/raininglemons__cicerone/pr-9')?.isDraft).toBe(true);
+    expect(data.watchedRepos).toEqual(['github:raininglemons/cicerone', 'github:acme/gone']);
     expect(
       apiPaths(run)
         .filter((path) => path?.includes('/pulls/'))
@@ -153,11 +153,14 @@ describe('cicerone prs', () => {
       source: { repo: 'raininglemons/cicerone' },
       guide: { dir: guideDir }
     });
-    expect(data.watchedRepos).toEqual(['raininglemons/cicerone', 'acme/gone']);
+    expect(data.watchedRepos).toEqual(['github:raininglemons/cicerone', 'github:acme/gone']);
   });
 
-  it('joins the guide generate wrote, and counts commits behind a moved head', async () => {
+  it('joins the guide generate wrote under its host, and counts commits behind a moved head', async () => {
     const guideDir = await generate();
+    expect(guideDir).toBe(
+      join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7', fixture.vars.headSha)
+    );
     const guide = Guide.parse(JSON.parse(await readFile(join(guideDir, 'guide.json'), 'utf8')));
 
     const same = await prs();
@@ -191,7 +194,7 @@ describe('cicerone prs', () => {
     expect(apiPaths(second).filter((path) => path?.includes('/pulls/'))).toEqual([
       'repos/acme/widgets/pulls/41'
     ]);
-    expect(data.rows[0]).toMatchObject({ id: 'acme__widgets/pr-41', updatedAt: later });
+    expect(data.rows[0]).toMatchObject({ id: 'github/acme__widgets/pr-41', updatedAt: later });
     expect(row(data, FIXTURE_PR)?.headSha).toBe(fixture.vars.headSha);
   });
 

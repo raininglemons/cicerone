@@ -1,13 +1,9 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { AgentProvider } from './AgentSession.js';
+import { RepoKey } from './RepoRef.js';
 
 export const AgentProviderSchema = z.enum(AgentProvider);
-
-const ownerRepo = z
-  .string()
-  .regex(/^[\w.-]+\/[\w.-]+$/)
-  .toLowerCase();
 
 export const AgentConfig = z.strictObject({
   provider: AgentProviderSchema.default(AgentProvider.CLAUDE),
@@ -31,7 +27,7 @@ export const Config = z.strictObject({
   agent: AgentConfig.prefault({}),
   jira: JiraConfig.prefault({}),
   watchedRepos: z
-    .array(ownerRepo)
+    .array(RepoKey)
     .overwrite((repos) => [...new Set(repos)])
     .default([]),
   agentChoices: z
@@ -42,6 +38,6 @@ export const Config = z.strictObject({
       { provider: AgentProvider.CLAUDE, model: 'sonnet' },
       { provider: AgentProvider.CODEX, model: null }
     ]),
-  repos: z.record(ownerRepo, z.string().refine(isAbsolute, 'must be an absolute path')).default({})
+  repos: z.record(RepoKey, z.string().refine(isAbsolute, 'must be an absolute path')).default({})
 });
 export type Config = z.infer<typeof Config>;

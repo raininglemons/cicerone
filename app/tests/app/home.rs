@@ -11,13 +11,14 @@ use crate::support::{
     wait_for, wait_shown,
 };
 
-pub const PR7: &str = "raininglemons__cicerone/pr-7";
-pub const PR9: &str = "raininglemons__cicerone/pr-9";
-pub const PR11: &str = "raininglemons__cicerone/pr-11";
-pub const WIDGETS: &str = "acme__widgets/pr-41";
-pub const TOOLS: &str = "acme__tools/pr-5";
-pub const GONE: &str = "acme__gone/pr-4";
-pub const BRANCH: &str = "raininglemons__cicerone/range-feature%2FHAY-318-connection-singleton";
+pub const PR7: &str = "github/raininglemons__cicerone/pr-7";
+pub const PR9: &str = "github/raininglemons__cicerone/pr-9";
+pub const PR11: &str = "github/raininglemons__cicerone/pr-11";
+pub const WIDGETS: &str = "github/acme__widgets/pr-41";
+pub const TOOLS: &str = "github/acme__tools/pr-5";
+pub const GONE: &str = "github/acme__gone/pr-4";
+pub const BRANCH: &str =
+    "local/raininglemons__cicerone/range-feature%2FHAY-318-connection-singleton";
 pub const PR7_TITLE: &str = "#7 Share one connection through ConnectionManager";
 const TOKEN_REFRESH: (&str, &str) = ("token-refresh-call-site", "src/auth/tokenRefresh.ts");
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ChangedFile } from './ChangedFile.js';
+import { RepoRef } from './RepoRef.js';
 import { ReviewComment } from './ReviewComment.js';
 
 export enum ChangeSourceKind {
@@ -12,7 +13,7 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/);
 export const ChangeSource = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal(ChangeSourceKind.PR),
-    repo: z.string().min(1),
+    ...RepoRef.shape,
     number: z.int().positive(),
     url: z.string().min(1)
   }),

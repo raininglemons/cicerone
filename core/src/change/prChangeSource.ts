@@ -41,7 +41,7 @@ export function prChangeSource(
   target: Extract<Target, { kind: ChangeSourceKind.PR }>,
   repoDir: string
 ): ChangeSource {
-  const repo = `${target.owner}/${target.repo}`;
+  const { host, repo } = target;
   const git = (args: string[]) => runGit(args, { cwd: repoDir });
 
   return {
@@ -70,7 +70,7 @@ export function prChangeSource(
       ]);
 
       return {
-        source: { kind: ChangeSourceKind.PR, repo, number: pr.number, url: pr.url },
+        source: { kind: ChangeSourceKind.PR, host, repo, number: pr.number, url: pr.url },
         baseSha,
         headSha,
         headRef: pr.headRefName,

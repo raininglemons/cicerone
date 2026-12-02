@@ -63,7 +63,7 @@ mod tests {
     }
 
     fn change(home: &Path, name: &str) -> PathBuf {
-        let dir = home.join("guides/o__r").join(name);
+        let dir = home.join("guides/github/o__r").join(name);
         fs::create_dir_all(dir.join(HEAD)).unwrap();
         fs::write(dir.join(HEAD).join("guide.json"), "{}").unwrap();
         fs::write(

@@ -3,11 +3,13 @@ import { AgentProvider } from '../schema/AgentSession.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSet } from '../schema/ChangeSet.js';
 import type { AgentConfig } from '../schema/Config.js';
+import { RepoHost } from '../schema/RepoRef.js';
 import { inputHash } from './inputHash.js';
 
 const changeSet: ChangeSet = {
   source: {
     kind: ChangeSourceKind.PR,
+    host: RepoHost.GITHUB,
     repo: 'o/r',
     number: 7,
     url: 'https://github.com/o/r/pull/7'

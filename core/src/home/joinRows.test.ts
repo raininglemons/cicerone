@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AgentProvider } from '../schema/AgentSession.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { HomeList, PrState } from '../schema/HomeData.js';
+import { RepoHost } from '../schema/RepoRef.js';
 import type { ListedPr } from './joinRows.js';
 import { joinRows } from './joinRows.js';
 import type { GuideOnDisk } from './scanGuides.js';
@@ -11,6 +12,7 @@ const HEAD = 'a'.repeat(40);
 const pr = (repo: string, number: number) =>
   ({
     kind: ChangeSourceKind.PR,
+    host: RepoHost.GITHUB,
     repo,
     number,
     url: `https://github.com/${repo}/pull/${number}`
