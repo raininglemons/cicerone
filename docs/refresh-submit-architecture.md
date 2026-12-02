@@ -346,12 +346,14 @@ Nothing needs a patch.
 ```rust
 pub enum PlanState<P = Job> { Checking(P), UpToDate, Pending(RefreshPlan), Failed(String) }
 pub struct Plans<P: Process = Job> { /* per change directory, and a queue; at most 2 run */ }
-impl Plans {
+impl<P: Process> Plans<P> {
     pub fn check(&mut self, guide_dir: &Path, cicerone: &Cicerone, waker: &Waker);  // `refresh <guide_dir> --plan --events --lifeline`; nothing while one runs for the change
-    pub fn get(&self, change_dir: &Path) -> Option<&PlanState>;
+    pub fn get(&self, change_dir: &Path) -> Option<&PlanState<P>>;
     pub fn drain(&mut self) -> Vec<PathBuf>;        // poll: the change directories whose state changed
+    pub fn is_running(&self) -> bool;
     pub fn close_all(&mut self); pub fn kill_all(&mut self);   // quit, with the asks
 }
+pub fn check_interval(config: Option<&Config>) -> Option<Duration>;   // None until the config arrives: 5 minutes
 ```
 
 - On `done`: `headSha` equal to the guide's head is `UpToDate`; otherwise the app reads `<change>/<headSha>/plan.json`, which is `Pending` when its `fromHead` is the guide's head.
@@ -449,7 +451,7 @@ A fragment whose lines changed opens unticked without any new code: its fresh ke
 ```rust
 // runs.rs
 pub enum RunKind { Generate { force: bool }, Refresh { guide_dir: PathBuf, agent: bool } }   // agent false: --no-agent
-pub struct Run<P = Job> { /* … */ pub kind: RunKind }
+pub struct Run<P = Job> { /* … */ pub kind: RunKind }   // replaces `force`
 pub const REFRESH_LABELS: [&str; 6];   // "Fetching the new commits", "Keeping the ticket", "Matching lines with the guide you read", "Rewriting the sections that changed", "Checking every changed line is covered", "Opening the guide"
 impl Runs { pub busy_retry: Duration; pub fn start(&mut self, id: RowId, url: String, title: String, agent: Option<&AgentChoice>, kind: RunKind, cicerone: &Cicerone, waker: &Waker); }
 
@@ -457,7 +459,10 @@ impl Runs { pub busy_retry: Duration; pub fn start(&mut self, id: RowId, url: St
 pub struct Drafts { pub draft: ReviewDraft, pub posted: Vec<PostedReview>, /* a serial save queue, as read/writer.rs */ }
 pub fn load_drafts(guide_dir: &Path, head: &str) -> (Drafts, Option<String>);   // absent → empty; unreadable → moved to a free .bad name and named in the notice; drafts already in reviews.json dropped
 impl Drafts {
+    pub fn set_waker(&mut self, waker: Waker);         // as Writer's
     pub fn reconcile(&mut self, carried: ReviewDraft);  // §9.8: this window's drafts against the file the core carried
+    pub fn get(&self, id: &str) -> Option<&DraftComment>;
+    pub fn quote_unquoted(&mut self) -> String;         // §9.5: the summary with each unquoted lineless draft's block added; marks them quoted and saves
     pub fn with_lines(&self) -> impl Iterator<Item = &DraftComment>;
     pub fn save(&mut self, comment: DraftComment);      // adds or replaces by id, then queues a write of the whole file
     pub fn delete(&mut self, id: &str);
@@ -470,13 +475,21 @@ impl Drafts {
 
 // submit.rs
 pub enum Posting<P = Job> { Idle, Saving, Running(P), Failed { code: ErrorCode, message: String }, Done { url: String } }
+impl<P: Process> Posting<P> {
+    pub fn start(guide_dir: &Path, verdict: ReviewVerdict, cicerone: &Cicerone, waker: &Waker) -> Posting<P>;   // Running, or Failed when it cannot start
+    pub fn drain(&mut self) -> bool;   // Running → Done or Failed when the job ends
+    pub fn is_live(&self) -> bool;     // Saving or Running
+}
+pub fn last_review(guide_dir: &Path) -> Option<PostedReview>;   // reviews.json's last entry, read after Done
 
 // guide/selection.rs — pure
 pub fn one_hunk(patch: &FileDiff, shown: &FileDiff, range: LineRange) -> bool;   // every row is a row of `patch`, all in one of its hunks
 
 // state.rs
+pub const DRAFT_TEXT: &str = "draft-text";
 pub struct State { /* … */ pub plans: Plans }
-pub struct Review { /* … */ pub drafts: Drafts, pub draft_text: TextEdit, pub dialog: Option<SubmitDialog>, pub is_latest: bool, pub next_check: Option<f64> }   // the frame time of the next new-commit check
+pub struct Review { /* … */ pub change_dir: PathBuf, pub drafts: Drafts, pub draft_text: TextEdit, pub dialog: Option<SubmitDialog>, pub is_latest: bool, pub next_check: Option<f64>, pub updated: Option<PathBuf> }   // next_check: the frame time of the next new-commit check; updated: what "Open updated guide" opens
+pub struct Reader { /* … */ pub draft_cards: Vec<String> }   // the drafts with a card, as `cards` for threads
 pub struct SubmitDialog { pub summary: TextEdit, pub verdict: ReviewVerdict, pub posting: Posting }
 pub enum Panel { Thread(String), New { section: String, lines: Vec<LineSpan> }, Draft(String), NewDraft { section: String, lines: Vec<LineSpan> } }
 impl State {
@@ -488,8 +501,36 @@ impl State {
     pub fn draft(&mut self, tx: &mut Tx);               // "Draft comment" and `c`: Panel::NewDraft from the selection
     pub fn save_draft(&mut self); pub fn delete_draft(&mut self, id: &str); pub fn open_draft(&mut self, id: &str, tx: &mut Tx);
     pub fn open_submit(&mut self); pub fn close_submit(&mut self); pub fn post(&mut self);
+    // for the views, which cannot add to state.rs
+    pub fn update_run(&self) -> Option<&Run>;   // the open guide's change's run, also after it ended
+    pub fn is_updating(&self) -> bool; pub fn plan(&self) -> Option<&PlanState>;
+    pub fn head_moved(&self) -> bool;           // the plan is Pending, or a post failed with stale-guide
+    pub fn can_send(&self) -> bool;             // latest, has a session, no update running
+    pub fn can_submit(&self) -> bool;           // a PR, latest, no update running
 }
+impl Review {
+    pub fn row(&self) -> RowId;                 // the change directory's last three names, as the core keys Home rows
+    pub fn has_session(&self) -> bool;          // false while guide.update.agent is false
+    pub fn section_ref(&self, id: &str) -> Option<SectionRef>;
+    pub fn section_drafts(&self) -> Vec<&str>;  // the open section's drafts with no card: no lines, or in a fold
+}
+
+// home — RP1 adds the seams so RP5 need not edit state.rs
+pub enum Action { /* … */ WriteNewGuide, SubmitReview }
+impl Home {
+    pub fn wanted_plans(&mut self, plans: &Plans) -> Vec<PathBuf>;   // poll, on Home: the guide directories to check
+    pub fn planned(&mut self, waker: &Waker);                        // a plan arrived: the worker counts again
+}
+
+// view slots, filled by RP6 and RP7
+pub fn new_head(s: &State, review: &Review, k: &Kit) -> Vec<El>;                 // view/new_head.rs: every banner under the header
+pub fn submit_dialog(s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>);  // view/submit_dialog.rs: into the screen's overlay layer
+pub fn draft_panel(s: &State, w: f32, k: &Kit, cx: &mut Cx<State>) -> El;      // view/draft_panel.rs: in the thread panel's place
+pub fn draft_card(s: &State, id: &str, k: &Kit) -> El;                           // components/draft_card.rs: the `draft-<id>` annotation
 ```
+
+- **When the guide stops being the latest.** A run of the open guide's change that ends `Done` on another head reconciles the drafts (§9.8), sets `updated` to the new directory and `is_latest` to false, so Ask, Draft comment and Submit review are refused from then on. A `generate` that ends on the open head sets `updated` alone ("Open the new guide"). A guide opened when `latest.json` names another head has `is_latest` false and `updated` unset: the "older head" banner.
+- **The rows' run id** is `Review::row`, also for a branch guide, whose refresh runs keyed by it; `write_new_guide` is for a PR only, as M4's `regenerate` was.
 
 - **Runs.** A refresh run's arguments are `refresh <guide_dir> --events --lifeline`. `Run::apply` maps `resolve` and `diff` to step 1, `ticket` to 2, `match` and `worktree` to 3, `agent` to 4, `validate` and `repair` to 5, `write` to 6; a refresh that needs no agent goes from 3 to 6 and steps 4 and 5 read "nothing to rewrite". Progress's heading reads "Updating the guide"; the toast "Guide updated · #n title". Try again repeats the run's kind, except after `session-gone` (§9.6). `State::regenerate` (M4's "Regenerate guide" after a gone session in a thread) becomes `write_new_guide`, so it too runs in the background, and when it ends on the head that is open the banner's "Open updated guide" reads "Open the new guide". A run that ends while the Review of its change is open raises no toast and opens nothing: the banner says it (§9.3).
 - **`busy` waits.** A run whose `error` is `busy` goes back to `Queued`, first in line, and is tried again after `busy_retry` (2 s), as an ask is (qa-architecture §6): an update started while an answer streams begins when the answer ends. Its step reads "Waiting for a question to finish". An ask that meets a running update waits the same way; its card reads "Queued" and "behind the guide update".
@@ -655,7 +696,7 @@ Each task owns its files; no two tasks of the milestone edit the same file. "Aft
 - **Parallel sets.** RK1 and RK2 first, side by side. Then RK3, RK6 and RK9 beside each other; RP1 after RK9. RK4 after RK3 and RK9; RK5 after RK3. RK7 and RK8 last in the core, side by side. RP2, RP3 and RP4 after RP1; RP5, RP6 and RP7 after RP1 and their mockups. The core and app halves run side by side once RK1 has merged.
 - RK1 is the only task that makes old data unreadable. It merges alone, and its report says so.
 - RK9 exists so that RK1 and RK2, already being built when the owner answered, keep the contracts they were given. It is the one task that edits a file another task created (`schema/ReviewDraft.ts`, `schema/Guide.ts`), after that task has merged.
-- `state.rs`, `lib.rs` and `shell.rs` are RP1's alone, as in M4.
+- `state.rs`, `lib.rs` and `shell.rs` are RP1's alone, as in M4. So that no later task needs them, RP1 also put the seams §9.7 lists into other tasks' files, and nothing else: `RunKind`, `Run.kind` and both kinds' arguments in `runs.rs` (RP2 keeps the labels, `Run::apply` and `busy`), Try again passing the kind in `view/progress.rs`, the draft variants and `write_new_guide` in `view/thread_panel.rs`, the two `Action`s with their labels and `Home::{wanted_plans, planned}` in `home/**` and `view/home.rs`, and a `one_hunk` that always holds in `guide/selection.rs`. M4's `a_gone_session_says_to_regenerate_and_can` now expects the background run (amendment 66).
 - RP9a stays on its branch, rebased as tasks land, and merges with RP9b, so `main` is never red.
 - **Done when** `yarn gate` is green with `refresh.e2e.ts`, `submit.e2e.ts` and the app tests of §10, and, on the owner's Mac with a PR in `raininglemons/cicerone` labelled `fixture`: after a push that adds a line identical to one below it, Home says how many read lines changed, Update guide keeps every other tick and rewrites only the changed section, a question asked before the push is under its line after it, and a review with two line comments and a verdict appears on GitHub at the guide's head.
 

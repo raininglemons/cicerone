@@ -3,6 +3,7 @@ mod row_state;
 mod target;
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ use rune::{TextEdit, Tx, Waker};
 pub use row_state::{Action, RowState, action, row_state};
 pub use target::parse_target;
 
+use crate::plans::Plans;
 use crate::process::{Answer, Cicerone, Job};
 use crate::schema::{
     AgentChoice, ChangeSource, Config, ConfigReport, HomeData, HomeRow, HomeRowListsItem,
@@ -159,6 +161,16 @@ impl Home {
         } else {
             self.start_prs(CACHED, cicerone, waker);
         }
+    }
+
+    /// The guide directories of the rows whose new commits want a `refresh --plan`.
+    pub fn wanted_plans(&mut self, _plans: &Plans) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    /// A plan arrived, which changes how many read lines a row's new commits touch.
+    pub fn planned(&mut self, waker: &Waker) {
+        self.count_progress(waker);
     }
 
     pub fn refresh(&mut self) {

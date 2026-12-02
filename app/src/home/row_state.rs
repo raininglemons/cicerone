@@ -36,6 +36,8 @@ pub enum Action {
     ViewProgress,
     Cancel,
     UpdateGuide,
+    WriteNewGuide,
+    SubmitReview,
     Continue,
 }
 

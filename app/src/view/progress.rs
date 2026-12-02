@@ -200,7 +200,7 @@ fn open_setup(s: &mut State, _: &mut Tx) {
 }
 
 fn try_again(id: &RowId, pr: &Pr, run: &Run, k: &Kit) -> El {
-    let (id, url, force) = (id.clone(), run.url.clone(), run.force);
+    let (id, url, kind) = (id.clone(), run.url.clone(), run.kind.clone());
     let title = pr.title.clone().unwrap_or_else(|| run.title.clone());
     let again: Press = Box::new(move |s: &mut State, _: &mut Tx| {
         let agent = s.home.agent_choice();
@@ -209,7 +209,7 @@ fn try_again(id: &RowId, pr: &Pr, run: &Run, k: &Kit) -> El {
             url.clone(),
             title.clone(),
             agent,
-            force,
+            kind.clone(),
             &s.cicerone,
             &s.waker,
         );

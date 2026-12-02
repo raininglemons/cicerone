@@ -3,6 +3,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cicerone_app::guide::Source;
+use cicerone_app::runs::RunKind;
 use cicerone_app::state::{Panel, Phase, Screen};
 use rune::Key;
 use rune_kit::diff::{LineRef, Side};
@@ -473,12 +474,14 @@ fn a_gone_session_says_to_regenerate_and_can() {
 
     let before = generations(&home);
     tap_now(&mut rt, "regenerate");
-    assert!(is_shown(&rt, "progress-title"), "Progress shows");
-    let forced = with_state(&mut rt, |s| match &s.phase {
-        Phase::Progress(id) => s.runs.get(id).is_some_and(|r| r.force),
-        _ => false,
+    let forced = with_state(&mut rt, |s| {
+        let force = RunKind::Generate { force: true };
+        matches!(s.phase, Phase::Ready(_)) && s.update_run().is_some_and(|r| r.kind == force)
     });
-    assert!(forced, "the run regenerates with --force");
+    assert!(
+        forced,
+        "the guide stays open while a forced generation runs"
+    );
     wait_for(&mut rt, "the regeneration's agent run", |_| {
         generations(&home) > before
     });

@@ -20,11 +20,17 @@ pub const STEP_LABELS: [&str; 6] = [
     "Opening the guide",
 ];
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunKind {
+    Generate { force: bool },
+    Refresh { guide_dir: PathBuf, agent: bool },
+}
+
 pub struct Run<P = Job> {
     pub url: String,
     pub title: String,
     pub agent: Option<AgentChoice>,
-    pub force: bool,
+    pub kind: RunKind,
     pub status: RunStatus<P>,
     pub started: Instant,
     pub ended: Option<Instant>,
@@ -85,7 +91,7 @@ impl<P> Run<P> {
             url,
             title,
             agent: None,
-            force: false,
+            kind: RunKind::Generate { force: false },
             status: RunStatus::Queued,
             started: Instant::now(),
             ended: None,
@@ -238,7 +244,7 @@ impl<P: Process> Runs<P> {
         url: String,
         title: String,
         agent: Option<&AgentChoice>,
-        force: bool,
+        kind: RunKind,
         cicerone: &Cicerone,
         waker: &Waker,
     ) {
@@ -249,12 +255,19 @@ impl<P: Process> Runs<P> {
         {
             return;
         }
-        let mut args: Vec<String> = vec!["generate".into(), url.clone(), "--events".into()];
-        args.push("--lifeline".into());
-        if force {
-            args.push("--force".into());
+        let mut args: Vec<String> = match &kind {
+            RunKind::Generate { .. } => vec!["generate".into(), url.clone()],
+            RunKind::Refresh { guide_dir, .. } => {
+                vec!["refresh".into(), guide_dir.to_string_lossy().into_owned()]
+            }
+        };
+        args.extend(["--events".into(), "--lifeline".into()]);
+        match &kind {
+            RunKind::Generate { force: true } => args.push("--force".into()),
+            RunKind::Refresh { agent: false, .. } => args.push("--no-agent".into()),
+            _ => {}
         }
-        if let Some(agent) = agent {
+        if let (RunKind::Generate { .. }, Some(agent)) = (&kind, agent) {
             args.extend(["--provider".into(), agent.provider.to_string()]);
             if let Some(model) = &agent.model {
                 args.extend(["--model".into(), model.as_str().to_owned()]);
@@ -262,7 +275,7 @@ impl<P: Process> Runs<P> {
         }
         let mut run = Run::new(url, title);
         run.agent = agent.cloned();
-        run.force = force;
+        run.kind = kind;
         self.runs.insert(id.clone(), run);
         self.queue.push_back(Pending {
             id,
@@ -505,7 +518,15 @@ mod tests {
         };
         let url = format!("https://github.com/o/r/pull/{name}");
         let title = format!("PR {name}");
-        runs.start(id(name), url, title, Some(&agent), false, &cicerone, &waker);
+        runs.start(
+            id(name),
+            url,
+            title,
+            Some(&agent),
+            RunKind::Generate { force: false },
+            &cicerone,
+            &waker,
+        );
     }
 
     fn status(runs: &Runs<Fake>, name: &str) -> &'static str {

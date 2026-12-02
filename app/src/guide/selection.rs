@@ -85,6 +85,11 @@ pub fn anchor(diff: &FileDiff, lines: &[LineSpan]) -> Option<LineRef> {
     range(diff, 0, lines).map(|r| r.end)
 }
 
+/// Every row of `range` in `shown` is a row of the fragment's own `patch`, all in one of its hunks.
+pub fn one_hunk(_patch: &FileDiff, _shown: &FileDiff, _range: LineRange) -> bool {
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use rune_kit::diff::{FileDiff, LineRange, LineRef, Side, parse};

@@ -1,5 +1,7 @@
+pub mod draft_panel;
 pub mod header;
 pub mod home;
+pub mod new_head;
 pub mod overview;
 pub mod panel_edge;
 pub mod problem;
@@ -8,5 +10,6 @@ pub mod reader;
 pub mod setup;
 pub mod shell;
 pub mod sidebar;
+pub mod submit_dialog;
 pub mod thread_panel;
 pub mod toast;

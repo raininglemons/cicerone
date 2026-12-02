@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 pub use load::load;
 pub use loaded::{FragmentView, Loaded, SectionRef};
-pub use locate::{Paths, Source, locate};
+pub use locate::{Paths, Source, is_latest, locate};
 
 #[derive(Debug)]
 pub enum LoadError {

@@ -31,6 +31,7 @@ pub fn thread_panel(s: &State, w: f32, k: &Kit, _cx: &mut Cx<State>) -> El {
     let (thread, ask) = match open {
         Panel::Thread(id) => (review.threads.get(id), s.asks.get(&review.key(id))),
         Panel::New { .. } => (None, None),
+        Panel::Draft(_) | Panel::NewDraft { .. } => return panel,
     };
     let live = ask.is_some_and(Ask::is_live);
     panel
@@ -48,8 +49,8 @@ fn head(review: &Review, open: &Panel, thread: Option<&Thread>, ask: Option<&Ask
     };
     let on = subject(review, section, lines);
     let title = match open {
-        Panel::New { .. } => format!("New thread on {on}"),
         Panel::Thread(_) => format!("Thread on {on}"),
+        _ => format!("New thread on {on}"),
     };
     let session = &review.guide.guide.session;
     let earlier =
@@ -310,7 +311,7 @@ fn failed(
         Some(ErrorCode::SessionGone) if on_guide_session && is_pr => {
             let regenerate = button("Regenerate guide", Look::Plain, k)
                 .key("regenerate")
-                .on_press_tx(|s: &mut State, tx: &mut Tx| s.regenerate(tx));
+                .on_press_tx(|s: &mut State, tx: &mut Tx| s.write_new_guide(tx));
             actions = actions.child(regenerate);
         }
         Some(ErrorCode::SessionGone) => {}
@@ -346,8 +347,8 @@ fn ask_again(k: &Kit) -> El {
 
 fn composer(review: &Review, open: &Panel, live: bool, k: &Kit) -> El {
     let label = match open {
-        Panel::New { .. } => "Question",
         Panel::Thread(_) => "Follow-up",
+        _ => "Question",
     };
     let field = TextArea::new(&review.composer)
         .rows(3)

@@ -583,6 +583,8 @@ fn action_label(action: Action) -> &'static str {
         Action::ViewProgress => "View progress",
         Action::Cancel => "Cancel",
         Action::UpdateGuide => "Update guide",
+        Action::WriteNewGuide => "Write a new guide",
+        Action::SubmitReview => "Submit review",
         Action::Continue => "Continue",
     }
 }

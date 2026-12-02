@@ -1,4 +1,5 @@
 mod banner;
+mod draft_card;
 mod fold;
 mod fragment_header;
 mod link;
@@ -10,6 +11,7 @@ mod thread_card;
 mod title_bar;
 
 pub use banner::banner;
+pub use draft_card::draft_card;
 pub use fold::{fold_row, tag};
 pub use fragment_header::fragment_header;
 pub use link::link;
