@@ -104,8 +104,10 @@ async function readCalls(logPath: string): Promise<FakeCall[]> {
   if (!existsSync(logPath)) {
     return [];
   }
+  // A fake may be mid-append; its line counts once its newline lands.
   return (await readFile(logPath, 'utf8'))
     .split('\n')
+    .slice(0, -1)
     .filter((line) => line !== '')
     .map((line) => FakeCall.parse(JSON.parse(line)));
 }

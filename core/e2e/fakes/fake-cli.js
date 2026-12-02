@@ -66,8 +66,10 @@ function priorCalls(logPath) {
   if (!existsSync(logPath)) {
     return [];
   }
+  // A line still being appended by another fake has no newline yet.
   return readFileSync(logPath, 'utf8')
     .split('\n')
+    .slice(0, -1)
     .filter((line) => line !== '')
     .map((line) => JSON.parse(line))
     .filter((call) => call.tool === tool);
