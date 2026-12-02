@@ -460,6 +460,26 @@ Rows 49–73 (M3b) were run as one scratch build with each break behind an envir
 
 Rows 74–77 (fixes from the M3b review) were run the same way, one scratch build with `CICERONE_BREAK` switches, the lib unit tests and the whole app suite once per switch; each failed only the tests named, then the switches were removed.
 
+| 78 | the fragment header's selection controls drawn in every fragment's header (no `r.file == file`) | Q1: `selected` outside `df0`, in `df1`'s header | — |
+| 79 | `State::ask` keeps only the new-side span | Q2: `old="14-17"` missing from `<selected-lines>` | Q12 |
+| 80 | `shown` anchors a thread's card by its old span alone | Q2: the card sits above new 10, not between new 10 and 11 | — |
+| 81 | the panel draws an answering reply's activity but not its streamed text | Q3: `thread-streaming` never shows the text so far | — |
+| 82 | `State::stop` does not cancel the ask | Q4: `no-answer` never shows | Q7 (the stopped card stays) |
+| 83 | a follow-up on an open thread mints a new thread id | Q5: the follow-up's thread is not the one opened | — |
+| 84 | an answering card is 20 pt taller than `CARD_H` | Q6: 126 answering, 106 answered | — |
+| 85 | the queued card reads "Waiting" | Q7: the card lacks "Queued" | — |
+| 86 | the section's thread rows keyed `question-<id>`, not `thread-<id>` | Q8: the card is not under `section-threads` | — |
+| 87 | `State::regenerate` starts its run without `force` | Q9: "the run regenerates with --force" | — |
+| 88 | `go_home` closes the asks' lifelines | Q10: the thread file never gets its answer | — |
+| 89 | `State::quit` neither closes nor kills the asks | Q11: the fake `claude` outlives quit | — |
+| 90 | Escape clears the selection before it closes the panel (the order before QP5) | Q12: "Escape closes the panel" | — |
+| 91 | launch drops the unreadable-threads notice | Q13: `notice` shows no text | — |
+| 92 | the panel draws an answer as plain text, not Markdown | P1: no `th` header row | — |
+| 93 | the answer's Markdown without `scroll_wide` | P1: no `th` inside a `scroll` | — |
+| 94 | the answer's Markdown without `diff_frame` | P1: the `+` line wraps to the panel's width (60 pt tall, 382 pt wide) | — |
+
+Rows 78–94 (M4) were run as one scratch build with `CICERONE_BREAK` switches, the whole app suite once per switch, then the switches removed; each failed only the tests named. Q1–Q13 are `tests/app/ask.rs` (qa-architecture §8); P1 is `thread_panel::an_answers_table_and_diff_draw_in_the_panel_and_scroll_sideways`. Q1 passed under 78 until it also selected in a two-fragment section: `auth-client-call-site` has one fragment. Q9 passed under 87 until it checked the run's `force`: the log gains a claude start without `--force` too.
+
 ### Reference PNGs
 
 Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), from the repo root after `cargo build --bin cicerone-app` in `app/`:

@@ -3,7 +3,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cicerone_app::guide::Source;
-use cicerone_app::state::Screen;
+use cicerone_app::state::{Phase, Screen};
 use rune::Key;
 use rune_kit::diff::{LineRef, Side};
 use serde_json::{Value, json};
@@ -140,10 +140,9 @@ fn same_height(a: f32, b: f32) -> bool {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn selecting_lines_offers_ask_in_that_fragments_header() {
     let home = home_fixture("selecting_lines_offers_ask", "home");
-    let (mut rt, _, file) = open_guide(&home);
+    let (mut rt, guide, file) = open_guide(&home);
     let header = format!("df{file}/inner");
     reveal_fragment(&mut rt, file);
     assert!(is_shown(&rt, &read_tick(file)), "the header is laid out");
@@ -153,10 +152,27 @@ fn selecting_lines_offers_ask_in_that_fragments_header() {
     let selected = text(&rt, &format!("{header}/selected"));
     assert!(holds(&selected, "5 lines selected"), "{selected:?}");
     assert!(is_shown(&rt, &format!("{header}/ask-lines")));
+    only_in_fragment(&rt, file);
+
+    open_section(&mut rt, "connection-manager");
+    let file = guide.fragment_index("connection-manager", "NOTES.txt");
+    let next = guide.fragment_index("connection-manager", "src/net/ConnectionManager.ts");
+    select_lines(&mut rt, file, new(1), new(1));
+    assert!(
+        is_shown(&rt, &read_tick(next)),
+        "the next header is laid out"
+    );
+    assert!(is_shown(&rt, &format!("df{file}/inner/ask-lines")));
+    only_in_fragment(&rt, file);
+}
+
+/// The selection's controls sit in its fragment's header, or the sticky copy of that header.
+fn only_in_fragment(rt: &Rt, file: usize) {
     let fragment = format!("df{file}");
+    let ours = |p: &String| is_inside(p, &fragment) || is_inside(p, "diff/sticky");
     for key in ["selected", "ask-lines"] {
-        let paths = paths_of(&rt, key);
-        let elsewhere: Vec<&String> = paths.iter().filter(|p| !is_inside(p, &fragment)).collect();
+        let paths = paths_of(rt, key);
+        let elsewhere: Vec<&String> = paths.iter().filter(|p| !ours(p)).collect();
         assert!(
             elsewhere.is_empty(),
             "{key} outside {fragment}: {elsewhere:?}"
@@ -165,7 +181,6 @@ fn selecting_lines_offers_ask_in_that_fragments_header() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn a_question_on_selected_lines_goes_to_cicerone_ask() {
     let home = home_fixture("a_question_on_selected_lines", "home");
     let (mut rt, _, file) = open_guide(&home);
@@ -205,7 +220,6 @@ fn a_question_on_selected_lines_goes_to_cicerone_ask() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn the_answer_streams_into_the_panel_and_is_saved() {
     let home = home_fixture("the_answer_streams_into_the_panel", "home/ask-hang");
     let (mut rt, guide, file) = open_guide(&home);
@@ -249,7 +263,6 @@ fn the_answer_streams_into_the_panel_and_is_saved() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn stop_cancels_the_answer_and_keeps_the_question() {
     let home = home_fixture("stop_cancels_the_answer", "home/ask-hang");
     let (mut rt, guide, file) = open_guide(&home);
@@ -269,7 +282,6 @@ fn stop_cancels_the_answer_and_keeps_the_question() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn threads_are_there_after_a_relaunch_and_a_follow_up_resumes() {
     let home = home_fixture("threads_are_there_after_a_relaunch", "home");
     let (mut rt, guide, file) = open_guide(&home);
@@ -295,7 +307,6 @@ fn threads_are_there_after_a_relaunch_and_a_follow_up_resumes() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn a_thread_card_never_changes_height() {
     let home = home_fixture("a_thread_card_never_changes_height", "home");
     let (mut rt, guide, file) = open_guide(&home);
@@ -333,7 +344,6 @@ fn a_thread_card_never_changes_height() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn a_second_question_waits_for_the_first() {
     let home = home_fixture("a_second_question_waits_for_the_first", "home/ask-hang");
     let (mut rt, guide, file) = open_guide(&home);
@@ -369,7 +379,6 @@ fn a_second_question_waits_for_the_first() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn ask_in_the_header_asks_about_the_section() {
     let home = home_fixture("ask_in_the_header_asks_about_the_section", "home");
     let (mut rt, _, _) = open_guide(&home);
@@ -381,7 +390,7 @@ fn ask_in_the_header_asks_about_the_section() {
 
     let call = wait_for_ask_call(&mut rt, &home, 1);
     assert!(call.stdin.contains(&format!("<section id=\"{SECTION}\">")));
-    assert!(!call.stdin.contains("<selected-lines"), "{}", call.stdin);
+    assert!(!call.stdin.contains("<selected-lines "), "{}", call.stdin);
     assert!(
         element_in(&rt, "section-threads", &card(&id)).is_some(),
         "the card is under Questions on this section"
@@ -389,7 +398,6 @@ fn ask_in_the_header_asks_about_the_section() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn a_gone_session_says_to_regenerate_and_can() {
     let home = home_fixture("a_gone_session_says_to_regenerate", "home/ask-gone");
     let (mut rt, _, file) = open_guide(&home);
@@ -403,18 +411,24 @@ fn a_gone_session_says_to_regenerate_and_can() {
     let before = generations(&home);
     tap_now(&mut rt, "regenerate");
     assert!(is_shown(&rt, "progress-title"), "Progress shows");
+    let forced = with_state(&mut rt, |s| match &s.phase {
+        Phase::Progress(id) => s.runs.get(id).is_some_and(|r| r.force),
+        _ => false,
+    });
+    assert!(forced, "the run regenerates with --force");
     wait_for(&mut rt, "the regeneration's agent run", |_| {
         generations(&home) > before
     });
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn an_answer_finishes_after_leaving_the_guide() {
     let home = home_fixture("an_answer_finishes_after_leaving_the_guide", "home");
     let (mut rt, guide, file) = open_guide(&home);
     let id = ask_on_lines(&mut rt, file, REQUEST, QUESTION);
-    tap_now(&mut rt, "all-prs");
+    press_cmd(&mut rt, Key::Command('['));
+    let home_shown = with_state(&mut rt, |s| matches!(s.phase, Phase::Home));
+    assert!(home_shown, "⌘[ leaves the guide");
     assert_ne!(
         roles(&guide, &id),
         ["user", "agent"],
@@ -433,7 +447,6 @@ fn an_answer_finishes_after_leaving_the_guide() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn quitting_stops_a_running_answer() {
     let home = home_fixture("quitting_stops_a_running_answer", "home/ask-hang");
     let (mut rt, _, file) = open_guide(&home);
@@ -452,7 +465,6 @@ fn quitting_stops_a_running_answer() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn the_keys_ask_send_and_close() {
     let home = home_fixture("the_keys_ask_send_and_close", "home");
     let (mut rt, _, file) = open_guide(&home);
@@ -480,7 +492,6 @@ fn the_keys_ask_send_and_close() {
 }
 
 #[test]
-#[ignore = "until QP5/QP6"]
 fn an_unreadable_thread_file_is_named_not_hidden() {
     let home = home_fixture("an_unreadable_thread_file_is_named", "home");
     let guide = home.guide(PR7);
