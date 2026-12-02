@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use chrono::{Local, TimeDelta};
@@ -6,19 +7,30 @@ use rune_kit::Kit;
 
 use super::setup::{GREEN, GREY, Press, button, c, note, screen, title_font};
 use crate::home::RowId;
-use crate::runs::{Run, RunStatus, STEP_LABELS, StepState};
-use crate::schema::{ChangeSource, ErrorCode};
+use crate::runs::{Run, RunKind, RunStatus, StepState, WAITING};
+use crate::schema::{AgentChoice, ChangeSource, ErrorCode};
 use crate::state::State;
 
 const RED: &str = "#ff7a7a";
 const RED_TEXT: &str = "#ffb3b3";
 const UNREACHED: &str = "#6d7076";
+const REFRESHED: [&str; 6] = [
+    "Fetched the new commits",
+    "Kept the ticket",
+    "Matched lines with the guide you read",
+    "Rewrote the sections that changed",
+    "Checked every changed line is covered",
+    "Opened the guide",
+];
 
 pub fn progress(s: &State, id: &RowId, k: &Kit, cx: &mut Cx<State>) -> El {
     let run = s.runs.get(id);
     let pr = Pr::of(s, id, run);
     let mut facts = vec![pr.repo.clone().unwrap_or_default()];
-    if let Some(agent) = run.and_then(|r| r.agent.as_ref()) {
+    let agent = run
+        .and_then(|r| r.agent.clone())
+        .or_else(|| guide_agent(s, id));
+    if let Some(agent) = agent {
         facts.push(agent.provider.to_string());
         facts.extend(agent.model.as_ref().map(|m| m.as_str().to_owned()));
     }
@@ -45,7 +57,7 @@ pub fn progress(s: &State, id: &RowId, k: &Kit, cx: &mut Cx<State>) -> El {
                 .w_full(),
         );
     let body = match run {
-        Some(run) => body(id, run, &pr, k),
+        Some(run) => body(s, id, run, &pr, k),
         None => col()
             .w_full()
             .gap(18.0)
@@ -99,6 +111,15 @@ impl Pr {
     }
 }
 
+/// The agent of the row's guide: an update resumes its session, and a new guide keeps its pick.
+fn guide_agent(s: &State, id: &RowId) -> Option<AgentChoice> {
+    let guide = s.home.row(id)?.guide.as_ref()?;
+    Some(AgentChoice {
+        provider: guide.provider,
+        model: guide.model.parse().ok(),
+    })
+}
+
 /// `https://github.com/<o>/<r>/pull/<n>`, the only form `Runs` is given, as (number, repo).
 fn parse_url(url: &str) -> Option<(String, String)> {
     let path = url.strip_prefix("https://github.com/")?;
@@ -122,17 +143,23 @@ enum Mode {
     Stopped,
 }
 
-fn body(id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
+fn body(s: &State, id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
     let elapsed = duration(run.elapsed(Instant::now()));
     let after = format!("after {elapsed}");
     let page = col().w_full().gap(18.0);
+    let update = run.is_update();
     match &run.status {
         RunStatus::Queued | RunStatus::Running(_) => {
             let queued = matches!(run.status, RunStatus::Queued);
-            let (what, when) = if queued {
-                ("Queued", "starts when a running generation ends".to_owned())
-            } else {
-                ("Generating", elapsed)
+            let what = match (update, queued && !run.waiting) {
+                (true, _) => "Updating the guide",
+                (false, true) => "Queued",
+                (false, false) => "Generating",
+            };
+            let when = match (queued, run.waiting) {
+                (_, true) => "queued".to_owned(),
+                (true, false) => "starts when a running generation ends".to_owned(),
+                (false, false) => elapsed,
             };
             let cancel_id = id.clone();
             let cancel = button(
@@ -157,22 +184,39 @@ fn body(id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
                 ))
         }
         RunStatus::Failed { code, message } => {
-            let mut actions = row()
-                .gap(10.0)
-                .child(try_again(id, pr, run, k))
-                .child(back(k));
+            let mut actions = row().gap(10.0);
+            actions = match (&run.kind, code) {
+                (RunKind::Refresh { guide_dir, .. }, ErrorCode::SessionGone) => actions
+                    .children(pr.number.is_some().then(|| new_guide(s, id, run, k)))
+                    .child(no_agent(id, run, guide_dir.clone(), pr.number.is_none(), k)),
+                _ => actions.child(try_again(id, pr, run, k)),
+            };
+            actions = actions.child(back(k));
             if *code == ErrorCode::Prerequisite {
                 actions = actions.child(
                     button("Open setup", false, k, Some(Box::new(open_setup))).key("open-setup"),
                 );
             }
-            page.child(heading("Generation failed", Some(after), k))
+            let failed = if update {
+                "Update failed"
+            } else {
+                "Generation failed"
+            };
+            page.child(heading(failed, Some(after), k))
                 .child(card(run, Mode::Failed, k))
                 .child(alert(message, *code, &run.stderr_tail, k))
                 .child(actions)
         }
         RunStatus::Cancelled => page
-            .child(heading("Generation cancelled", Some(after), k))
+            .child(heading(
+                if update {
+                    "Update cancelled"
+                } else {
+                    "Generation cancelled"
+                },
+                Some(after),
+                k,
+            ))
             .child(card(run, Mode::Stopped, k))
             .child(
                 row()
@@ -183,7 +227,12 @@ fn body(id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
         RunStatus::Done { guide_dir } => {
             let dir = guide_dir.clone();
             let open: Press = Box::new(move |s: &mut State, tx: &mut Tx| s.open_guide(&dir, tx));
-            page.child(heading("Guide ready", Some(after), k))
+            let ready = if update {
+                "Guide updated"
+            } else {
+                "Guide ready"
+            };
+            page.child(heading(ready, Some(after), k))
                 .child(card(run, Mode::Running, k))
                 .child(
                     row()
@@ -215,6 +264,33 @@ fn try_again(id: &RowId, pr: &Pr, run: &Run, k: &Kit) -> El {
         );
     });
     button("Try again", true, k, Some(again)).key("try-again")
+}
+
+fn new_guide(s: &State, id: &RowId, run: &Run, k: &Kit) -> El {
+    let (id, url, title) = (id.clone(), run.url.clone(), run.title.clone());
+    let agent = guide_agent(s, &id);
+    let write: Press = Box::new(move |s: &mut State, _: &mut Tx| {
+        let kind = RunKind::Generate { force: true };
+        let (url, title) = (url.clone(), title.clone());
+        let agent = agent.as_ref();
+        s.runs
+            .start(id.clone(), url, title, agent, kind, &s.cicerone, &s.waker);
+    });
+    button("Write a new guide", true, k, Some(write)).key("new-guide")
+}
+
+fn no_agent(id: &RowId, run: &Run, guide_dir: PathBuf, primary: bool, k: &Kit) -> El {
+    let (id, url, title) = (id.clone(), run.url.clone(), run.title.clone());
+    let update: Press = Box::new(move |s: &mut State, _: &mut Tx| {
+        let kind = RunKind::Refresh {
+            guide_dir: guide_dir.clone(),
+            agent: false,
+        };
+        let (url, title) = (url.clone(), title.clone());
+        s.runs
+            .start(id.clone(), url, title, None, kind, &s.cicerone, &s.waker);
+    });
+    button("Update without the agent", primary, k, Some(update)).key("no-agent")
 }
 
 fn back(k: &Kit) -> El {
@@ -257,44 +333,48 @@ fn card(run: &Run, mode: Mode, k: &Kit) -> El {
         .fill(k.c.layer_02)
         .border(1.0, k.c.border_muted)
         .radius(10.0);
+    let labels = run.labels();
     for (i, step) in run.steps.iter().enumerate() {
         let n = i + 1;
         let (state, ring, fill, color, label) = match (step.state, mode) {
+            (StepState::Skipped, _) => (
+                "skipped",
+                c(GREY),
+                Color::TRANSPARENT,
+                c(UNREACHED),
+                labels[i].to_owned(),
+            ),
             (StepState::Done, _) => ("done", c(GREEN), c(GREEN), k.c.text_base, past(i, run)),
             (StepState::Now, Mode::Running) => (
                 "now",
                 k.c.border_active,
                 Color::TRANSPARENT,
                 Color::WHITE,
-                STEP_LABELS[i].to_owned(),
+                labels[i].to_owned(),
             ),
-            (StepState::Now, Mode::Failed) => (
-                "failed",
-                c(RED),
-                c(RED),
-                c(RED_TEXT),
-                STEP_LABELS[i].to_owned(),
-            ),
+            (StepState::Now, Mode::Failed) => {
+                ("failed", c(RED), c(RED), c(RED_TEXT), labels[i].to_owned())
+            }
             (StepState::Now, Mode::Stopped) => (
                 "stopped",
                 c(GREY),
                 Color::TRANSPARENT,
                 k.c.text_muted,
-                STEP_LABELS[i].to_owned(),
+                labels[i].to_owned(),
             ),
             (StepState::Pending, Mode::Running) => (
                 "pending",
                 c(GREY),
                 Color::TRANSPARENT,
                 k.c.text_muted,
-                STEP_LABELS[i].to_owned(),
+                labels[i].to_owned(),
             ),
             (StepState::Pending, _) => (
                 "pending",
                 c(GREY),
                 Color::TRANSPARENT,
                 c(UNREACHED),
-                STEP_LABELS[i].to_owned(),
+                labels[i].to_owned(),
             ),
         };
         let detail = match (step.state, mode) {
@@ -310,11 +390,16 @@ fn card(run: &Run, mode: Mode, k: &Kit) -> El {
                 .w_full(),
         );
         if !detail.is_empty() {
+            let tone = if run.waiting && detail == WAITING {
+                k.c.warning.fg
+            } else {
+                k.c.text_muted
+            };
             words = words.child(
                 text(detail)
                     .key("detail")
                     .font(k.ty.text_small)
-                    .color(k.c.text_muted)
+                    .color(tone)
                     .wrap()
                     .w_full(),
             );
@@ -351,6 +436,9 @@ fn card(run: &Run, mode: Mode, k: &Kit) -> El {
 
 /// A finished step reads as done; the PR number is the only run fact the core's events don't bury in a detail.
 fn past(step: usize, run: &Run) -> String {
+    if run.is_update() {
+        return REFRESHED[step].to_owned();
+    }
     match (step, parse_url(&run.url)) {
         (0, Some((number, _))) => format!("Gathered PR #{number}"),
         (0, None) => "Gathered the PR".to_owned(),

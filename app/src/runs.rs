@@ -20,6 +20,18 @@ pub const STEP_LABELS: [&str; 6] = [
     "Opening the guide",
 ];
 
+pub const REFRESH_LABELS: [&str; 6] = [
+    "Fetching the new commits",
+    "Keeping the ticket",
+    "Matching lines with the guide you read",
+    "Rewriting the sections that changed",
+    "Checking every changed line is covered",
+    "Opening the guide",
+];
+
+pub const WAITING: &str = "Waiting for a question to finish";
+pub const NOTHING_TO_REWRITE: &str = "nothing to rewrite";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunKind {
     Generate { force: bool },
@@ -37,6 +49,8 @@ pub struct Run<P = Job> {
     pub steps: [Step; 6],
     pub warnings: Vec<String>,
     pub stderr_tail: String,
+    /// Back in the queue after `busy`, until the retry starts it.
+    pub waiting: bool,
     repair: Option<String>,
 }
 
@@ -60,12 +74,14 @@ pub enum StepState {
     Pending,
     Now,
     Done,
+    Skipped,
 }
 
 pub struct Finished {
     pub id: RowId,
     pub title: String,
     pub outcome: Outcome,
+    pub update: bool,
 }
 
 pub enum Outcome {
@@ -98,7 +114,20 @@ impl<P> Run<P> {
             steps: Default::default(),
             warnings: Vec::new(),
             stderr_tail: String::new(),
+            waiting: false,
             repair: None,
+        }
+    }
+
+    pub fn is_update(&self) -> bool {
+        matches!(self.kind, RunKind::Refresh { .. })
+    }
+
+    pub fn labels(&self) -> &'static [&'static str; 6] {
+        if self.is_update() {
+            &REFRESH_LABELS
+        } else {
+            &STEP_LABELS
         }
     }
 
@@ -116,8 +145,14 @@ impl<P> Run<P> {
     fn apply(&mut self, event: Event) -> Option<Ending> {
         match event {
             Event::Progress { stage, message } => {
-                let wrote_guide = self.current().is_some_and(|i| i >= 3);
-                let step = step_of(stage, wrote_guide)?;
+                let at = self.current();
+                let step = step_of(stage, self.is_update() || at.is_some_and(|i| i >= 3))?;
+                if self.is_update() && step == 5 && at.is_none_or(|i| i < 4) {
+                    for skipped in &mut self.steps[3..5] {
+                        skipped.state = StepState::Skipped;
+                        skipped.detail = NOTHING_TO_REWRITE.to_owned();
+                    }
+                }
                 self.advance(step);
                 self.repair = (stage == Stage::Repair)
                     .then(|| format!("Fixing gaps the agent left ({message})"));
@@ -134,6 +169,7 @@ impl<P> Run<P> {
             Event::Done { guide_dir, .. } => {
                 self.steps
                     .iter_mut()
+                    .filter(|s| s.state != StepState::Skipped)
                     .for_each(|s| s.state = StepState::Done);
                 return Some(Ending::Done(PathBuf::from(guide_dir)));
             }
@@ -142,10 +178,21 @@ impl<P> Run<P> {
         None
     }
 
+    fn wait(&mut self) {
+        self.status = RunStatus::Queued;
+        self.steps = Default::default();
+        self.advance(0);
+        self.steps[0].detail = WAITING.to_owned();
+        self.waiting = true;
+        self.warnings.clear();
+        self.repair = None;
+    }
+
     fn advance(&mut self, step: usize) {
         let to = step.max(self.current().unwrap_or(0));
         for (i, s) in self.steps.iter_mut().enumerate() {
             s.state = match i.cmp(&to) {
+                Ordering::Less if s.state == StepState::Skipped => StepState::Skipped,
                 Ordering::Less => StepState::Done,
                 Ordering::Equal => StepState::Now,
                 Ordering::Greater => StepState::Pending,
@@ -154,7 +201,7 @@ impl<P> Run<P> {
     }
 }
 
-/// `gather` writes the change before the agent runs, so only a `write` after `agent` opens the guide.
+/// A generation's `gather` writes the change before `agent`; a refresh writes only the guide.
 fn step_of(stage: Stage, wrote_guide: bool) -> Option<usize> {
     match stage {
         Stage::Resolve | Stage::Clone | Stage::Diff => Some(0),
@@ -173,22 +220,37 @@ struct Pending {
     args: Vec<String>,
     cicerone: Cicerone,
     waker: Waker,
+    not_before: Option<Instant>,
 }
 
-#[derive(Default)]
 struct Live {
+    pending: Pending,
     done: Option<PathBuf>,
     error: Option<(ErrorCode, String)>,
     cancelling: bool,
 }
 
 impl Live {
+    fn new(pending: Pending) -> Live {
+        Live {
+            pending,
+            done: None,
+            error: None,
+            cancelling: false,
+        }
+    }
+
+    fn is_busy(&self) -> bool {
+        !self.cancelling && matches!(self.error, Some((ErrorCode::Busy, _)))
+    }
+
     fn outcome<P>(&mut self, code: Option<i32>) -> RunStatus<P> {
         if let (Some(guide_dir), Some(0)) = (self.done.take(), code) {
             return RunStatus::Done { guide_dir };
         }
         match self.error.take() {
             Some((ErrorCode::Cancelled, _)) => RunStatus::Cancelled,
+            Some((ErrorCode::Busy, _)) if self.cancelling => RunStatus::Cancelled,
             Some((code, message)) => RunStatus::Failed { code, message },
             None if self.cancelling => RunStatus::Cancelled,
             None => RunStatus::Failed {
@@ -204,6 +266,7 @@ impl Live {
 
 pub struct Runs<P: Process = Job> {
     pub max_running: usize,
+    pub busy_retry: Duration,
     runs: BTreeMap<RowId, Run<P>>,
     queue: VecDeque<Pending>,
     live: BTreeMap<RowId, Live>,
@@ -214,6 +277,7 @@ impl<P: Process> Default for Runs<P> {
     fn default() -> Runs<P> {
         Runs {
             max_running: Runs::MAX_RUNNING,
+            busy_retry: Runs::BUSY_RETRY,
             runs: BTreeMap::new(),
             queue: VecDeque::new(),
             live: BTreeMap::new(),
@@ -224,6 +288,7 @@ impl<P: Process> Default for Runs<P> {
 
 impl Runs {
     pub const MAX_RUNNING: usize = 3;
+    pub const BUSY_RETRY: Duration = Duration::from_secs(2);
 }
 
 impl<P: Process> Runs<P> {
@@ -274,7 +339,9 @@ impl<P: Process> Runs<P> {
             }
         }
         let mut run = Run::new(url, title);
-        run.agent = agent.cloned();
+        run.agent = agent
+            .filter(|_| matches!(kind, RunKind::Generate { .. }))
+            .cloned();
         run.kind = kind;
         self.runs.insert(id.clone(), run);
         self.queue.push_back(Pending {
@@ -282,6 +349,7 @@ impl<P: Process> Runs<P> {
             args,
             cicerone: cicerone.clone(),
             waker: waker.clone(),
+            not_before: None,
         });
         self.promote();
     }
@@ -368,6 +436,20 @@ impl<P: Process> Runs<P> {
             let Some((code, stderr_tail)) = exit else {
                 continue;
             };
+            if live.is_busy() {
+                let Some(Live { mut pending, .. }) = self.live.remove(id) else {
+                    continue;
+                };
+                run.wait();
+                pending.not_before = Some(now + self.busy_retry);
+                let (waker, wait) = (pending.waker.clone(), self.busy_retry);
+                thread::spawn(move || {
+                    thread::sleep(wait);
+                    waker();
+                });
+                self.queue.push_front(pending);
+                continue;
+            }
             run.status = live.outcome(code);
             self.live.remove(id);
             let outcome = match &run.status {
@@ -383,6 +465,7 @@ impl<P: Process> Runs<P> {
                 id: id.clone(),
                 title: run.title.clone(),
                 outcome,
+                update: run.is_update(),
             });
         }
         self.promote();
@@ -391,21 +474,36 @@ impl<P: Process> Runs<P> {
         drain
     }
 
+    /// A run waiting out `busy` keeps its place among the running, so it is retried on time.
     fn promote(&mut self) {
-        while self.live.len() < self.max_running {
-            let Some(pending) = self.queue.pop_front() else {
+        let now = Instant::now();
+        loop {
+            let waiting = self
+                .queue
+                .iter()
+                .filter(|p| p.not_before.is_some_and(|t| t > now));
+            if self.live.len() + waiting.count() >= self.max_running {
+                return;
+            }
+            let ready = self
+                .queue
+                .iter()
+                .position(|p| p.not_before.is_none_or(|t| t <= now));
+            let Some(pending) = ready.and_then(|at| self.queue.remove(at)) else {
                 return;
             };
             let Some(run) = self.runs.get_mut(&pending.id) else {
                 continue;
             };
-            run.started = Instant::now();
+            run.started = now;
+            run.steps = Default::default();
+            run.waiting = false;
             run.advance(0);
             let args: Vec<&str> = pending.args.iter().map(String::as_str).collect();
-            match P::spawn(&pending.cicerone, &args, None, pending.waker) {
+            match P::spawn(&pending.cicerone, &args, None, pending.waker.clone()) {
                 Ok(job) => {
                     run.status = RunStatus::Running(job);
-                    self.live.insert(pending.id, Live::default());
+                    self.live.insert(pending.id.clone(), Live::new(pending));
                 }
                 Err(why) => {
                     let code = match why.kind() {
@@ -420,6 +518,7 @@ impl<P: Process> Runs<P> {
                         id: pending.id,
                         title: run.title.clone(),
                         outcome: Outcome::Failed,
+                        update: run.is_update(),
                     });
                 }
             }
@@ -527,6 +626,39 @@ mod tests {
             &cicerone,
             &waker,
         );
+    }
+
+    fn start_refresh(runs: &mut Runs<Fake>, name: &str, agent: bool) {
+        let cicerone = Cicerone {
+            bin: PathBuf::from("cicerone"),
+            env: Vec::new(),
+        };
+        let waker: Waker = Arc::new(|| {});
+        let guide_dir = PathBuf::from(format!("/g/{name}"));
+        let url = format!("https://github.com/o/r/pull/{name}");
+        let kind = RunKind::Refresh { guide_dir, agent };
+        runs.start(
+            id(name),
+            url,
+            name.to_owned(),
+            None,
+            kind,
+            &cicerone,
+            &waker,
+        );
+    }
+
+    fn refresh_run() -> Run<()> {
+        let mut run = Run::new(String::new(), String::new());
+        run.kind = RunKind::Refresh {
+            guide_dir: PathBuf::from("/g/7"),
+            agent: true,
+        };
+        run
+    }
+
+    fn states(run: &Run<()>) -> Vec<StepState> {
+        run.steps.iter().map(|s| s.state).collect()
     }
 
     fn status(runs: &Runs<Fake>, name: &str) -> &'static str {
@@ -755,5 +887,76 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_refresh_with_nothing_to_rewrite_goes_from_matching_to_opening() {
+        let done = r#"{"kind":"done","guideDir":"/g/8","headSha":"b7e9f10","reviewUrl":null,"threadId":null}"#;
+        for agent_said_so in [false, true] {
+            let mut run = refresh_run();
+            for stage in ["resolve", "ticket", "match", "worktree"] {
+                run.apply(progress(stage, "…"));
+            }
+            if agent_said_so {
+                run.apply(progress("agent", "nothing to rewrite"));
+            }
+            run.apply(progress("write", "writing the guide"));
+            use StepState::{Done, Now, Skipped};
+            assert_eq!(states(&run), [Done, Done, Done, Skipped, Skipped, Now]);
+            assert_eq!(run.labels()[3], "Rewriting the sections that changed");
+            assert!(
+                run.steps[3..5]
+                    .iter()
+                    .all(|s| s.detail == NOTHING_TO_REWRITE)
+            );
+
+            run.apply(serde_json::from_str(done).unwrap());
+            assert_eq!(states(&run), [Done, Done, Done, Skipped, Skipped, Done]);
+        }
+    }
+
+    #[test]
+    fn a_busy_run_waits_in_its_place_and_is_tried_again_with_the_same_arguments() {
+        let mut runs = Runs::<Fake> {
+            max_running: 1,
+            busy_retry: Duration::from_millis(100),
+            ..Runs::default()
+        };
+        start_refresh(&mut runs, "7", false);
+        start(&mut runs, "9", "cicerone");
+        send(
+            0,
+            r#"{"kind":"progress","stage":"resolve","message":"asking"}"#,
+        );
+        send(
+            0,
+            r#"{"kind":"error","code":"busy","message":"a question is being answered on this change"}"#,
+        );
+        exit(0, 10, "");
+        let drain = runs.drain();
+        assert!(drain.changed && drain.finished.is_empty());
+        assert_eq!(
+            [status(&runs, "7"), status(&runs, "9")],
+            ["queued", "queued"]
+        );
+        let waiting = runs.get(&id("7")).unwrap();
+        assert!(waiting.waiting);
+        assert_eq!(waiting.current(), Some(0));
+        assert_eq!(waiting.steps[0].detail, WAITING);
+        assert_eq!(SPAWNED.with(|s| s.borrow().len()), 1);
+
+        thread::sleep(Duration::from_millis(150));
+        runs.drain();
+        assert_eq!(
+            [status(&runs, "7"), status(&runs, "9")],
+            ["running", "queued"]
+        );
+        assert!(!runs.get(&id("7")).unwrap().waiting);
+        assert_eq!(SPAWNED.with(|s| s.borrow().len()), 2);
+        assert_eq!(
+            spawned(1).borrow().args,
+            ["refresh", "/g/7", "--events", "--lifeline", "--no-agent"]
+        );
+        assert_eq!(spawned(1).borrow().args, spawned(0).borrow().args);
     }
 }

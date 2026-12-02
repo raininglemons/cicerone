@@ -98,6 +98,7 @@ fn a_finished_generation_shows_a_toast_that_opens_the_guide() {
         id: RowId(PR11.to_owned()),
         title: PR11_TITLE.to_owned(),
         outcome: Outcome::Failed,
+        update: false,
     };
     with_state(&mut rt, |s| s.toasts.push(&failed));
     tap(&mut rt, "all-prs");

@@ -13,6 +13,7 @@ pub struct Toast {
     pub id: RowId,
     pub title: String,
     pub kind: ToastKind,
+    pub update: bool,
     leaves_at: Option<f64>,
 }
 
@@ -41,6 +42,7 @@ impl Toasts {
             id: finished.id.clone(),
             title: finished.title.clone(),
             kind,
+            update: finished.update,
             leaves_at: None,
         });
     }

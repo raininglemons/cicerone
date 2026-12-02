@@ -23,11 +23,16 @@ pub fn toasts(s: &State, k: &Kit, _cx: &mut Cx<State>) -> Option<El> {
 }
 
 fn toast(toast: &Toast, k: &Kit) -> El {
-    let (tone, heading, hint) = match toast.kind {
-        ToastKind::Ready { .. } => (k.c.success, "Guide ready", "Open the guide"),
-        ToastKind::Failed => (
+    let (tone, heading, hint) = match (&toast.kind, toast.update) {
+        (ToastKind::Ready { .. }, false) => (k.c.success, "Guide ready", "Open the guide"),
+        (ToastKind::Ready { .. }, true) => (k.c.success, "Guide updated", "Open the guide"),
+        (ToastKind::Failed, update) => (
             k.c.danger,
-            "Generation failed",
+            if update {
+                "Update failed"
+            } else {
+                "Generation failed"
+            },
             "Stays until you close it · open for details",
         ),
     };
