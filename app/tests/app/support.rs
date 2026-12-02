@@ -191,10 +191,14 @@ impl HomeFixture {
     }
 
     pub fn call_log(&self) -> Vec<Call> {
-        let Ok(log) = fs::read_to_string(&self.log) else {
+        let Ok(log) = fs::read(&self.log) else {
             return Vec::new();
         };
-        log.lines()
+        // A fake may be appending its line now; only newline-terminated lines are whole.
+        let end = log.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
+        std::str::from_utf8(&log[..end])
+            .unwrap()
+            .lines()
             .map(|line| {
                 let call: Value = serde_json::from_str(line).unwrap();
                 let argv = call["argv"].as_array().unwrap();
