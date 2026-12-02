@@ -46,7 +46,7 @@ function showHunks(file: ChangedFile, span: LineSpan): string {
   return `changed ${span.side}-side lines of ${file.path}: ${spans.join(', ') || 'none'}`;
 }
 
-function showRuns(side: string, numbers: number[]): string[] {
+export function showRuns(side: string, numbers: number[]): string[] {
   const runs: { start: number; end: number }[] = [];
   for (const n of numbers.toSorted((a, b) => a - b)) {
     const last = runs.at(-1);
