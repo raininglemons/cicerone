@@ -233,10 +233,10 @@ fn the_answer_streams_into_the_panel_and_is_saved() {
     let activity = activity.expect("the fork reported a tool use");
     let shown = text(&rt, "thread-activity");
     assert!(holds(&shown, &activity), "{shown:?} shows {activity:?}");
-    assert!(
-        roles(&guide, &id).iter().all(|r| r == "user"),
-        "no answer saved while it streams: {:?}",
-        roles(&guide, &id)
+    assert_eq!(
+        roles(&guide, &id),
+        ["user"],
+        "the question is saved and no answer while it streams"
     );
     quit(&mut rt);
     drop(rt);
