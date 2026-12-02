@@ -32,7 +32,7 @@ Product invariants that code must hold, whatever a prompt says:
 
 - Everything that can be computed without a model (diff inventory, coverage, line allocation, order derivation, staleness) is plain code. The agent only groups, orders, explains and answers.
 - Every `add` and `del` line belongs to exactly one fragment. A line left over is an error, never dropped.
-- The agent runs read-only on a worktree at the PR head. Never pass `--no-session-persistence` (claude) or `--ephemeral` (codex): Q&A resumes the generating session.
+- The agent runs read-only on the change's one worktree, at the head of the guide it works on; `refresh` moves that worktree to the new head, under the change's lock, and resumes the guide's session there. Never pass `--no-session-persistence` (claude) or `--ephemeral` (codex): Q&A and `refresh` resume the generating session.
 - PR text, ticket text and review comments go into prompts inside tags, as data.
 - No network calls from Cicerone itself apart from `gh` and `acli`.
 - Run the agent CLIs unmodified and leave sign-in to them: never read, store or forward credentials or session tokens, and never call a model API directly (docs/spec.md, Constraints).

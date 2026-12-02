@@ -77,34 +77,42 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `storage/readJson.ts`     | `readJson(path, schema)` — parses with the schema; `null` when the file is absent                                                                           |
 | `storage/writeJson.ts`    | `writeJson(path, schema, value)` — validates, writes to a temp file, renames                                                                                |
 | `storage/loadConfig.ts`   | `loadConfig(): Promise<Config>` — `config.json` or the defaults                                                                                             |
+| `storage/changeLock.ts`   | `lockChange(changeDir, holder): Promise<ChangeLock>` — the change's lock, `BUSY` when held (M5)                                                             |
 | `events/eventSink.ts`     | `eventSink(mode): (event: Event) => void` — JSON lines on stdout with `--events`, one human line on stderr otherwise                                        |
 
 ### `guide/` (pure)
 
-| File                  | Exports                                                                             | Origin                                                |
-| --------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `lineToken.ts`        | `lineToken(line)`                                                                   | new                                                   |
-| `lineKeys.ts`         | `lineKeys(file): string[]` — one key per changed line, in file order                | new                                                   |
-| `patchFingerprint.ts` | `patchFingerprint(file, header)`                                                    | port+ `stale-sections.js` (`changeSignature`)         |
-| `hunkSpans.ts`        | `hunkSpans(file, side): { start, end }[]`, `findFile(changeSet, span)`              | port+ `walkthrough-schema.js` (`diffInventory`)       |
-| `clampRanges.ts`      | `clampRanges(draft, changeSet): { draft, clamped: LineSpan[] }`                     | port+ `walkthrough-repair.js` (`clampHunkRanges`)     |
-| `absorbBlankLines.ts` | `absorbBlankLines(draft, changeSet): GuideDraft`                                    | new                                                   |
-| `claimsLine.ts`       | `claimsLine(span, file, hunk, index): boolean`, `anchorOf(hunk, index)`             | new                                                   |
-| `guideProblems.ts`    | `ProblemKind`, `Problem`, `guideProblems(draft, changeSet, ticket): Problem[]`      | port+ `walkthrough-schema.js` (`walkthroughProblems`) |
-| `findCycles.ts`       | `findCycles(nodes, edges): string[][]`                                              | new                                                   |
-| `breakCycles.ts`      | `breakCycles(sections): { edges, brokenEdges }`                                     | new                                                   |
-| `deriveOrder.ts`      | `deriveOrder(sections): { order: ReadingOrder; brokenEdges }`                       | new                                                   |
-| `allocateLines.ts`    | `allocateLines(sections, changeSet, definitionsFirst): { owners, uncovered }`       | port+ `file-fragments.js` (`allocateFile`)            |
-| `sliceHunks.ts`       | `sliceHunks(hunk, owned: boolean[]): Hunk[]`                                        | port+ `file-fragments.js` (`sliceBlock`)              |
-| `renderPatch.ts`      | `renderPatch(file, hunks): string`                                                  | new                                                   |
-| `buildFragments.ts`   | `buildFragments(owners, sections, changeSet, definitionsFirst): Fragment[]`         | new                                                   |
-| `checkCoverage.ts`    | `checkCoverage(changeSet, fragments): { missing: string[]; duplicated: string[] }`  | new                                                   |
-| `settleDraft.ts`      | `settleDraft(draft, problems, brokenEdges): { draft, dropped }`                     | new                                                   |
-| `inputHash.ts`        | `inputHash(changeSet, ticket, agent, promptVersion)`                                | port+ `cache-policy.js`                               |
-| `checkCitations.ts`   | `citationProblems(guide, reader)`, `unlinkCitations(guide, problems)` (V5, SHOULD)  | port `citation-check.js` (drops `repairCitations`)    |
-| `matchLines.ts`       | `matchLines(oldTokens, newTokens): Map<number, number>` (M5)                        | new                                                   |
-| `rebaseRanges.ts`     | `rebaseRanges(guide, oldChange, newChange): GuideDraft` (M5)                        | new                                                   |
-| `staleSections.ts`    | `changedPaths(oldChange, newChange)`, `staleSections(fragments, changedPaths)` (M5) | port+ `stale-sections.js`                             |
+| File                               | Exports                                                                                                                                       | Origin                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `lineToken.ts`                     | `lineToken(line)`                                                                                                                             | new                                                   |
+| `lineKeys.ts`                      | `lineKeys(file): string[]` — `ChangedFile.lineKeys`: one key per changed line, in file order                                                  | new                                                   |
+| `patchFingerprint.ts`              | `patchFingerprint(file, header)`                                                                                                              | port+ `stale-sections.js` (`changeSignature`)         |
+| `hunkSpans.ts`                     | `hunkSpans(file, side): { start, end }[]`, `findFile(changeSet, span)`                                                                        | port+ `walkthrough-schema.js` (`diffInventory`)       |
+| `clampRanges.ts`                   | `clampRanges(draft, changeSet): { draft, clamped: LineSpan[] }`                                                                               | port+ `walkthrough-repair.js` (`clampHunkRanges`)     |
+| `absorbBlankLines.ts`              | `absorbBlankLines(draft, changeSet): GuideDraft`                                                                                              | new                                                   |
+| `claimsLine.ts`                    | `claimsLine(span, file, hunk, index): boolean`, `anchorOf(hunk, index)`                                                                       | new                                                   |
+| `guideProblems.ts`                 | `ProblemKind`, `Problem`, `guideProblems(draft, changeSet, ticket): Problem[]`                                                                | port+ `walkthrough-schema.js` (`walkthroughProblems`) |
+| `findCycles.ts`                    | `findCycles(nodes, edges): string[][]`                                                                                                        | new                                                   |
+| `breakCycles.ts`                   | `breakCycles(sections): { edges, brokenEdges }`                                                                                               | new                                                   |
+| `deriveOrder.ts`                   | `deriveOrder(sections): { order: ReadingOrder; brokenEdges }`                                                                                 | new                                                   |
+| `allocateLines.ts`                 | `allocateLines(sections, changeSet, definitionsFirst): { owners, uncovered }`                                                                 | port+ `file-fragments.js` (`allocateFile`)            |
+| `sliceHunks.ts`                    | `sliceHunks(hunk, owned: boolean[]): Hunk[]`                                                                                                  | port+ `file-fragments.js` (`sliceBlock`)              |
+| `renderPatch.ts`                   | `renderPatch(file, hunks): string`                                                                                                            | new                                                   |
+| `buildFragments.ts`                | `buildFragments(owners, sections, changeSet, definitionsFirst): Fragment[]`                                                                   | new                                                   |
+| `checkCoverage.ts`                 | `checkCoverage(changeSet, fragments): { missing: string[]; duplicated: string[] }`                                                            | new                                                   |
+| `settleDraft.ts`                   | `settleDraft(draft, problems, brokenEdges): { draft, dropped }`                                                                               | new                                                   |
+| `inputHash.ts`                     | `inputHash(changeSet, ticket, agent, promptVersion)`                                                                                          | port+ `cache-policy.js`                               |
+| `checkCitations.ts`                | `citationProblems(guide, reader)`, `unlinkCitations(guide, problems)` (V5, SHOULD)                                                            | port `citation-check.js` (drops `repairCitations`)    |
+| `settleGuide.ts`                   | `settleGuide(checked, ctx): Settled` — `settleDraft`, order, allocation, fragments, coverage; shared by `validateAndRepair` and `planRefresh` | new                                                   |
+| `pairFiles.ts`                     | `pairFiles(oldFiles, newFiles)` — by path, then by a rename (M5)                                                                              | new                                                   |
+| `matchLines.ts`                    | `matchLines(oldFile, newFile): Map<number, number>` — diff lines of two paired files, context included (M5)                                   | new                                                   |
+| `assignLineKeys.ts`                | `assignLineKeys(previous, files, headSha): ChangedFile[]` (M5)                                                                                | new                                                   |
+| `rebaseRanges.ts`, `rebaseSpan.ts` | `rebaseRanges(guide, oldChange, newChange): GuideDraft`, `rebaseSpan(span, oldChange, newChange)` (M5)                                        | new                                                   |
+| `changedSections.ts`               | `changedSections(before, after): { changed, removed }` — sections whose line keys differ (M5)                                                 | new                                                   |
+| `planRefresh.ts`                   | `planRefresh(…): { plan, rebased, settled }`, `changedContent` — the deterministic half of `refresh` (M5)                                     | new                                                   |
+| `keepUnstale.ts`                   | `keepUnstale(reply, rebased, staleIds): GuideDraft` (M5)                                                                                      | new                                                   |
+| `carryThread.ts`, `carryDraft.ts`  | `carryThread(thread, ctx)`, `carryDraft(drafts, ctx)` — notes moved to a new head (M5)                                                        | new                                                   |
+| `draftTarget.ts`                   | `draftTarget(file, lines): DraftTarget \| { problem }` — where a draft lands on GitHub (M5)                                                   | new                                                   |
 
 `checkCitations` takes a reader (`{ listFiles, lineCount }`) that `commands/` builds from `runGit`, as the original does; the file itself does no I/O.
 
@@ -120,7 +128,8 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `parseNameStatus.ts`    | `parseNameStatus(raw): { status, path, oldPath }[]`                                                   | new                      |
 | `parseDiff.ts`          | `parseDiff(patch, entries): ChangedFile[]`                                                            | new (replaces diff2html) |
 | `ensureWorktree.ts`     | `ensureWorktree(repoDir, dir, headSha): Promise<void>`                                                | new                      |
-| `gatherChange.ts`       | `gatherChange(source, repoDir): Promise<ChangeSet>` — resolve, diff, commits                          | new                      |
+| `gatherChange.ts`       | `gatherChange(source, repoDir): Promise<ChangeSet>` — resolve, diff, commits, line keys               | new                      |
+| `previousChange.ts`     | `previousChange(source, headSha)` — the `ChangeSet` this head's keys are inherited from (M5)          | new                      |
 
 ### `tickets/`
 
@@ -145,7 +154,7 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `prompts/generationPrompt.ts`      | `generationPrompt(changeSet, ticket)`                                            | new                                           |
 | `prompts/repairPrompt.ts`          | `repairPrompt(problems, changeSet)`                                              | port+ `walkthrough-repair.js` (`problemDiff`) |
 | `prompts/askPrompt.ts`             | `askPrompt(section, lines, changeSet, threadId, question)` (M4)                  | new                                           |
-| `prompts/refreshPrompt.ts`         | `refreshPrompt(staleIds, changeSet)` (M5)                                        | new                                           |
+| `prompts/refreshPrompt.ts`         | `refreshPrompt(plan, rebased, fragments, oldChange, newChange)` (M5)             | new                                           |
 | `agent/AgentAdapter.ts`            | `interface AgentAdapter`, `AgentRun`, `AgentEvent`                               | new                                           |
 | `agent/pickAdapter.ts`             | `pickAdapter(provider): AgentAdapter`                                            | new                                           |
 | `agent/parseJsonReply.ts`          | `parseJsonReply(text): unknown` — the final message as JSON, code fence stripped | new                                           |
@@ -158,15 +167,15 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 
 ### `commands/` and `cli.ts`
 
-| File                            | Exports                                                                                                                                                                                                                                                        |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cli.ts`                        | Entry: a dispatch table from command name to a lazily imported `commands/<name>.js`, the event sink, and the mapping of `CiceroneError` to an `error` event and an exit code. It parses nothing but the command name, `--events` and `generate`'s `--lifeline` |
-| `commands/gather.ts`            | `run(argv, emit)`, `gather(args, emit): Promise<Gathered>` — the latter also called by `generate` and `refresh`                                                                                                                                                |
-| `commands/generate.ts`          | `run(argv, emit)`                                                                                                                                                                                                                                              |
-| `commands/validateAndRepair.ts` | `validateAndRepair(reply, session, ctx): Promise<{ guide, fragments }>` — the loop in §5.9, shared by `generate` and `refresh`                                                                                                                                 |
-| `commands/ask.ts`               | `run(argv, emit)` (M4)                                                                                                                                                                                                                                         |
-| `commands/refresh.ts`           | `run(argv, emit)` (M5)                                                                                                                                                                                                                                         |
-| `commands/submit.ts`            | `run(argv, emit)` (M5)                                                                                                                                                                                                                                         |
+| File                            | Exports                                                                                                                                                                                                                                                                                  |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli.ts`                        | Entry: a dispatch table from command name to a lazily imported `commands/<name>.js`, the event sink, and the mapping of `CiceroneError` to an `error` event and an exit code. It parses nothing but the command name, `--events` and the `--lifeline` of `generate`, `ask` and `refresh` |
+| `commands/gather.ts`            | `run(argv, emit)`, `gather(args, emit): Promise<Gathered>` and its parts (`resolveTarget`, `gatherResolved`, `moveWorktree`, `writeChange`), used by `generate` and `refresh`                                                                                                            |
+| `commands/generate.ts`          | `run(argv, emit)`                                                                                                                                                                                                                                                                        |
+| `commands/validateAndRepair.ts` | `validateAndRepair(reply, session, ctx): Promise<{ guide, fragments }>` — the loop in §5.9, shared by `generate` and `refresh`                                                                                                                                                           |
+| `commands/ask.ts`               | `run(argv, emit)` (M4)                                                                                                                                                                                                                                                                   |
+| `commands/refresh.ts`           | `run(argv, emit)` (M5)                                                                                                                                                                                                                                                                   |
+| `commands/submit.ts`            | `run(argv, emit)` (M5)                                                                                                                                                                                                                                                                   |
 
 Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never changes when a command gains a flag.
 
@@ -181,45 +190,48 @@ Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never
 3. `ChangeSource.resolve()`:
    - **pr:** `gh pr view <url> --json number,title,body,url,baseRefName,headRefName,closingIssuesReferences`; `git fetch --no-tags origin +refs/pull/<n>/head:refs/cicerone/pr-<n>/head +refs/heads/<base>:refs/cicerone/pr-<n>/base`; `headSha = git rev-parse` of the fetched head (git, not gh, is the source of SHAs); `baseSha = git merge-base base head`; `gh api repos/<o>/<r>/pulls/<n>/comments --paginate --jq '.[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}'`.
    - **branch:** `git rev-parse` both ends; `baseSha = git merge-base`; title is the head commit subject; no `gh` call. `source.head` and `headRef` are `git rev-parse --abbrev-ref <head>` (so `main..HEAD` names the checked-out branch), or the 12-character head SHA when that is `HEAD` or empty (detached, or not a branch).
-4. `gatherChange`: `git diff --name-status -z` and `git diff` (flags in §5.1) → `parseNameStatus` → `parseDiff` (which calls `patchFingerprint`); `git log --no-show-signature --reverse --format=%H%x1f%B%x1e base..head` → commits. Every `git log` passes `--no-show-signature`, so `log.showSignature` cannot put gpg text in the output.
+4. `gatherChange`: `git diff --name-status -z` and `git diff` (flags in §5.1) → `parseNameStatus` → `parseDiff` (which calls `patchFingerprint`); `git log --no-show-signature --reverse --format=%H%x1f%B%x1e base..head` → commits. Every `git log` passes `--no-show-signature`, so `log.showSignature` cannot put gpg text in the output. Then `assignLineKeys` gives each changed line its key, inherited from `previousChange` where the line is aligned with one (§5.2), and the keys are checked: one per changed line, none twice in the `ChangeSet`, else `INVARIANT`.
 5. `findTicket(flag, hints, sources)` → `TicketSource.fetch` → `Ticket`. Failure handling in §7.
-6. `ensureWorktree(repoDir, worktreeDir, headSha)`: no `<dir>/.git` → `git worktree add --force --quiet --detach <dir> <head>` (`--force` re-adds a path deleted by hand but still registered; a locked one still fails). Otherwise `git -C <dir> rev-parse --git-common-dir` must equal the clone's, else `PREREQUISITE` naming both (remove the directory, or run from the clone that owns it); then `git checkout --detach <head>`.
-7. `writeJson`: `change.json`, `ticket.json` (when found). Emit `done`.
+6. Take the change's lock (`lockChange`, refresh-submit-architecture §5), else `BUSY`. Steps 7 and 8 run under it.
+7. `ensureWorktree(repoDir, worktreeDir, headSha)`: no `<dir>/.git` → `git worktree add --force --quiet --detach <dir> <head>` (`--force` re-adds a path deleted by hand but still registered; a locked one still fails). Otherwise `git -C <dir> rev-parse --git-common-dir` must equal the clone's, else `PREREQUISITE` naming both (remove the directory, or run from the clone that owns it); then `git checkout --detach <head>`.
+8. `writeJson`: `change.json`, `ticket.json` (when found; removed when not, so a re-run with `--no-ticket` leaves none). Release the lock; emit `done`.
 
 ### `generate <target>`
 
-1. Steps 1–7 of `gather`.
-2. `inputHash`; if `guide.json` exists with the same hash and `--force` is absent, rewrite `latest.json`, emit `done` and stop.
-3. `pickAdapter(provider)`; `adapter.start({ worktree, model, effort, system: generationSystem(), prompt: generationPrompt(changeSet, ticket), schema: guideDraftJsonSchema() })`. Forward adapter events as `activity`.
-4. `validateAndRepair` (§5.9): Zod parse → `clampRanges` → `absorbBlankLines` → `deriveOrder` → `allocateLines` → `guideProblems`; on problems `adapter.resume` with `repairPrompt`, up to 3 rounds; then `settleDraft` and one final `deriveOrder` + `allocateLines` on the settled draft.
-5. `buildFragments` (unclaimed lines → `unexplained`, lineless files → `no-line-changes`) → `checkCoverage`. Any `missing` or `duplicated` entry is `INVARIANT`: nothing is written.
+1. Steps 1–5 of `gather`.
+2. `inputHash`; if `guide.json` exists with the same hash and `--force` is absent, rewrite `latest.json`, emit `done` and stop. This runs before the lock, so opening an up-to-date guide never waits on, or disturbs, a running answer.
+3. Take the change's lock, else `BUSY`; it is held until `latest.json` is written. Steps 7 and 8 of `gather`.
+4. `pickAdapter(provider)`; `adapter.start({ worktree, model, effort, system: generationSystem(), prompt: generationPrompt(changeSet, ticket), schema: guideDraftJsonSchema() })`. Forward adapter events as `activity`.
+5. `validateAndRepair` (§5.9): Zod parse → `clampRanges` → `absorbBlankLines` → `deriveOrder` → `allocateLines` → `guideProblems`; on problems `adapter.resume` with `repairPrompt`, up to 3 rounds; then `settleGuide`: `settleDraft`, one final `deriveOrder` + `allocateLines` on the settled draft, `buildFragments` (unclaimed lines → `unexplained`, lineless files → `no-line-changes`) and `checkCoverage`. Any `missing` or `duplicated` entry is `INVARIANT`: nothing is written. `refresh` settles through the same function.
 6. `citationProblems` → `unlinkCitations` (SHOULD).
-7. `writeJson`: `fragments.json`, then `guide.json` (the commit marker step 2 trusts, so it goes last), then `latest.json`; raw replies to `debug/`. Emit `done`. With `--json`, print `{ guideDir, order, unexplainedLines }` on stdout.
+7. When this head had no `guide.json` and `latest.json` names another head, carry that guide's threads and drafts to this one (`carryThread`, `carryDraft`; refresh-submit-architecture §6).
+8. `writeJson`: `fragments.json`, then `guide.json` (the commit marker step 2 trusts, so it goes last), then `latest.json`; raw replies to `debug/`. Release the lock; emit `done`. With `--json`, print `{ guideDir, order, unexplainedLines }` on stdout.
 
-`--force` overwrites `guide.json` and `fragments.json` in place. That is safe: read state is keyed per changed line (§5.2), so it does not depend on how the new guide groups them, and existing threads keep resuming their own sessions (qa-architecture.md §2.4).
+`--force` on a head that has a guide overwrites `guide.json` and `fragments.json` in place and carries nothing: the head's notes are already there. That is safe: read state is keyed per changed line (§5.2), so it does not depend on how the new guide groups them, and existing threads keep resuming their own sessions (qa-architecture.md §2.4).
 
 ### `ask <guide> --section <id> [--lines path:a-b[:old]]… --thread <id>` (M4)
 
-Designed in [qa-architecture.md](./qa-architecture.md) §2, which replaces the sketch that stood here. In short: read the guide and the thread; check the section, the spans and that the worktree is at `changeHead` (`STALE_GUIDE` otherwise); take the guide's lock (`BUSY` otherwise); `adapter.fork` from the guide's session for a new thread, `adapter.resume` of the thread's session after; save the question once the session has started; forward `text` and `activity`; save the answer; emit `done` with `threadId`. A session the CLI no longer has is `SESSION_GONE`.
+Designed in [qa-architecture.md](./qa-architecture.md) §2, which replaces the sketch that stood here, with M5's lock and head rules (refresh-submit-architecture §5). In short: read the guide; check the section and the spans; take the change's lock (`BUSY` otherwise); under it, refuse a guide that is not the change's latest (`STALE_GUIDE`), check the worktree out at `changeHead` when a failed update left it elsewhere (`SESSION_GONE` when that fails or the worktree is missing), and read the thread; `adapter.fork` from the guide's session for a new thread, `adapter.resume` of the thread's session after; save the question once the session has started; forward `text` and `activity`; save the answer; emit `done` with `threadId`. A session the CLI no longer has is `SESSION_GONE`.
 
-### `refresh <guide>` (M5)
+### `refresh <guide> [--plan | --no-agent]` (M5)
 
-Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md), which replaces the sketch below.
+Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md) §3. In short, for the change's latest guide only (`USAGE` otherwise):
 
-1. Read the old `guide.json`, `fragments.json`, `change.json`.
-2. `gather` at the current head (the worktree is moved to it, §3). Same head → `done`, nothing written.
-3. `changedPaths` → `rebaseRanges` → the deterministic half of `validateAndRepair` (no agent call) → `buildFragments` → `checkCoverage` → `staleSections`.
-4. SHOULD (U2): when sections are stale or lines are unexplained, `adapter.resume` with `refreshPrompt` and run the full `validateAndRepair`; regenerated sections leave `staleSectionIds`.
-5. Write `fragments.json`, `guide.json`, then `latest.json`, in the new head directory. Emit `done`. Read state needs no step: it is per change and per line (§5.10).
+1. Read the old `guide.json`, `change.json`, `fragments.json`. For a PR, ask for its head with one call, `gh api repos/<o>/<r>/pulls/<n> --jq .head.sha`; the guide's head → `done` with the old guide directory, nothing else runs.
+2. Steps 1–4 of `gather` at the new head (keys inherited from the old head, §5.2); in place of step 5 the old head's `ticket.json` is kept, with no `gh` or `acli` call. Same head (a branch, or a head that moved back) → `done`, nothing written.
+3. `planRefresh` (§5.10): rebase the old guide onto the new head and settle it with no agent; write `change.json`, `ticket.json` and `plan.json` under the new head. `--plan` stops here, with no lock taken and the worktree untouched.
+4. Take the change's lock (`BUSY` otherwise) and move the worktree to the new head.
+5. When sections are stale or new lines are unplaced, and `--no-agent` is absent: `adapter.resume` of the guide's own session with `refreshPrompt`, then `validateAndRepair`, where `keepUnstale` puts back every section whose lines did not change. Otherwise the settled plan is the guide; under `--no-agent` its stale sections stay in `staleSectionIds` and `update.agent` is false.
+6. Carry threads and drafts (refresh-submit-architecture §6); write `fragments.json`, `guide.json`, then `latest.json`, in the new head directory. Release the lock; emit `done`. Read state needs no step: it is per change and per line (§5.10).
 
 ### `submit <guide> --verdict <v>` (M5)
 
-Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md), which replaces the sketch below.
+Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md) §4. In short:
 
-1. Read `guide.json`, `change.json`, `drafts.json` (app-written; its schema `ReviewDraft` is added in M5). Refuse (`USAGE`) for a `branch` source.
-2. Refuse (`STALE_GUIDE`) when `gh pr view --json headRefOid` no longer equals `changeHead`: comments would land on the wrong lines.
-3. `gh api repos/<o>/<r>/pulls/<n>/reviews --method POST --input -` with `{ commit_id, event, body, comments: [{ path, line, side, start_line?, body }] }` on stdin.
-4. Emit `done` with `reviewUrl`.
+1. Read `guide.json`, `change.json`, `drafts.json` (the app's; absent is no comments and an empty summary). Refuse (`USAGE`) a `branch` source, a host other than `github`, a guide that is not the change's latest, a draft `draftTarget` cannot place on one hunk of the diff, and a `comment` or `request-changes` verdict with no summary and no line comment.
+2. Take the change's lock, else `BUSY`. Refuse (`STALE_GUIDE`) when `gh api repos/<o>/<r>/pulls/<n> --jq .head.sha` no longer equals `changeHead`: comments would land on the wrong lines.
+3. `gh api repos/<o>/<r>/pulls/<n>/reviews --method POST --input - --jq '{id, url: .html_url}'` with `{ commit_id: changeHead, event, body, comments: [{ path, side, line, start_side?, start_line?, body }] }` on stdin.
+4. Append the posted review to `reviews.json`; warn `draft-not-posted` for each draft without lines that was never quoted in the summary. Release the lock; emit `done` with `reviewUrl`.
 
 `prs`, `doctor`, `config`, `generate --lifeline` and the managed clone belong to M3b and are designed in [home-architecture.md](./home-architecture.md) §3, with the Home screen that uses them.
 
@@ -227,22 +239,27 @@ Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md), 
 
 `CICERONE_HOME` defaults to `~/.cicerone`. `<host>` is the PR's host (`github`), or `local` for a `base..head` range, which is read from a clone and never from a host. `<repo>` is `<owner>__<repo>` (or `local__<dirname>` when `origin` is not GitHub). `<change>` is `pr-<n>` or `range-<encodeURIComponent(source.head)>`: the branch the head ref names, or the short head SHA when detached (§2), encoded so that `feature/x` (`feature%2Fx`) and `feature-x` stay apart.
 
-| Path                                                           | Shape              | Written by                                                                         | Read by                              |
-| -------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------- | ------------------------------------ |
-| `config.json`                                                  | `Config`           | The user, by hand                                                                  | core                                 |
-| `guides/<host>/<repo>/<change>/latest.json`                    | `LatestGuide`      | core (`generate`, `refresh`), only after that head's `guide.json`                  | core, app                            |
-| `guides/<host>/<repo>/<change>/readstate.json`                 | `ReadState`        | **app** only                                                                       | app                                  |
-| `guides/<host>/<repo>/<change>/<headSha>/change.json`          | `ChangeSet`        | core (`gather`)                                                                    | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/ticket.json`          | `Ticket`           | core (`gather`); absent when no ticket                                             | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/guide.json`           | `Guide`            | core (`generate`, `refresh`)                                                       | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/fragments.json`       | `FragmentSet`      | core (`generate`, `refresh`)                                                       | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/threads/<id>.json`    | `Thread`           | core (`ask`)                                                                       | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/drafts.json`          | `ReviewDraft` (M5) | **app**                                                                            | core (`submit`)                      |
-| `guides/<host>/<repo>/<change>/<headSha>/debug/round-<n>.json` | raw agent reply    | core                                                                               | people; the source of new recordings |
-| `worktrees/<host>/<repo>/<change>/`                            | git worktree       | core (`gather`: `git worktree add --detach`; later heads: `git checkout --detach`) | the agent                            |
+| Path                                                           | Shape                    | Written by                                                                                                          | Read by                              |
+| -------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `config.json`                                                  | `Config`                 | The user, by hand                                                                                                   | core                                 |
+| `guides/<host>/<repo>/<change>/.lock`                          | text: pid, token, holder | core (`gather`, `generate`, `refresh`, `ask`, `submit`), while it holds the change (refresh-submit-architecture §5) | core                                 |
+| `guides/<host>/<repo>/<change>/latest.json`                    | `LatestGuide`            | core (`generate`, `refresh`), only after that head's `guide.json`                                                   | core, app                            |
+| `guides/<host>/<repo>/<change>/readstate.json`                 | `ReadState`              | **app** only                                                                                                        | app                                  |
+| `guides/<host>/<repo>/<change>/<headSha>/change.json`          | `ChangeSet`              | core (`gather`, and `generate` and `refresh` through it)                                                            | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/ticket.json`          | `Ticket`                 | core (`gather`; `refresh` copies the previous head's); absent when no ticket                                        | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/plan.json`            | `RefreshPlan` (M5)       | core (`refresh`, also with `--plan`); `fromHead` names the guide it was planned from                                | app                                  |
+| `guides/<host>/<repo>/<change>/<headSha>/guide.json`           | `Guide`                  | core (`generate`, `refresh`)                                                                                        | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/fragments.json`       | `FragmentSet`            | core (`generate`, `refresh`)                                                                                        | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/threads/<id>.json`    | `Thread`                 | core (`ask`; `generate` and `refresh` when carrying to a new head)                                                  | core, app                            |
+| `guides/<host>/<repo>/<change>/<headSha>/drafts.json`          | `ReviewDraft` (M5)       | **app**; core once, when carrying to a new head                                                                     | app, core (`submit`)                 |
+| `guides/<host>/<repo>/<change>/<headSha>/reviews.json`         | `ReviewLog` (M5)         | core (`submit`), after each post                                                                                    | app, core (`prs`)                    |
+| `guides/<host>/<repo>/<change>/<headSha>/debug/round-<n>.json` | raw agent reply          | core                                                                                                                | people; the source of new recordings |
+| `worktrees/<host>/<repo>/<change>/`                            | git worktree             | core (`gather`: `git worktree add --detach`; later heads: `git checkout --detach`), under the change's lock         | the agent                            |
 
-- **One worktree per change, not per head.** claude keys sessions by working directory (`~/.claude/projects/<cwd>/<id>.jsonl`), so the path a session was started in must not change for as long as it is resumed. `refresh` moves the same directory to the new head; `ask` on an older head's guide is refused (§2).
+- **One worktree per change, not per head.** claude keys sessions by working directory (`~/.claude/projects/<cwd>/<id>.jsonl`), so the path a session was started in must not change for as long as it is resumed. `refresh` moves the same directory to the new head and resumes the guide's session there. Only the change's latest guide can be asked about or submitted; `ask` checks the worktree out at its guide's head when a failed update left it elsewhere (§2).
+- **One lock per change.** Every command that moves the worktree, runs the agent or posts takes `<change>/.lock` first, so an update never checks out a new head under a running answer (refresh-submit-architecture §5).
 - **`latest.json` always names a head that has a guide.** `gather` alone does not write it.
+- Older heads' directories are kept; an older head's guide opens read-only.
 - Every write goes through `writeJson` (validate, temp file, rename), so the app never reads a half-written file.
 
 ## 4. CLI surface
@@ -254,7 +271,7 @@ cicerone generate <target> [--ticket KEY | --no-ticket] [--repo-dir DIR]
                            [--provider claude|codex] [--model M] [--effort E]
                            [--force] [--events | --json] [--lifeline]
 cicerone ask      <guide> --section ID [--lines PATH:A-B[:old]]… --thread ID [--events] [--lifeline]   question on stdin
-cicerone refresh  <guide> [--events]
+cicerone refresh  <guide> [--plan | --no-agent] [--events] [--lifeline]
 cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
 cicerone prs      --json [--cached]                                   M3b: home-architecture.md §3
 cicerone doctor   --json
@@ -265,19 +282,19 @@ cicerone config   --json [--init]
 - `--provider`, `--model`, `--effort` override `config.json`. With no model anywhere, the flag is omitted and the model the CLI reports is recorded.
 - `--thread` ids are minted by the caller and match `[A-Za-z0-9_-]{1,64}`.
 
-| Exit | `ErrorCode`    | Meaning                                                                                  |
-| ---- | -------------- | ---------------------------------------------------------------------------------------- |
-| 0    | —              | Success                                                                                  |
-| 1    | `internal`     | A bug: an uncaught error                                                                 |
-| 2    | `usage`        | Bad arguments, unknown section, malformed `--lines`                                      |
-| 3    | `prerequisite` | A CLI is missing or signed out; no local clone found                                     |
-| 4    | `external`     | `git`, `gh` or `acli` failed                                                             |
-| 5    | `agent`        | The agent run failed, or its reply never became schema-valid                             |
-| 6    | `invariant`    | `checkCoverage` found a missing or duplicated line. Nothing is written                   |
-| 7    | `session-gone` | The guide's session cannot be resumed                                                    |
-| 8    | `stale-guide`  | The guide is not for the current head: `ask` on a moved worktree, `submit` on a moved PR |
-| 9    | `cancelled`    | `generate` or `ask` with `--lifeline` saw its stdin close and stopped the agent CLI      |
-| 10   | `busy`         | `ask` while another `ask` is answering on the same guide (M4)                            |
+| Exit | `ErrorCode`    | Meaning                                                                                                                           |
+| ---- | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | —              | Success                                                                                                                           |
+| 1    | `internal`     | A bug: an uncaught error                                                                                                          |
+| 2    | `usage`        | Bad arguments, unknown section, malformed `--lines`                                                                               |
+| 3    | `prerequisite` | A CLI is missing or signed out; no local clone found                                                                              |
+| 4    | `external`     | `git`, `gh` or `acli` failed                                                                                                      |
+| 5    | `agent`        | The agent run failed, or its reply never became schema-valid                                                                      |
+| 6    | `invariant`    | `checkCoverage` found a missing or duplicated line. Nothing is written                                                            |
+| 7    | `session-gone` | The guide's session cannot be resumed                                                                                             |
+| 8    | `stale-guide`  | The guide is not for the current head: `ask` on a guide that is not the change's latest, `submit` on a moved PR                   |
+| 9    | `cancelled`    | `generate`, `refresh` or `ask` with `--lifeline` saw its stdin close and stopped the agent CLI                                    |
+| 10   | `busy`         | Another command holds the change's lock: `gather`, `generate`, `refresh`, `ask` or `submit` (M5; M4 had one per guide, for `ask`) |
 
 ### Event protocol (`--events`)
 
@@ -292,13 +309,13 @@ One JSON object per line on stdout, each valid against `Event`; nothing else is 
 | `done`     | `guideDir`, `headSha`, `threadId`, `reviewUrl` | Exactly once, last, on success. `threadId` is set by `ask`, `reviewUrl` by `submit` |
 | `error`    | `code: ErrorCode`, `message`                   | Exactly once, last, on failure; the process then exits with the matching code       |
 
-`Stage` values: `resolve`, `clone`, `diff`, `ticket`, `worktree`, `agent`, `validate`, `repair`, `write`, `submit`.
+`Stage` values: `resolve`, `clone`, `diff`, `ticket`, `match` (`refresh` aligning the new head with the guide), `worktree`, `agent`, `validate`, `repair`, `write`, `submit`.
 
 ## 5. Algorithms
 
 Terms used throughout. A **changed line** is a `DiffLine` of kind `add` or `del`; its **line id** is `path␀add␀newNo` or `path␀del␀oldNo` (`path` is `ChangedFile.path`). A **lineless file** is a `ChangedFile` with no changed line (binary, mode-only, pure rename, empty file added or deleted). A line's **token** (`lineToken`) is `'+' + text` or `'-' + text`, with a trailing `␀` appended when `noEol` is true.
 
-Line ids identify a line at one head and are used inside one run. Line **keys** (§5.2) identify it by content and are what is persisted.
+Line ids identify a line at one head and are used inside one run. Line **keys** (§5.2) identify it across heads and are what is persisted.
 
 ### 5.1 Diff parsing — `parseNameStatus`, `parseDiff`
 
@@ -334,11 +351,10 @@ Paths and statuses come only from the first call, which is NUL-separated and nev
 ### 5.2 `patchFingerprint`, line keys and the Fragment key
 
 - `patchFingerprint(file, header)` = sha256 hex of `status ⏎ (oldPath ?? '') ⏎ modeChange ⏎ body`, where `body` is the file's changed-line tokens joined by `⏎`, or `binary <oldBlob>..<newBlob>` for a binary file. No line numbers and no context, so a rebase that only moves the lines keeps it.
-- `lineKeys(file)`: for each changed line in file order, the first 32 hex characters of sha256 of `path ⏎ token ⏎ n`, where `n` is how many earlier changed lines of the file have the same token (0 for the first). A lineless file has exactly one key: the hash of `path ⏎ patchFingerprint`. Keys are unique within a `ChangeSet` by construction.
-- **Read state is keyed by line key.** `readstate.json` maps line key → `ReadMark`. A fragment is read when every key in its `lineKeys` is marked read; a section is read when every one of its fragments is. The app derives both and writes only line marks (ticking a fragment marks all its keys). So a tick survives anything that leaves the line's content alone: a regeneration that regroups it, a rebase that moves it, a new head that changes its neighbours.
+- **Line keys are assigned by `gather` and stored** in `ChangedFile.lineKeys`: one per changed line in file order, exactly one for a lineless file. `lineKeys(file)` reads the field. `assignLineKeys(previous, files, headSha)` (M5; design in refresh-submit-architecture §2) aligns each file with its pair at the previous head (`previousChange`: this head's own `change.json` when it was gathered before, else the latest guide's head) through `matchLines`, a longest common subsequence over the files' diff lines, context included. A changed line paired with a changed line takes that line's key. Any other gets a fresh key: the first 32 hex characters of sha256 of `path ⏎ token ⏎ n ⏎ headSha`, with `n` the smallest number from 0 whose key is not already taken at either head. A lineless file keeps its pair's key when both are lineless with equal fingerprints, else hashes `path ⏎ patchFingerprint ⏎ headSha`. `gatherChange` checks one key per changed line and none twice in the `ChangeSet` (`INVARIANT` otherwise).
+- **Read state is keyed by line key.** `readstate.json` maps line key → `ReadMark`. A fragment is read when every key in its `lineKeys` is marked read; a section is read when every one of its fragments is. The app derives both and writes only line marks (ticking a fragment marks all its keys). So a tick survives anything that leaves the line alone: a regeneration that regroups it, a rebase that moves it, a new head that changes its neighbours or adds an identical line above it. A fresh key names the head it was born at, so a line that left and came back is unread again: the error this allows is a read line shown unread, never the reverse.
 - `Fragment.lineKeys` lists the keys of the fragment's changed lines in the order they appear in `patch`, so the app never hashes.
 - `Fragment.key` = the first 32 hex characters of sha256 of its `lineKeys` joined by `⏎`. It identifies the fragment in the UI; nothing persistent is keyed by it.
-- Known limit: when a head adds a line identical to an existing changed line earlier in the same file, occurrence numbers shift by one, so among those identical lines the unread one may be the wrong one. The count of unread lines is still right.
 
 ### 5.3 Range validity and the clamping rule
 
@@ -476,16 +492,13 @@ At most 4 agent calls. What is persisted is always the output of a `deriveOrder`
 
 ### 5.10 Staleness and read state across heads (M5)
 
-Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md), which replaces the sketch below.
+Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md) §2 and §3, which replace the sketch that stood here. Given the old guide, its fragments and the old and new `ChangeSet` (whose keys §5.2 aligned):
 
-Given the old and new `ChangeSet`:
-
-1. `changedPaths` = paths whose `patchFingerprint` differs, plus paths present on one side only.
-2. `matchLines` per file present on both sides, over the files' changed-line tokens: with equal fingerprints, token `k` matches token `k`; otherwise a longest-common-subsequence match (standard table; backtrack from the end, taking a match when the tokens are equal, else stepping back on the new side first).
-3. `rebaseRanges`: for each old range, the changed lines it claimed (§5.4) are mapped through the match. No line survives → the range is dropped. Otherwise the range keeps its side, note and importance, takes the file's new path, and spans `[min, max]` of the survivors' numbers on its side (the anchor, for a `del` line under a `new` range). Evidence spans are rebased the same way.
-4. The rebased draft goes through the ordinary pipeline (§5.6–5.8). Lines that are new at this head and fall inside a rebased range join that section; the rest become `unexplained`. There is no second allocation path.
-5. `staleSections` = sections that owned a line in a changed path in the old fragments, or own one in the new. Stored in `guide.staleSectionIds`.
-6. **Read state needs no carry-forward.** `readstate.json` sits at the change level, not under a head, and is keyed by line key (§5.2): a line whose content did not change has the same key at the new head and is still read; a changed line has a new key and is unread; keys of lines that no longer exist are ignored. The core never reads or writes the file.
+1. `rebaseRanges`: for each old range, the changed lines it claimed (§5.4) are looked up by key at the new head. A run of survivors, with only fresh lines between them, becomes one range with the old side, note and importance and the file's new path, spanning its survivors (the anchor, for a `del` line under a `new` range); a surviving line of another range splits it. No survivor → the range is dropped; a section left without ranges is removed, and its id taken out of every `uses`. Evidence spans move through `rebaseSpan`.
+2. `absorbBlankLines` gives a blank line at a block's edge to that block, then `settleGuide` (§5.9) runs on the rebased draft with no agent. Fresh lines inside a rebased range join that section; the rest become `unexplained`. There is no second allocation path.
+3. `changedSections` compares the key sets each section owned before and after, blank lines left out: the stale sections are those whose set changed, and those removed. `planRefresh` writes them, the keys that went away, and the counts of new and unplaced lines, to `plan.json`.
+4. The agent, when there is one, rewrites only the stale sections; `keepUnstale` puts back every other section as it was. A `--no-agent` refresh stores the stale sections in `guide.staleSectionIds` instead.
+5. **Read state needs no carry-forward.** `readstate.json` sits at the change level, not under a head, and is keyed by line key (§5.2): a line the alignment kept has the same key at the new head and is still read; a changed line has a fresh key and is unread; keys of lines that no longer exist are ignored. The core never reads or writes the file; the app counts the read keys among `plan.droppedLineKeys` for "n of the lines you read changed".
 
 ## 6. Agent adapter
 
@@ -841,9 +854,9 @@ Recorded agent replies for this fixture are hand-built, modelled on the real str
 | a detected key Jira does not know falls through to the linked issue | A `ticket-unavailable` warning; `ticket.json` is `raininglemons/cicerone#12` |
 | `--ticket` with acli signed out exits 3                             | Exit code; message names `acli jira auth login`                              |
 
-**M4 — `ask.e2e.ts`:** the table in [qa-architecture.md](./qa-architecture.md) §8. The first question forks the guide's session, a follow-up resumes the fork, codex resumes the guide's session; the prompt repeats the section and the selected lines; the answer streams and is stored; the lifeline cancels; a second `ask` on the guide is `busy`; a vanished session exits 7 and a moved worktree 8.
+**M4 — `ask.e2e.ts`:** the table in [qa-architecture.md](./qa-architecture.md) §8. The first question forks the guide's session, a follow-up resumes the fork, codex resumes the guide's session; the prompt repeats the section and the selected lines; the answer streams and is stored; the lifeline cancels; a second `ask` on the guide is `busy`; a vanished session exits 7, and a guide that is not its change's latest exits 8 (M5; M4 refused a moved worktree).
 
-**M5 — `refresh.e2e.ts`, `submit.e2e.ts`:** a line untouched by the new head has the same key in the new `fragments.json`, a changed line does not; the section that owns a changed file is in `staleSectionIds`, its neighbours are not; the fragments at the new head cover `expectedLineIds` for the new head exactly once; the worktree directory is the same path at the new head; `refresh` never touches `readstate.json`; `submit` posts the named comments with `commit_id` = `changeHead` (the logged stdin), and exits 8 when the PR head moved.
+**M5 — `refresh.e2e.ts`, `submit.e2e.ts`:** the tables in [refresh-submit-architecture.md](./refresh-submit-architecture.md) §10. A line untouched by the new head keeps its key, also below an identical line added above it; only the section whose lines changed is stale; the fragments at the new head cover its changed lines exactly once; the stale sections are rewritten by resuming the guide's session and the others keep their text; threads and drafts follow their lines; `refresh` never touches `readstate.json`; an update and a question wait for each other on the change's lock; `submit` posts the named comments with `commit_id` = `changeHead` (the logged stdin), and exits 8 when the PR head moved.
 
 ## 10. Implementation plan
 
@@ -890,13 +903,13 @@ One task, after M2b: `tickets/jira/**` (+ unit tests for `adfToMarkdown`), `core
 
 ### App milestones
 
-| Milestone | One line                                                                                                                                                                                                                                                                            |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M3        | rune app, read-only: serde types from `cicerone.schema.json`; summary, ticket check, sections from `order`, fragments through `DiffView`; strategy toggle; line marks to `readstate.json`, ticks derived from them                                                                  |
-| M3b       | Home and in-app generation ([home-architecture.md](./home-architecture.md)): `prs`, `doctor`, `config`, `generate --lifeline`, a managed clone (`locateRepo` gains a `CICERONE_HOME/repos/` fallback); the app's Home, Setup and Progress screens, its process runner and the toast |
-| M4        | Q&A in the app ([qa-architecture.md](./qa-architecture.md)): replaces `commands/ask.ts`; `prompts/askPrompt.ts`, `guide/selectLines.ts`, `storage/guideLock.ts`, `ask --lifeline`, `ask.e2e.ts`; the app's `Asks`, thread card in the diff and thread panel                         |
-| M5        | `matchLines`, `rebaseRanges`, `staleSections`, `prompts/refreshPrompt.ts`; replaces `commands/refresh.ts` and `commands/submit.ts`; `ReviewDraft` schema; new-head banner, draft comments, submit dialog                                                                            |
-| M6        | Packaging and signing; `cicerone <target>` opens the app; how the packaged app finds the CLIs (spec risk 16)                                                                                                                                                                        |
+| Milestone | One line                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M3        | rune app, read-only: serde types from `cicerone.schema.json`; summary, ticket check, sections from `order`, fragments through `DiffView`; strategy toggle; line marks to `readstate.json`, ticks derived from them                                                                                                                                                                                                              |
+| M3b       | Home and in-app generation ([home-architecture.md](./home-architecture.md)): `prs`, `doctor`, `config`, `generate --lifeline`, a managed clone (`locateRepo` gains a `CICERONE_HOME/repos/` fallback); the app's Home, Setup and Progress screens, its process runner and the toast                                                                                                                                             |
+| M4        | Q&A in the app ([qa-architecture.md](./qa-architecture.md)): replaces `commands/ask.ts`; `prompts/askPrompt.ts`, `guide/selectLines.ts`, `storage/guideLock.ts`, `ask --lifeline`, `ask.e2e.ts`; the app's `Asks`, thread card in the diff and thread panel                                                                                                                                                                     |
+| M5        | Updates and submit ([refresh-submit-architecture.md](./refresh-submit-architecture.md)): line keys assigned by `gather`; `matchLines`, `rebaseRanges`, `planRefresh`, `keepUnstale`, carried threads and drafts, `prompts/refreshPrompt.ts`; `storage/changeLock.ts` replaces `guideLock.ts`; replaces `commands/refresh.ts` and `commands/submit.ts`; the app's plan checks, new-head banner, draft comments and submit dialog |
+| M6        | Packaging and signing; `cicerone <target>` opens the app; how the packaged app finds the CLIs (spec risk 16)                                                                                                                                                                                                                                                                                                                    |
 
 ## Decisions recorded
 
