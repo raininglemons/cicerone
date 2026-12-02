@@ -3,7 +3,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cicerone_app::guide::Source;
-use cicerone_app::state::{Phase, Screen};
+use cicerone_app::state::{Panel, Phase, Screen};
 use rune::Key;
 use rune_kit::diff::{LineRef, Side};
 use serde_json::{Value, json};
@@ -375,6 +375,31 @@ fn a_second_question_waits_for_the_first() {
         "no call for the stopped question"
     );
     assert!(thread_file(&guide, &second).is_none());
+    quit(&mut rt);
+}
+
+#[test]
+fn cancel_on_a_queued_card_puts_its_question_back() {
+    let home = home_fixture("cancel_on_a_queued_card", "home/ask-hang");
+    let (mut rt, _, file) = open_guide(&home);
+    ask_on_lines(&mut rt, file, REQUEST, QUESTION);
+    wait_for_ask_call(&mut rt, &home, 1);
+
+    let question = "Why does the token come first?";
+    let second = ask_on_lines(&mut rt, file, CONSTRUCTOR, question);
+    let shown = text(&rt, &card(&second));
+    assert!(holds(&shown, "Queued"), "{shown:?}");
+
+    tap(&mut rt, &format!("{}/cancel", card(&second)));
+    assert!(!is_shown(&rt, &card(&second)), "the cancelled card is gone");
+    let composer = with_state(&mut rt, |s| s.review().composer.text.clone());
+    assert_eq!(composer, question, "the question is back in the composer");
+    let title = text(&rt, "thread-title");
+    assert!(holds(&title, "New thread on AuthClient.ts"), "{title:?}");
+    let is_new = with_state(&mut rt, |s| {
+        matches!(s.review().panel, Some(Panel::New { .. }))
+    });
+    assert!(is_new, "the panel is on a new thread again");
     quit(&mut rt);
 }
 

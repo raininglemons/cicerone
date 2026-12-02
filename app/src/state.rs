@@ -330,10 +330,18 @@ impl State {
         let Phase::Ready(review) = &self.phase else {
             return;
         };
-        let Some(Panel::Thread(id)) = &review.panel else {
+        if let Some(Panel::Thread(id)) = &review.panel {
+            let id = id.clone();
+            self.stop_thread(&id);
+        }
+    }
+
+    pub fn stop_thread(&mut self, id: &str) {
+        let Phase::Ready(review) = &self.phase else {
             return;
         };
         let key = review.key(id);
+        let open = matches!(&review.panel, Some(Panel::Thread(on)) if on == id);
         let unsent = self
             .asks
             .get(&key)
@@ -341,7 +349,7 @@ impl State {
             .map(|a| (a.section.clone(), a.lines.clone(), a.question.clone()));
         self.asks.cancel(&key);
         // A queued first question leaves nothing to show, so the panel goes back to asking it.
-        if let Some((section, lines, question)) = unsent {
+        if let (true, Some((section, lines, question))) = (open, unsent) {
             let review = self.review_mut();
             review.panel = Some(Panel::New { section, lines });
             if review.composer.text.is_empty() {

@@ -148,10 +148,7 @@ fn actions(id: &str, at: &Glance, k: &Kit) -> El {
     let cancel = |label: &str| {
         let id = id.to_owned();
         quiet(label, k)
-            .on_press(move |s: &mut State| {
-                let key = s.review().key(&id);
-                s.asks.cancel(&key);
-            })
+            .on_press(move |s: &mut State| s.stop_thread(&id))
             .key("cancel")
     };
     let out = row().w_full().min_w(0.0).gap(12.0).items_center();

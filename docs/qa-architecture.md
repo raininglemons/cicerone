@@ -229,7 +229,8 @@ impl State {
     pub fn ask(&mut self, tx: &mut Tx);              // header Ask and `a`: Panel::New from the selection or the section
     pub fn send(&mut self, tx: &mut Tx);             // composer → asks.start
     pub fn ask_again(&mut self, tx: &mut Tx);        // the last unanswered or failed question, same thread
-    pub fn stop(&mut self);
+    pub fn stop(&mut self);                          // the panel's thread: stop_thread(id)
+    pub fn stop_thread(&mut self, id: &str);         // the card's Cancel and Stop too
     pub fn open_thread(&mut self, id: &str, tx: &mut Tx);
     pub fn close_panel(&mut self);
     pub fn regenerate(&mut self, tx: &mut Tx);       // runs.start(…, force: true), Phase::Progress
