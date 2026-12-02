@@ -1,15 +1,427 @@
-use rune::{Cx, El, col, text};
+use std::time::{Duration, Instant};
+
+use chrono::{Local, TimeDelta};
+use rune::{Color, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::Kit;
 
+use super::setup::{GREEN, GREY, Press, button, c, note, screen, title_font};
 use crate::home::RowId;
-use crate::state::State;
+use crate::runs::{Run, RunStatus, STEP_LABELS, StepState};
+use crate::schema::{ChangeSource, ErrorCode};
+use crate::state::{Phase, State};
 
-pub fn progress(_s: &State, _id: &RowId, k: &Kit, _cx: &mut Cx<State>) -> El {
-    col()
-        .key("progress")
+const RED: &str = "#ff7a7a";
+const RED_TEXT: &str = "#ffb3b3";
+const UNREACHED: &str = "#6d7076";
+
+pub fn progress(s: &State, id: &RowId, k: &Kit, cx: &mut Cx<State>) -> El {
+    let run = s.runs.get(id);
+    let pr = Pr::of(s, id, run);
+    let mut facts = vec![pr.repo.clone().unwrap_or_default()];
+    if let Some(agent) = s.home.agent_choice() {
+        facts.push(agent.provider.to_string());
+        facts.extend(agent.model.as_ref().map(|m| m.as_str().to_owned()));
+    }
+    facts.extend(run.and_then(started));
+    facts.retain(|f| !f.is_empty());
+    let title = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(
+            text(pr.heading())
+                .key("progress-title")
+                .font(title_font(k))
+                .color(k.c.text_base)
+                .truncate()
+                .w_full(),
+        )
+        .child(
+            text(facts.join(" · "))
+                .key("progress-subtitle")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .truncate()
+                .w_full(),
+        );
+    let body = match run {
+        Some(run) => body(id, run, &pr, k),
+        None => col()
+            .w_full()
+            .gap(18.0)
+            .child(heading(
+                "Nothing is generating for this pull request",
+                None,
+                k,
+            ))
+            .child(row().gap(10.0).child(back(k))),
+    };
+    screen("progress", title, body, k, cx)
+}
+
+struct Pr {
+    number: Option<String>,
+    repo: Option<String>,
+    title: Option<String>,
+    url: String,
+}
+
+impl Pr {
+    fn of(s: &State, id: &RowId, run: Option<&Run>) -> Pr {
+        let url = run.map(|r| r.url.clone()).unwrap_or_default();
+        let from_url = parse_url(&url);
+        let row = s.home.row(id);
+        let (number, repo) = match row.map(|r| &r.source) {
+            Some(ChangeSource::Pr { number, repo, .. }) => {
+                (Some(number.to_string()), Some(repo.as_str().to_owned()))
+            }
+            _ => from_url.unzip(),
+        };
+        let title = row
+            .map(|r| r.title.clone())
+            .or_else(|| run.map(|r| r.title.clone()))
+            .filter(|t| !t.is_empty() && *t != url);
+        Pr {
+            number,
+            repo,
+            title,
+            url,
+        }
+    }
+
+    fn heading(&self) -> String {
+        match (&self.number, &self.title) {
+            (Some(n), Some(title)) => format!("#{n} {title}"),
+            (Some(n), None) => format!("#{n}"),
+            (None, Some(title)) => title.clone(),
+            (None, None) => self.url.clone(),
+        }
+    }
+}
+
+/// `https://github.com/<o>/<r>/pull/<n>`, the only form `Runs` is given, as (number, repo).
+fn parse_url(url: &str) -> Option<(String, String)> {
+    let path = url.strip_prefix("https://github.com/")?;
+    let mut parts = path.split('/');
+    let (owner, repo, pull, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    (pull == "pull").then(|| (number.to_owned(), format!("{owner}/{repo}")))
+}
+
+fn started(run: &Run) -> Option<String> {
+    if matches!(run.status, RunStatus::Queued) {
+        return Some("queued".to_owned());
+    }
+    let ago = TimeDelta::from_std(Instant::now().saturating_duration_since(run.started)).ok()?;
+    Some(format!("started {}", (Local::now() - ago).format("%H:%M")))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Running,
+    Failed,
+    Stopped,
+}
+
+fn body(id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
+    let elapsed = duration(run.elapsed(Instant::now()));
+    let after = format!("after {elapsed}");
+    let page = col().w_full().gap(18.0);
+    match &run.status {
+        RunStatus::Queued | RunStatus::Running(_) => {
+            let queued = matches!(run.status, RunStatus::Queued);
+            let (what, when) = if queued {
+                ("Queued", "starts when a running generation ends".to_owned())
+            } else {
+                ("Generating", elapsed)
+            };
+            let cancel_id = id.clone();
+            let cancel = button(
+                "Cancel",
+                false,
+                k,
+                Some(Box::new(move |s: &mut State, tx: &mut Tx| {
+                    s.runs.cancel(&cancel_id);
+                    s.go_home(tx);
+                })),
+            )
+            .key("cancel")
+            .h(28.0)
+            .px(12.0)
+            .radius(7.0);
+            page.child(heading(what, Some(when), k))
+                .child(card(run, Mode::Running, k).child(el().pt(2.0).child(cancel)))
+                .child(note(
+                    "Leaving this screen doesn't stop the run; its row on Home keeps the progress.",
+                    k.ty.text_xsmall,
+                    k,
+                ))
+        }
+        RunStatus::Failed { code, message } => {
+            let mut actions = row()
+                .gap(10.0)
+                .child(try_again(id, pr, run, k))
+                .child(back(k));
+            if *code == ErrorCode::Prerequisite {
+                actions = actions.child(
+                    button("Open setup", false, k, Some(Box::new(open_setup))).key("open-setup"),
+                );
+            }
+            page.child(heading("Generation failed", Some(after), k))
+                .child(card(run, Mode::Failed, k))
+                .child(alert(message, *code, &run.stderr_tail, k))
+                .child(actions)
+        }
+        RunStatus::Cancelled => page
+            .child(heading("Generation cancelled", Some(after), k))
+            .child(card(run, Mode::Stopped, k))
+            .child(
+                row()
+                    .gap(10.0)
+                    .child(try_again(id, pr, run, k))
+                    .child(back(k)),
+            ),
+        RunStatus::Done { guide_dir } => {
+            let dir = guide_dir.clone();
+            let open: Press = Box::new(move |s: &mut State, tx: &mut Tx| s.open_guide(&dir, tx));
+            page.child(heading("Guide ready", Some(after), k))
+                .child(card(run, Mode::Running, k))
+                .child(
+                    row()
+                        .gap(10.0)
+                        .child(button("Open the guide", true, k, Some(open)).key("open-guide"))
+                        .child(back(k)),
+                )
+        }
+    }
+}
+
+fn open_setup(s: &mut State, _: &mut Tx) {
+    s.phase = Phase::Setup;
+    s.setup.check(&s.cicerone, &s.waker);
+}
+
+fn try_again(id: &RowId, pr: &Pr, run: &Run, k: &Kit) -> El {
+    let (id, url) = (id.clone(), run.url.clone());
+    let title = pr.title.clone().unwrap_or_else(|| run.title.clone());
+    let again: Press = Box::new(move |s: &mut State, _: &mut Tx| {
+        let agent = s.home.agent_choice();
+        s.runs.start(
+            id.clone(),
+            url.clone(),
+            title.clone(),
+            agent,
+            &s.cicerone,
+            &s.waker,
+        );
+    });
+    button("Try again", true, k, Some(again)).key("try-again")
+}
+
+fn back(k: &Kit) -> El {
+    let home: Press = Box::new(|s: &mut State, tx: &mut Tx| s.go_home(tx));
+    button("Back to all PRs", false, k, Some(home)).key("back")
+}
+
+fn heading(what: &str, when: Option<String>, k: &Kit) -> El {
+    let font = TextStyle {
+        size: 22.0,
+        weight: 600.0,
+        line_height: 0.0,
+        ..k.ty.body
+    };
+    row()
         .w_full()
-        .h_full()
-        .center()
-        .fill(k.c.bg_base)
-        .child(text("Generating").font(k.ty.body).color(k.c.text_base))
+        .gap(12.0)
+        .justify_between()
+        .items_end()
+        .child(
+            text(what)
+                .key("progress-heading")
+                .font(font)
+                .color(k.c.text_base),
+        )
+        .children(when.map(|when| {
+            text(when)
+                .key("progress-elapsed")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+        }))
+}
+
+fn card(run: &Run, mode: Mode, k: &Kit) -> El {
+    let mut card = col()
+        .key("progress-steps")
+        .w_full()
+        .gap(14.0)
+        .padding(18.0)
+        .fill(k.c.layer_02)
+        .border(1.0, k.c.border_muted)
+        .radius(10.0);
+    for (i, step) in run.steps.iter().enumerate() {
+        let n = i + 1;
+        let (state, ring, fill, color, label) = match (step.state, mode) {
+            (StepState::Done, _) => ("done", c(GREEN), c(GREEN), k.c.text_base, past(i, run)),
+            (StepState::Now, Mode::Running) => (
+                "now",
+                k.c.border_active,
+                Color::TRANSPARENT,
+                Color::WHITE,
+                STEP_LABELS[i].to_owned(),
+            ),
+            (StepState::Now, Mode::Failed) => (
+                "failed",
+                c(RED),
+                c(RED),
+                c(RED_TEXT),
+                STEP_LABELS[i].to_owned(),
+            ),
+            (StepState::Now, Mode::Stopped) => (
+                "stopped",
+                c(GREY),
+                Color::TRANSPARENT,
+                k.c.text_muted,
+                STEP_LABELS[i].to_owned(),
+            ),
+            (StepState::Pending, Mode::Running) => (
+                "pending",
+                c(GREY),
+                Color::TRANSPARENT,
+                k.c.text_muted,
+                STEP_LABELS[i].to_owned(),
+            ),
+            (StepState::Pending, _) => (
+                "pending",
+                c(GREY),
+                Color::TRANSPARENT,
+                c(UNREACHED),
+                STEP_LABELS[i].to_owned(),
+            ),
+        };
+        let detail = match (step.state, mode) {
+            (StepState::Pending, Mode::Failed | Mode::Stopped) => "not reached".to_owned(),
+            _ => step.detail.clone(),
+        };
+        let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(
+            text(label)
+                .key("label")
+                .font(k.ty.body)
+                .color(color)
+                .wrap()
+                .w_full(),
+        );
+        if !detail.is_empty() {
+            words = words.child(
+                text(detail)
+                    .key("detail")
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .w_full(),
+            );
+        }
+        let ring = el()
+            .key(state)
+            .w(12.0)
+            .h(12.0)
+            .radius(6.0)
+            .border(1.5, ring)
+            .fill(fill);
+        card = card.child(
+            row()
+                .key(format!("progress-step-{n}"))
+                .w_full()
+                .gap(10.0)
+                .items_start()
+                .child(el().w(22.0).pt(4.0).child(ring))
+                .child(words),
+        );
+    }
+    for (i, warning) in run.warnings.iter().enumerate() {
+        card = card.child(
+            text(warning.as_str())
+                .key(format!("progress-warning-{i}"))
+                .font(k.ty.text_xsmall)
+                .color(k.c.warning.fg)
+                .wrap()
+                .w_full(),
+        );
+    }
+    card
+}
+
+/// A finished step reads as done; the PR number is the only run fact the core's events don't bury in a detail.
+fn past(step: usize, run: &Run) -> String {
+    match (step, parse_url(&run.url)) {
+        (0, Some((number, _))) => format!("Gathered PR #{number}"),
+        (0, None) => "Gathered the PR".to_owned(),
+        (1, _) => "Looked for a ticket".to_owned(),
+        (2, _) => "Checked out the head read-only".to_owned(),
+        (3, _) => "Wrote the guide".to_owned(),
+        (4, _) => "Checked every changed line is covered".to_owned(),
+        _ => "Opened the guide".to_owned(),
+    }
+}
+
+fn alert(message: &str, code: ErrorCode, stderr_tail: &str, k: &Kit) -> El {
+    let mut alert = col()
+        .key("progress-error")
+        .role("alert")
+        .w_full()
+        .gap(8.0)
+        .px(16.0)
+        .py(14.0)
+        .fill(c("#221819"))
+        .border(1.0, c("#5a2a2a"))
+        .radius(10.0)
+        .child(
+            text(message)
+                .key("message")
+                .font(TextStyle {
+                    weight: 600.0,
+                    ..k.ty.body
+                })
+                .color(c(RED_TEXT))
+                .wrap()
+                .w_full()
+                .selectable(true),
+        )
+        .child(
+            text(format!("error code: {code}"))
+                .key("code")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
+    let tail = last_lines(stderr_tail, 30);
+    if !tail.is_empty() {
+        alert = alert.child(
+            el().w_full()
+                .px(12.0)
+                .py(10.0)
+                .radius(8.0)
+                .fill(k.c.bg_base)
+                .child(
+                    text(tail)
+                        .key("stderr")
+                        .font(k.ty.mono)
+                        .color(k.c.text_weak)
+                        .wrap()
+                        .w_full()
+                        .selectable(true),
+                ),
+        );
+    }
+    alert
+}
+
+fn last_lines(text: &str, count: usize) -> String {
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    lines[lines.len().saturating_sub(count)..].join("\n")
+}
+
+fn duration(d: Duration) -> String {
+    let secs = d.as_secs();
+    if secs < 60 {
+        return format!("{secs} s");
+    }
+    format!("{} min {:02} s", secs / 60, secs % 60)
 }
