@@ -5,15 +5,11 @@ import type { AgentAdapter, AgentRun } from '../agent/AgentAdapter.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { absorbBlankLines } from '../guide/absorbBlankLines.js';
-import { allocateLines } from '../guide/allocateLines.js';
-import { buildFragments } from '../guide/buildFragments.js';
-import { checkCoverage } from '../guide/checkCoverage.js';
 import { clampRanges } from '../guide/clampRanges.js';
 import { deriveOrder } from '../guide/deriveOrder.js';
-import type { Edge } from '../guide/findCycles.js';
 import { guideProblems, schemaProblem } from '../guide/guideProblems.js';
-import type { Problem } from '../guide/guideProblems.js';
-import { settleDraft } from '../guide/settleDraft.js';
+import { settleGuide } from '../guide/settleGuide.js';
+import type { Checked as Settleable } from '../guide/settleGuide.js';
 import { PROMPT_VERSION } from '../prompts/promptVersion.js';
 import { repairPrompt } from '../prompts/repairPrompt.js';
 import type { AgentSession } from '../schema/AgentSession.js';
@@ -23,7 +19,6 @@ import { ErrorCode, EventKind, Stage, WarningCode } from '../schema/Event.js';
 import type { Fragment } from '../schema/Fragment.js';
 import type { Guide } from '../schema/Guide.js';
 import { GuideDraft } from '../schema/GuideDraft.js';
-import type { LineSpan } from '../schema/LineSpan.js';
 import { guideDraftJsonSchema } from '../schema/emitJsonSchema.js';
 import type { Ticket } from '../schema/Ticket.js';
 import { writeJson } from '../storage/writeJson.js';
@@ -42,12 +37,7 @@ type Context = {
   adjust?: (reply: GuideDraft) => GuideDraft;
 };
 
-type Checked = {
-  draft: GuideDraft | null;
-  clamped: LineSpan[];
-  brokenEdges: Edge[];
-  problems: Problem[];
-};
+type Checked = Omit<Settleable, 'draft'> & { draft: GuideDraft | null };
 
 export async function awaitReply(run: AgentRun, emit: Emit): Promise<unknown> {
   const forwarding = (async () => {
@@ -109,7 +99,7 @@ function check(reply: unknown, { changeSet, ticket, adjust }: Context): Checked 
 }
 
 function finish(
-  { draft, clamped, brokenEdges, problems }: Checked,
+  { draft, ...checked }: Checked,
   session: AgentSession,
   { changeSet, ticket, inputHash, requested, emit }: Context
 ): { guide: Guide; fragments: Fragment[] } {
@@ -119,23 +109,13 @@ function finish(
       `the agent's reply never matched the guide schema in ${MAX_REPAIRS} repair rounds; run again`
     );
   }
-  const settled = settleDraft(draft, problems, brokenEdges, { changeSet, ticket });
-  const { sections } = settled.draft;
-  const { order } = deriveOrder(sections);
-  const { owners, uncovered } = allocateLines(sections, changeSet, order.definitionsFirst);
-  const fragments = buildFragments(owners, sections, changeSet, order.definitionsFirst);
-  const { missing, duplicated } = checkCoverage(changeSet, fragments);
-  if (missing.length > 0 || duplicated.length > 0) {
-    throw new CiceroneError(
-      ErrorCode.INVARIANT,
-      `fragments miss ${missing.length} and duplicate ${duplicated.length} changed line(s); nothing was written; please report this`
-    );
-  }
-  if (uncovered.length > 0) {
+  const settled = settleGuide({ draft, ...checked }, { changeSet, ticket });
+  const { unexplainedLines } = settled.validation;
+  if (unexplainedLines > 0) {
     emit({
       kind: EventKind.WARNING,
       code: WarningCode.UNEXPLAINED_LINES,
-      message: `${uncovered.length} changed line(s) are in no section; they are listed under unexplained`
+      message: `${unexplainedLines} changed line(s) are in no section; they are listed under unexplained`
     });
   }
   const guide: Guide = {
@@ -146,16 +126,11 @@ function finish(
     promptVersion: PROMPT_VERSION,
     inputHash,
     generatedAt: new Date().toISOString(),
-    order,
+    order: settled.order,
     staleSectionIds: [],
-    validation: {
-      clampedRanges: clamped,
-      droppedRanges: settled.dropped,
-      brokenEdges,
-      unexplainedLines: uncovered.length
-    },
+    validation: settled.validation,
     requested,
     update: null
   };
-  return { guide, fragments };
+  return { guide, fragments: settled.fragments };
 }
