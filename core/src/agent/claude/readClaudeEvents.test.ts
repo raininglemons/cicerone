@@ -61,6 +61,27 @@ describe('readClaudeEvents', () => {
     expect((await run.started).sessionId).toBe('103f4dec-d012-4c01-bdfa-0f4dbea5e7b3');
   });
 
+  it('puts a blank line between text blocks split by a tool call, and none inside a block', async () => {
+    const stream = lines('resume-stream.stdout');
+    const event = (line: string) =>
+      (JSON.parse(line) as { event?: { type: string; content_block?: { type: string } } }).event;
+    const start = stream.findIndex((line) => event(line)?.content_block?.type === 'text');
+    const stop = stream.findIndex(
+      (line, i) => i > start && event(line)?.type === 'content_block_stop'
+    );
+    const tool = lines('start.stdout').find((line) => line.includes('"tool_use"')) ?? '';
+    const block = stream.slice(start, stop + 1);
+    const run = read([...stream.slice(0, stop + 1), tool, ...block, ...stream.slice(stop + 1)], {
+      hasSchema: false
+    });
+    const events = await collect(run.events);
+    const texts = events.filter((event) => event.kind === EventKind.TEXT).map((e) => e.text);
+    const once = texts.slice(0, texts.length / 2).join('');
+    expect(once).toMatch(/^`greet\.ts`.*`hello `\.$/);
+    expect(texts.join('')).toBe(`${once}\n\n${once}`);
+    expect(events.map((event) => event.kind)).toContain(EventKind.ACTIVITY);
+  });
+
   it('fails with AGENT when the result has is_error, even on exit 0', async () => {
     const run = read(withResult(lines('start.stdout'), { is_error: true }));
     await expect(run.result).rejects.toMatchObject({ code: ErrorCode.AGENT });

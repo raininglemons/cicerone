@@ -19,6 +19,10 @@ const ToolUse = z.looseObject({
   input: z.record(z.string(), z.unknown())
 });
 
+const BlockStart = z.looseObject({
+  event: z.looseObject({ type: z.literal('content_block_start') })
+});
+
 const TextDelta = z.looseObject({
   event: z.looseObject({
     type: z.literal('content_block_delta'),
@@ -43,6 +47,8 @@ export function readClaudeEvents(
 ): ReadStream<{ sessionId: string; model: string }> {
   return readStream('claude', source, ({ start, emit }) => {
     let final: Result | null = null;
+    let hasText = false;
+    let isBlockStart = false;
     return {
       accept(value) {
         const { type, subtype } = Line.parse(value);
@@ -65,9 +71,14 @@ export function readClaudeEvents(
         }
         if (type === 'stream_event') {
           const delta = TextDelta.safeParse(value);
-          if (delta.success) {
-            emit({ kind: EventKind.TEXT, text: delta.data.event.delta.text });
+          if (!delta.success) {
+            isBlockStart ||= BlockStart.safeParse(value).success;
+            return;
           }
+          const text = delta.data.event.delta.text;
+          emit({ kind: EventKind.TEXT, text: hasText && isBlockStart ? `\n\n${text}` : text });
+          hasText = true;
+          isBlockStart = false;
           return;
         }
         if (type === 'result') {
