@@ -358,7 +358,7 @@ async function recordedDraft(scenario: string, file: string): Promise<unknown> {
   return JSON.parse(messages.at(-1)?.text ?? 'null');
 }
 
-describe.skip('refresh (skipped until RK7 builds the command)', () => {
+describe('refresh', () => {
   it('a head that only moves lines keeps every key and calls no agent', async () => {
     const old = await generateGuide();
     const before = await readChange(fixture.vars.headSha);
@@ -404,7 +404,7 @@ describe.skip('refresh (skipped until RK7 builds the command)', () => {
       allKeys(after).filter((key) => !allKeys(before).includes(key)).length
     );
     expect(plan.newLines).toBe(20);
-    expect(plan.unplacedLines).toBe(14);
+    expect(plan.unplacedLines).toBe(13);
     expect(agentCalls(run)).toEqual([]);
     expect(ghCalls(run)).toEqual([
       'api repos/raininglemons/cicerone/pulls/7',
@@ -531,7 +531,6 @@ describe.skip('refresh (skipped until RK7 builds the command)', () => {
     ).toEqual(
       [
         ...Array.from({ length: 12 }, (_, i) => `${BACKOFF}\0add\0${i + 1}`),
-        `${SYNC_WORKER}\0add\0${7}`,
         `${SYNC_WORKER}\0add\0${8}`
       ].sort()
     );

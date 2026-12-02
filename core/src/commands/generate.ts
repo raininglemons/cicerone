@@ -1,25 +1,34 @@
+import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { pickAdapter } from '../agent/pickAdapter.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
+import { carryDraft } from '../guide/carryDraft.js';
+import { carryThread } from '../guide/carryThread.js';
 import { inputHash } from '../guide/inputHash.js';
 import { generationPrompt } from '../prompts/generationPrompt.js';
 import { generationSystem } from '../prompts/generationSystem.js';
 import { PROMPT_VERSION } from '../prompts/promptVersion.js';
 import { AgentProvider } from '../schema/AgentSession.js';
 import type { AgentConfig } from '../schema/Config.js';
-import { ErrorCode, EventKind, Stage } from '../schema/Event.js';
+import { ChangeSet } from '../schema/ChangeSet.js';
+import { ErrorCode, EventKind, Stage, WarningCode } from '../schema/Event.js';
+import type { Fragment } from '../schema/Fragment.js';
 import { FragmentSet } from '../schema/FragmentSet.js';
 import { Guide } from '../schema/Guide.js';
 import { guideDraftJsonSchema } from '../schema/emitJsonSchema.js';
 import { LatestGuide } from '../schema/LatestGuide.js';
-import { changeDir } from '../storage/guidePaths.js';
+import { ReviewDraft } from '../schema/ReviewDraft.js';
+import { Thread } from '../schema/Thread.js';
+import { LockHolder, lockChange } from '../storage/changeLock.js';
+import { changeDir, guideDir } from '../storage/guidePaths.js';
 import { loadConfig } from '../storage/loadConfig.js';
 import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
-import { gather } from './gather.js';
+import { gather, moveWorktree, writeChange } from './gather.js';
 import { awaitReply, validateAndRepair } from './validateAndRepair.js';
 
 const Provider = z.enum(AgentProvider).nullable();
@@ -28,14 +37,10 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const args = parseGenerateArgs(argv);
   const agent = await agentConfig(args);
   const gathered = await gather(args, emit);
-  const { changeSet, ticket, worktree } = gathered;
+  const { changeSet, ticket } = gathered;
   const dir = gathered.guideDir;
-  const guidePath = join(dir, 'guide.json');
   const hash = inputHash(changeSet, ticket, agent, PROMPT_VERSION);
-  const done = async (guide: Guide) => {
-    await writeJson(join(changeDir(changeSet.source), 'latest.json'), LatestGuide, {
-      headSha: changeSet.headSha
-    });
+  const report = (guide: Guide) => {
     if (args.json) {
       const { order, validation } = guide;
       const summary = { guideDir: dir, order, unexplainedLines: validation.unexplainedLines };
@@ -50,53 +55,138 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     });
   };
 
+  // Looked up before the lock, so opening an up-to-date guide never waits on a running answer.
+  const guidePath = join(dir, 'guide.json');
   const cached = args.force ? null : await readJson(guidePath, Guide);
   if (cached?.inputHash === hash) {
     emit({ kind: EventKind.PROGRESS, stage: Stage.AGENT, message: 'guide is up to date' });
-    await done(cached);
+    await writeLatest(changeSet);
+    report(cached);
     return;
   }
 
-  emit({
-    kind: EventKind.PROGRESS,
-    stage: Stage.AGENT,
-    message: `generating with ${agent.provider}${agent.model === null ? '' : ` (${agent.model})`}`
-  });
-  const adapter = pickAdapter(agent.provider);
-  const started = await adapter.start({
-    worktree,
-    model: agent.model,
-    effort: agent.effort,
-    system: generationSystem(),
-    prompt: generationPrompt(changeSet, ticket),
-    schema: guideDraftJsonSchema()
-  });
-  const session = {
-    provider: agent.provider,
-    model: started.model,
-    effort: agent.effort,
-    sessionId: started.sessionId,
-    worktree
-  };
-  const reply = await awaitReply(started, emit);
-  const { guide, fragments } = await validateAndRepair(reply, session, {
-    adapter,
-    changeSet,
-    ticket,
-    inputHash: hash,
-    requested: agent,
-    guideDir: dir,
-    emit
-  });
+  const lock = await lockChange(changeDir(changeSet.source), LockHolder.GENERATE);
+  try {
+    const worktree = await moveWorktree(gathered, emit);
+    await writeChange(gathered);
+    const previous = existsSync(guidePath) ? null : await previousGuideDir(changeSet);
 
+    emit({
+      kind: EventKind.PROGRESS,
+      stage: Stage.AGENT,
+      message: `generating with ${agent.provider}${agent.model === null ? '' : ` (${agent.model})`}`
+    });
+    const adapter = pickAdapter(agent.provider);
+    const started = await adapter.start({
+      worktree,
+      model: agent.model,
+      effort: agent.effort,
+      system: generationSystem(),
+      prompt: generationPrompt(changeSet, ticket),
+      schema: guideDraftJsonSchema()
+    });
+    const session = {
+      provider: agent.provider,
+      model: started.model,
+      effort: agent.effort,
+      sessionId: started.sessionId,
+      worktree
+    };
+    const reply = await awaitReply(started, emit);
+    const { guide, fragments } = await validateAndRepair(reply, session, {
+      adapter,
+      changeSet,
+      ticket,
+      inputHash: hash,
+      requested: agent,
+      guideDir: dir,
+      emit
+    });
+
+    if (previous !== null) {
+      await carryNotes(previous, { dir, changeSet, guide, fragments }, emit);
+    }
+    await writeGuide({ dir, changeSet, guide, fragments }, emit);
+    report(guide);
+  } finally {
+    lock.release();
+  }
+}
+
+type Written = { dir: string; changeSet: ChangeSet; guide: Guide; fragments: Fragment[] };
+
+export async function writeGuide(
+  { dir, changeSet, guide, fragments }: Written,
+  emit: Emit
+): Promise<void> {
   emit({ kind: EventKind.PROGRESS, stage: Stage.WRITE, message: `writing ${dir}` });
   await writeJson(join(dir, 'fragments.json'), FragmentSet, {
     changeHead: changeSet.headSha,
     fragments
   });
   // guide.json alone marks a cache hit, so it is written only once fragments.json is in place.
-  await writeJson(guidePath, Guide, guide);
-  await done(guide);
+  await writeJson(join(dir, 'guide.json'), Guide, guide);
+  await writeLatest(changeSet);
+}
+
+function writeLatest(changeSet: ChangeSet): Promise<void> {
+  return writeJson(join(changeDir(changeSet.source), 'latest.json'), LatestGuide, {
+    headSha: changeSet.headSha
+  });
+}
+
+async function previousGuideDir(changeSet: ChangeSet): Promise<string | null> {
+  const latest = await readJson(join(changeDir(changeSet.source), 'latest.json'), LatestGuide);
+  if (latest === null || latest.headSha === changeSet.headSha) {
+    return null;
+  }
+  return guideDir(changeSet.source, latest.headSha);
+}
+
+export async function carryNotes(
+  from: string,
+  { dir, changeSet, guide, fragments }: Written,
+  emit: Emit
+): Promise<void> {
+  const oldChange = await readJson(join(from, 'change.json'), ChangeSet);
+  if (oldChange === null) {
+    return;
+  }
+  const context = {
+    oldChange,
+    newChange: changeSet,
+    sectionIds: guide.sections.map(({ id }) => id),
+    fragments
+  };
+  const warn = (code: WarningCode, message: string) =>
+    emit({ kind: EventKind.WARNING, code, message });
+
+  const names = await readdir(join(from, 'threads')).catch(() => []);
+  for (const name of names.filter((file) => file.endsWith('.json'))) {
+    const thread = await readJson(join(from, 'threads', name), Thread);
+    const carried = thread && carryThread(thread, context);
+    if (carried) {
+      await writeJson(join(dir, 'threads', name), Thread, carried);
+    } else if (thread) {
+      warn(
+        WarningCode.THREAD_LEFT_BEHIND,
+        `thread ${thread.id} lost its section; it stays in ${from}`
+      );
+    }
+  }
+
+  const drafts = await readJson(join(from, 'drafts.json'), ReviewDraft);
+  if (drafts === null) {
+    return;
+  }
+  const { draft, leftBehind } = carryDraft(drafts, context);
+  await writeJson(join(dir, 'drafts.json'), ReviewDraft, draft);
+  for (const comment of leftBehind) {
+    warn(
+      WarningCode.DRAFT_LEFT_BEHIND,
+      `draft comment ${comment.id} lost its section; it stays in ${from}`
+    );
+  }
 }
 
 async function agentConfig(args: {

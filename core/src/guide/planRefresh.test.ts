@@ -83,4 +83,21 @@ describe('planRefresh', () => {
       unplacedLines: 1
     });
   });
+
+  it('a blank line added at the edge of a block joins it without making the section stale', () => {
+    const edged = change(
+      'd',
+      '@@ -1,2 +1,6 @@\n c\n+a1\n+a2\n+a3\n+\n c\n@@ -17,3 +21,5 @@\n c\n+b1\n+b2\n c\n c\n',
+      before
+    );
+    const { plan, rebased } = planRefresh({
+      guide,
+      fragments,
+      oldChange: before,
+      newChange: edged,
+      ticket: null
+    });
+    expect(rebased.sections[0]?.ranges[0]).toMatchObject({ start: 2, end: 5 });
+    expect(plan).toMatchObject({ staleSectionIds: [], newLines: 1, unplacedLines: 0 });
+  });
 });

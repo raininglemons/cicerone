@@ -1,16 +1,21 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PROMPT_VERSION } from '../src/prompts/promptVersion.js';
+import { ChangeSet } from '../src/schema/ChangeSet.js';
+import { DiffLineKind } from '../src/schema/DiffLine.js';
 import { FragmentSet } from '../src/schema/FragmentSet.js';
 import { Guide } from '../src/schema/Guide.js';
 import { GuideDraft } from '../src/schema/GuideDraft.js';
 import { LatestGuide } from '../src/schema/LatestGuide.js';
+import { Side } from '../src/schema/LineSpan.js';
 import type { LineSpan } from '../src/schema/LineSpan.js';
-import { buildFixture, PR_URL, type Fixture } from './harness/buildFixture.js';
+import { ReviewDraft } from '../src/schema/ReviewDraft.js';
+import { Thread } from '../src/schema/Thread.js';
+import { buildFixture, PR_URL, PrHead, pushHead, type Fixture } from './harness/buildFixture.js';
 import { expectedLineIds } from './harness/expectedLineIds.js';
 import { git } from './harness/git.js';
 import { patchLineIds } from './harness/patchLineIds.js';
@@ -725,5 +730,134 @@ describe('generate recordings', () => {
       'generate-unexplained/repair-3.jsonl',
       'generate-unexplained/start.jsonl'
     ]);
+  });
+});
+
+describe('generate on a new head', () => {
+  const TOKEN_REFRESH = 'src/auth/tokenRefresh.ts';
+  const SYNC_WORKER = 'src/sync/SyncWorker.ts';
+  const AUTH_SECTION = 'auth-client-call-site';
+  let home: string;
+
+  beforeEach(async () => {
+    home = join(await mkdtemp(join(tmpdir(), 'cicerone-new-head-')), 'cicerone');
+  });
+
+  const run = (args: string[], scenario: string, stdin = '') =>
+    runCicerone(args, {
+      scenario,
+      vars: { ...fixture.vars, prHead: fixture.vars.reviewHead },
+      cwd: fixture.repoDir,
+      home,
+      stdin
+    });
+  const dirOf = (sha: string) => join(changeDir(home), sha);
+  const read = async <T>(path: string, parse: (value: unknown) => T) =>
+    parse(JSON.parse(await readFile(path, 'utf8')));
+
+  function keyOf(change: ChangeSet, path: string, kind: DiffLineKind, no: number): string {
+    const file = change.files.find((candidate) => candidate.path === path);
+    const changed = (file?.hunks ?? [])
+      .flatMap((hunk) => hunk.lines)
+      .filter((line) => line.kind !== DiffLineKind.CTX);
+    const at = changed.findIndex(
+      (line) => line.kind === kind && (kind === DiffLineKind.ADD ? line.newNo : line.oldNo) === no
+    );
+    return file?.lineKeys[at] ?? `no ${path} ${kind} ${no}`;
+  }
+
+  it('inherits keys and carries threads and drafts', async () => {
+    expectSuccess(await run(['generate', PR_URL], 'refresh-claude'));
+    const asked = await run(
+      [
+        'ask',
+        dirOf(fixture.vars.headSha),
+        '--thread',
+        't-auth',
+        '--section',
+        AUTH_SECTION,
+        '--lines',
+        `${AUTH_CLIENT}:10-11`,
+        '--lines',
+        `${AUTH_CLIENT}:13-17:old`
+      ],
+      'refresh-claude',
+      'What did AuthClient stop doing?'
+    );
+    expectSuccess(asked);
+    const drafts = {
+      changeHead: fixture.vars.headSha,
+      verdict: null,
+      body: '',
+      comments: [
+        {
+          id: 'd-sync',
+          sectionId: 'sync-worker-call-site',
+          lines: [{ path: SYNC_WORKER, side: Side.NEW, start: 7, end: 8 }],
+          origin: null,
+          quoted: false,
+          body: 'Should push() retry?',
+          at: '2026-12-02T09:00:00.000Z'
+        }
+      ]
+    };
+    await writeFile(join(dirOf(fixture.vars.headSha), 'drafts.json'), JSON.stringify(drafts));
+    const before = await read(join(dirOf(fixture.vars.headSha), 'change.json'), ChangeSet.parse);
+    await pushHead(fixture, PrHead.REVIEW);
+    const generated = await run(['generate', PR_URL], 'home/moved');
+    expectSuccess(generated);
+    const newDir = dirOf(fixture.vars.reviewHead);
+    const after = await read(join(newDir, 'change.json'), ChangeSet.parse);
+
+    expect(agentCalls(generated).map(mode)).toEqual(['start']);
+    expect(keyOf(after, TOKEN_REFRESH, DiffLineKind.ADD, 4)).toBe(
+      keyOf(before, TOKEN_REFRESH, DiffLineKind.ADD, 4)
+    );
+    expect(keyOf(after, AUTH_CLIENT, DiffLineKind.ADD, 15)).toBe(
+      keyOf(before, AUTH_CLIENT, DiffLineKind.ADD, 10)
+    );
+    expect((await read(join(newDir, 'threads', 't-auth.json'), Thread.parse)).lines).toEqual([
+      { path: AUTH_CLIENT, side: Side.NEW, start: 15, end: 16 },
+      { path: AUTH_CLIENT, side: Side.OLD, start: 13, end: 17 }
+    ]);
+    expect((await read(join(newDir, 'drafts.json'), ReviewDraft.parse)).comments).toEqual([
+      {
+        ...drafts.comments[0],
+        lines: [],
+        origin: { headSha: fixture.vars.headSha, lines: drafts.comments[0]?.lines }
+      }
+    ]);
+    expect((await read(join(newDir, 'guide.json'), Guide.parse)).update).toBeNull();
+  });
+
+  it('a second generate finds the refreshed guide and calls no agent', async () => {
+    expectSuccess(await run(['generate', PR_URL], 'refresh-claude'));
+    await pushHead(fixture, PrHead.REVIEW);
+    expectSuccess(await run(['refresh', dirOf(fixture.vars.headSha)], 'refresh-claude'));
+    const again = await run(['generate', PR_URL, '--events'], 'refresh-claude');
+
+    expectSuccess(again);
+    expect(agentCalls(again)).toEqual([]);
+    expect(again.events.at(-1)).toMatchObject({
+      kind: 'done',
+      guideDir: dirOf(fixture.vars.reviewHead)
+    });
+  });
+
+  it('an up-to-date generate under a held lock exits 0 without moving the worktree', async () => {
+    expectSuccess(await run(['generate', PR_URL], 'refresh-claude'));
+    const worktree = worktreeDir(home);
+    await git(worktree, ['checkout', '--quiet', '--detach', fixture.vars.baseSha]);
+    const lock = join(changeDir(home), '.lock');
+    await writeFile(lock, `${process.pid} held-by-the-test ask`);
+    try {
+      const cached = await run(['generate', PR_URL], 'refresh-claude');
+
+      expectSuccess(cached);
+      expect(agentCalls(cached)).toEqual([]);
+      expect((await git(worktree, ['rev-parse', 'HEAD'])).trim()).toBe(fixture.vars.baseSha);
+    } finally {
+      await rm(lock, { force: true });
+    }
   });
 });

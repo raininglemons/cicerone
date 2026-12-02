@@ -1,9 +1,11 @@
 import type { ChangeSet } from '../schema/ChangeSet.js';
+import { DiffLineKind } from '../schema/DiffLine.js';
 import { ToolSection } from '../schema/Fragment.js';
 import type { Fragment } from '../schema/Fragment.js';
 import type { GuideDraft } from '../schema/GuideDraft.js';
 import type { RefreshPlan } from '../schema/RefreshPlan.js';
 import type { Ticket } from '../schema/Ticket.js';
+import { absorbBlankLines } from './absorbBlankLines.js';
 import { changedSections } from './changedSections.js';
 import { deriveOrder } from './deriveOrder.js';
 import { guideProblems } from './guideProblems.js';
@@ -24,7 +26,7 @@ export function planRefresh({
   newChange: ChangeSet;
   ticket: Ticket | null;
 }): { plan: RefreshPlan; rebased: GuideDraft; settled: Settled } {
-  const rebased = rebaseRanges(guide, oldChange, newChange);
+  const rebased = absorbBlankLines(rebaseRanges(guide, oldChange, newChange), newChange);
   const settled = settleGuide(
     {
       draft: rebased,
@@ -34,7 +36,7 @@ export function planRefresh({
     },
     { changeSet: newChange, ticket }
   );
-  const { changed, removed } = changedSections(fragments, settled.fragments);
+  const { changed, removed } = changedContent(fragments, settled.fragments, [oldChange, newChange]);
   const oldKeys = new Set(oldChange.files.flatMap((file) => file.lineKeys));
   const newKeys = new Set(newChange.files.flatMap((file) => file.lineKeys));
   const isFresh = (key: string) => !oldKeys.has(key);
@@ -56,4 +58,28 @@ export function planRefresh({
     unplacedLines: unplaced.flatMap(({ lineKeys }) => lineKeys).filter(isFresh).length
   };
   return { plan, rebased, settled };
+}
+
+// A blank line moves no explanation, so it neither makes a section stale nor asks for the agent.
+export function changedContent(
+  before: Fragment[],
+  after: Fragment[],
+  changes: ChangeSet[]
+): { changed: string[]; removed: string[] } {
+  const blank = new Set(
+    changes.flatMap(({ files }) =>
+      files.flatMap((file) =>
+        file.hunks
+          .flatMap((hunk) => hunk.lines)
+          .filter((line) => line.kind !== DiffLineKind.CTX)
+          .flatMap((line, k) => (line.text.trim() === '' ? [file.lineKeys[k] ?? ''] : []))
+      )
+    )
+  );
+  const withContent = (all: Fragment[]) =>
+    all.map((fragment) => ({
+      ...fragment,
+      lineKeys: fragment.lineKeys.filter((key) => !blank.has(key))
+    }));
+  return changedSections(withContent(before), withContent(after));
 }
