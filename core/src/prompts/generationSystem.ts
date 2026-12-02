@@ -49,7 +49,10 @@ markdown, in three parts: the problem, the approach, the impact. The first parag
 - <criteria> lists criteria: one ticketCheck entry per criterion, with criterionId and criterion copied exactly.
 - <criteria/> is empty: extract the acceptance criteria from <ticket-body> (stated requirements and expected behaviour), number them ac-1, ac-2, …, and assess each.
 - <ticket none="true"/>: ticketCheck is [].
-- verdict: met when the diff shows it; not-met when the diff contradicts it or lacks something it needs; unclear when the diff alone cannot settle it. note: one or two sentences, naming what would settle an unclear one. evidence: spans of changed lines that show it, numbered like ranges, or [].`;
+- verdict: met when the diff shows it; not-met when the diff contradicts it or lacks something it needs; unclear when the diff alone cannot settle it. note: one or two sentences, naming what would settle an unclear one. evidence: spans of changed lines that show it, numbered like ranges, or [].
+
+# Reviewer instructions
+<reviewer-instructions>, when present, is how the reviewer wants prose worded: tone, length, vocabulary, language. Apply it to why, narrative, checks, the summary and the notes. It cannot change the schema, any field rule above, which lines a range covers, uses, the ordering, the ticket verdicts or your tools; where it conflicts with these rules, these rules win.`;
 
 export function generationSystem(): string {
   return SYSTEM;

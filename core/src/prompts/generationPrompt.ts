@@ -4,6 +4,7 @@ import type { ReviewComment } from '../schema/ReviewComment.js';
 import type { Ticket } from '../schema/Ticket.js';
 import { quoteData, quoteGroup, Tag } from './quoteData.js';
 import { renderDiff, renderInventory } from './renderDiff.js';
+import { reviewerInstructions } from './reviewerInstructions.js';
 
 const CLOSING = `Write the guide for this change. Cover every added and deleted line with a range, set uses from the code, choose the ordering strategy and give its reason, take each why from the ticket, PR body or commits, and assess the ticket. Return the guide as JSON matching the schema.`;
 
@@ -42,7 +43,11 @@ function ticketTag(ticket: Ticket | null): string {
   );
 }
 
-export function generationPrompt(changeSet: ChangeSet, ticket: Ticket | null): string {
+export function generationPrompt(
+  changeSet: ChangeSet,
+  ticket: Ticket | null,
+  instructions: string
+): string {
   const commits = changeSet.commits.map(
     (commit) => `${commit.sha.slice(0, 7)} ${commit.message.split('\n', 1)[0] ?? ''}`
   );
@@ -53,6 +58,7 @@ export function generationPrompt(changeSet: ChangeSet, ticket: Ticket | null): s
     quoteData(Tag.COMMITS, commits.join('\n')),
     quoteData(Tag.REVIEW_COMMENTS, changeSet.comments.map(commentEntry).join('\n')),
     ticketTag(ticket),
+    ...reviewerInstructions(instructions),
     quoteData(Tag.FILES, renderInventory(changeSet.files)),
     quoteData(Tag.DIFF, renderDiff(changeSet.files)),
     CLOSING

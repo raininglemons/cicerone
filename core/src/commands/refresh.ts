@@ -166,7 +166,8 @@ async function rewrite(
         rebased,
         settled.fragments,
         oldChange,
-        changeSet
+        changeSet,
+        old.instructions
       ),
       schema: guideDraftJsonSchema()
     });
@@ -175,7 +176,7 @@ async function rewrite(
       adapter,
       changeSet,
       ticket,
-      inputHash: inputHash(changeSet, ticket, old.requested, PROMPT_VERSION),
+      inputHash: inputHash(changeSet, ticket, old.requested, old.instructions, PROMPT_VERSION),
       requested: old.requested,
       instructions: old.instructions,
       guideDir: gathered.guideDir,
@@ -219,7 +220,7 @@ function keep(
     ticketKey: ticket?.key ?? null,
     session,
     promptVersion: PROMPT_VERSION,
-    inputHash: inputHash(changeSet, ticket, old.requested, PROMPT_VERSION),
+    inputHash: inputHash(changeSet, ticket, old.requested, old.instructions, PROMPT_VERSION),
     generatedAt: new Date().toISOString(),
     order: settled.order,
     staleSectionIds: stale.filter((id) => ids.has(id)),

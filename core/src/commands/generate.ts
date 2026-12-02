@@ -35,11 +35,12 @@ const Provider = z.enum(AgentProvider).nullable();
 
 export async function run(argv: string[], emit: Emit): Promise<void> {
   const args = parseGenerateArgs(argv);
-  const agent = await agentConfig(args);
+  const { agent: configured, instructions } = await loadConfig();
+  const agent = agentConfig(args, configured);
   const gathered = await gather(args, emit);
   const { changeSet, ticket } = gathered;
   const dir = gathered.guideDir;
-  const hash = inputHash(changeSet, ticket, agent, PROMPT_VERSION);
+  const hash = inputHash(changeSet, ticket, agent, instructions, PROMPT_VERSION);
   const report = (guide: Guide) => {
     if (args.json) {
       const { order, validation } = guide;
@@ -83,7 +84,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
       model: agent.model,
       effort: agent.effort,
       system: generationSystem(),
-      prompt: generationPrompt(changeSet, ticket),
+      prompt: generationPrompt(changeSet, ticket, instructions),
       schema: guideDraftJsonSchema()
     });
     const session = {
@@ -100,7 +101,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
       ticket,
       inputHash: hash,
       requested: agent,
-      instructions: '',
+      instructions,
       guideDir: dir,
       emit
     });
@@ -216,12 +217,10 @@ async function reassignNotes({ dir, changeSet, guide, fragments }: Written): Pro
   }
 }
 
-async function agentConfig(args: {
-  provider: AgentProvider | null;
-  model: string | null;
-  effort: string | null;
-}): Promise<AgentConfig> {
-  const { agent } = await loadConfig();
+function agentConfig(
+  args: { provider: AgentProvider | null; model: string | null; effort: string | null },
+  agent: AgentConfig
+): AgentConfig {
   return {
     provider: args.provider ?? agent.provider,
     model: args.model ?? agent.model,

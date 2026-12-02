@@ -26,6 +26,7 @@ import type { LineSpan } from '../schema/LineSpan.js';
 import { Thread, ThreadRole } from '../schema/Thread.js';
 import { LockHolder, lockChange } from '../storage/changeLock.js';
 import { resolveGuideDir } from '../storage/guidePaths.js';
+import { loadConfig } from '../storage/loadConfig.js';
 import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
 
@@ -45,6 +46,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     fragments.filter((fragment) => fragment.sectionId === section.id).flatMap((f) => f.lineKeys)
   );
   checkLines(args.lines, section, changeSet);
+  const { instructions } = await loadConfig();
 
   const lock = await lockChange(dirname(dir), LockHolder.ASK);
   try {
@@ -58,7 +60,15 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     }
     const { provider, worktree, model, effort, sessionId: guideSessionId } = guide.session;
     const adapter = pickAdapter(provider);
-    const prompt = askPrompt(section, args.lines, owned, changeSet, args.threadId, question);
+    const prompt = askPrompt(
+      section,
+      args.lines,
+      owned,
+      changeSet,
+      args.threadId,
+      question,
+      instructions
+    );
     const resumedId = existing?.sessionId ?? guideSessionId;
     const reword = rewordSessionGone(resumedId === guideSessionId, changeSet.source);
     const agent = await (

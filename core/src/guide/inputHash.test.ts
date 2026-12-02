@@ -24,34 +24,41 @@ const changeSet: ChangeSet = {
   comments: []
 };
 const agent: AgentConfig = { provider: AgentProvider.CLAUDE, model: null, effort: null };
-const base = inputHash(changeSet, null, agent, 1);
+const base = inputHash(changeSet, null, agent, '', 1);
+// What this input hashed to before there were reviewer instructions.
+const BEFORE_INSTRUCTIONS = '9a37db4df0e8e776bfd2b1515ab872acf98e5d9d650ba726c8d6a633db3264df';
 
 describe('inputHash', () => {
   it('is stable for the same inputs, whatever order the agent config was built in', () => {
     const reordered: AgentConfig = { effort: null, model: null, provider: AgentProvider.CLAUDE };
 
-    expect(inputHash(structuredClone(changeSet), null, reordered, 1)).toBe(base);
+    expect(inputHash(structuredClone(changeSet), null, reordered, '', 1)).toBe(base);
   });
 
   it('ignores the base side moving under an unchanged diff', () => {
-    expect(inputHash({ ...changeSet, baseSha: 'c'.repeat(40) }, null, agent, 1)).toBe(base);
+    expect(inputHash({ ...changeSet, baseSha: 'c'.repeat(40) }, null, agent, '', 1)).toBe(base);
   });
 
   it('changes with the head', () => {
-    expect(inputHash({ ...changeSet, headSha: 'd'.repeat(40) }, null, agent, 1)).not.toBe(base);
+    expect(inputHash({ ...changeSet, headSha: 'd'.repeat(40) }, null, agent, '', 1)).not.toBe(base);
   });
 
   it('changes with the prompt version', () => {
-    expect(inputHash(changeSet, null, agent, 2)).not.toBe(base);
+    expect(inputHash(changeSet, null, agent, '', 2)).not.toBe(base);
   });
 
   it('changes with the provider or the model', () => {
     const hashes = [
-      inputHash(changeSet, null, { ...agent, provider: AgentProvider.CODEX }, 1),
-      inputHash(changeSet, null, { ...agent, model: 'claude-haiku-5-5' }, 1)
+      inputHash(changeSet, null, { ...agent, provider: AgentProvider.CODEX }, '', 1),
+      inputHash(changeSet, null, { ...agent, model: 'claude-haiku-5-5' }, '', 1)
     ];
 
     expect(hashes).not.toContain(base);
     expect(new Set(hashes).size).toBe(2);
+  });
+
+  it('changes with the instructions, and keys no instructions as it did before they existed', () => {
+    expect(inputHash(changeSet, null, agent, 'Write plainly.', 1)).not.toBe(base);
+    expect(base).toBe(BEFORE_INSTRUCTIONS);
   });
 });
