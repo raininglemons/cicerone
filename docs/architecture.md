@@ -88,6 +88,7 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `patchFingerprint.ts` | `patchFingerprint(file, header)`                                                    | port+ `stale-sections.js` (`changeSignature`)         |
 | `hunkSpans.ts`        | `hunkSpans(file, side): { start, end }[]`, `findFile(changeSet, span)`              | port+ `walkthrough-schema.js` (`diffInventory`)       |
 | `clampRanges.ts`      | `clampRanges(draft, changeSet): { draft, clamped: LineSpan[] }`                     | port+ `walkthrough-repair.js` (`clampHunkRanges`)     |
+| `absorbBlankLines.ts` | `absorbBlankLines(draft, changeSet): GuideDraft`                                    | new                                                   |
 | `claimsLine.ts`       | `claimsLine(span, file, hunk, index): boolean`, `anchorOf(hunk, index)`             | new                                                   |
 | `guideProblems.ts`    | `ProblemKind`, `Problem`, `guideProblems(draft, changeSet, ticket): Problem[]`      | port+ `walkthrough-schema.js` (`walkthroughProblems`) |
 | `findCycles.ts`       | `findCycles(nodes, edges): string[][]`                                              | new                                                   |
@@ -190,7 +191,7 @@ Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never
 1. Steps 1–7 of `gather`.
 2. `inputHash`; if `guide.json` exists with the same hash and `--force` is absent, rewrite `latest.json`, emit `done` and stop.
 3. `pickAdapter(provider)`; `adapter.start({ worktree, model, effort, system: generationSystem(), prompt: generationPrompt(changeSet, ticket), schema: guideDraftJsonSchema() })`. Forward adapter events as `activity`.
-4. `validateAndRepair` (§5.9): Zod parse → `clampRanges` → `deriveOrder` → `allocateLines` → `guideProblems`; on problems `adapter.resume` with `repairPrompt`, up to 3 rounds; then `settleDraft` and one final `deriveOrder` + `allocateLines` on the settled draft.
+4. `validateAndRepair` (§5.9): Zod parse → `clampRanges` → `absorbBlankLines` → `deriveOrder` → `allocateLines` → `guideProblems`; on problems `adapter.resume` with `repairPrompt`, up to 3 rounds; then `settleDraft` and one final `deriveOrder` + `allocateLines` on the settled draft.
 5. `buildFragments` (unclaimed lines → `unexplained`, lineless files → `no-line-changes`) → `checkCoverage`. Any `missing` or `duplicated` entry is `INVARIANT`: nothing is written.
 6. `citationProblems` → `unlinkCitations` (SHOULD).
 7. `writeJson`: `fragments.json`, then `guide.json` (the commit marker step 2 trusts, so it goes last), then `latest.json`; raw replies to `debug/`. Emit `done`. With `--json`, print `{ guideDir, order, unexplainedLines }` on stdout.
@@ -351,6 +352,14 @@ A span is **valid** when its file is found, `start ≤ end`, and `start` and `en
 
 `validation.clampedRanges` is the `clamped` list of the reply that became the guide.
 
+`absorbBlankLines(draft, changeSet)` runs next, on section ranges only. Agents routinely leave a blank line between two of their ranges, and a repair round for it costs a full agent turn (on the owner's first real guides, every round-0 problem was one). For each changed line whose text is whitespace-only and that no valid range claims (§5.4), in file order, on its own side (`add` lines on `new`, `del` lines on `old`):
+
+1. Walk from the line towards lower numbers on that side, through numbers that are lines of the diff on that side (context or changed); stop at the first number outside every hunk. The first valid range of the same file and side that contains a number on the way is the range before. Likewise towards higher numbers for the range after.
+2. Grow the range before so it ends at the line; if that fails, grow the range after so it starts at the line. A growth fails when it would make the range claim a changed line that is not whitespace-only, so a range never takes content it didn't cite (a deleted line anchored inside the gap counts).
+3. With neither, the line stays uncovered and is reported as usual.
+
+The grown range is what the guide stores. Nothing is recorded in `validation`: a required field would break reading guides written before it, and the grown range shows what happened.
+
 ### 5.4 Which lines a range claims — `claimsLine`
 
 The **anchor** of a `del` line is the `newNo` of the nearest following line in its hunk that has one; if there is none, of the nearest preceding one; if the hunk has no new-side line, the line has no anchor.
@@ -442,7 +451,7 @@ Output: `owners: Map<lineId, sectionId>` and `uncovered: lineId[]`. Lineless fil
 reply = start(...)                       round 0
 loop:
   parse reply with GuideDraft            fail → problems = [schema]
-  else clampRanges; deriveOrder; allocateLines; problems = guideProblems (incl. uncovered, cycles)
+  else clampRanges; absorbBlankLines; deriveOrder; allocateLines; problems = guideProblems (incl. uncovered, cycles)
   no problems                            → done
   round == 3                             → settleDraft; deriveOrder; allocateLines; done
   reply = resume(session, repairPrompt(problems)); round += 1
@@ -801,6 +810,7 @@ Recorded agent replies for this fixture are hand-built, modelled on the real str
 | a deleted line follows its replacement                                                       | The deleted `openConnection` import line of `AuthClient.ts` is in the fragment whose section cites only the new import line                         |
 | binary and renamed-only files appear under no-line-changes                                   | The paths of the fragments with that `sectionId`: `assets/logo.png`, `docs/connection-manager.md`                                                   |
 | an overrunning range is clamped without a repair call                                        | The claude calls in the log are exactly `[start]`; `validation.clampedRanges` equals the named span                                                 |
+| a blank line left between two ranges joins the earlier one without a repair call             | The claude calls are exactly `[start]`; `connection-manager`'s range is `new 1-22` and its `ConnectionManager.ts` fragment holds add lines 1–22     |
 | uncovered lines are sent back to the same session                                            | Second call has `--resume <start's session id>` and no `--session-id`; its stdin names `src/sync/reconnectLoop.ts` and no other file's diff         |
 | lines uncovered after three rounds appear under unexplained                                  | The named lines of the `unexplained` fragment; the calls are `[start, resume, resume, resume]`; an `unexplained-lines` warning                      |
 | a uses cycle that survives repair is broken once, for both strategies                        | `validation.brokenEdges` by name; both `order` lists by name; the kept edge is honoured in both                                                     |

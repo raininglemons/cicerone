@@ -46,6 +46,10 @@ The GuideDraft replies are hand-built for the singleton fixture on the stream sh
 
 - `claude` start → `files/start.jsonl`: the base draft with `connection-lifecycle`'s `ConnectionManager.ts` range overrunning to `new 23-50`; clamped to `23-44` with no repair call.
 
+## generate-blank
+
+- `claude` start → `files/start.jsonl`: the base draft with `connection-manager`'s `ConnectionManager.ts` range ending at `new 21`, leaving the blank added line 22 between it and `connection-lifecycle`'s `23-44`; the range grows to `1-22` with no repair call.
+
 ## generate-repair
 
 - `claude` start → `files/start.jsonl`: the base draft without the `reconnectLoop.ts` range, so its 11 deleted lines are uncovered.

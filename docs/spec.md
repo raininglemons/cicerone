@@ -166,7 +166,7 @@ The POC needs all 26 MUSTs; the SHOULDs can slip. Each MUST traces back to a suc
 | A4 | The agent extracts acceptance criteria from the ticket body when it doesn't list them, and judges each against the diff | MUST |
 | A5 | Large PRs: if the diff is over budget, send a summary of each file and let the agent read full files from the worktree | SHOULD |
 | **Validate** |  |  |
-| V1 | Validate against the schema; check every range against the diff inventory; clamp ranges that run a few lines past a hunk | MUST |
+| V1 | Validate against the schema; check every range against the diff inventory; clamp ranges that run a few lines past a hunk; give a whitespace-only changed line that sits next to a range, with only context or other blank lines between, to that range (owner, 2026-12-02) | MUST |
 | V2 | Allocate changed lines to fragments, each line exactly once (rule in the Pipeline section) | MUST |
 | V3 | If lines are uncovered or `uses` has a cycle, send only those problems back to the same session to fix, up to 3 rounds | MUST |
 | V4 | If anything is still uncovered after the repair rounds, put it in a visible "Unexplained changes" section, never drop it | MUST |

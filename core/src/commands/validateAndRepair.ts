@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AgentAdapter, AgentRun } from '../agent/AgentAdapter.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
+import { absorbBlankLines } from '../guide/absorbBlankLines.js';
 import { allocateLines } from '../guide/allocateLines.js';
 import { buildFragments } from '../guide/buildFragments.js';
 import { checkCoverage } from '../guide/checkCoverage.js';
@@ -96,7 +97,8 @@ function check(reply: unknown, changeSet: ChangeSet, ticket: Ticket | null): Che
   if (!parsed.success) {
     return { draft: null, clamped: [], brokenEdges: [], problems: [schemaProblem(parsed.error)] };
   }
-  const { draft, clamped } = clampRanges(parsed.data, changeSet);
+  const { draft: inHunks, clamped } = clampRanges(parsed.data, changeSet);
+  const draft = absorbBlankLines(inHunks, changeSet);
   const { brokenEdges } = deriveOrder(draft.sections);
   return { draft, clamped, brokenEdges, problems: guideProblems(draft, changeSet, ticket) };
 }

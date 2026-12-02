@@ -292,6 +292,22 @@ describe('generate', () => {
     expect(lifecycle && fragmentIds(lifecycle)).toEqual(range(MANAGER, 'add', 23, 44));
   });
 
+  it('a blank line left between two ranges joins the earlier one without a repair call', async () => {
+    const run = await generate([], { scenario: 'generate-blank' });
+    expectSuccess(run);
+    const guide = await readGuide(run);
+
+    expect(agentCalls(run).map(mode)).toEqual(['start']);
+    const manager = guide.sections.find((section) => section.id === 'connection-manager');
+    expect(manager?.ranges.find((r) => r.path === MANAGER)).toMatchObject({ start: 1, end: 22 });
+    const fragments = await readFragments(run);
+    const owned = fragments.find(
+      (fragment) => fragment.sectionId === 'connection-manager' && fragment.path === MANAGER
+    );
+    expect(owned && fragmentIds(owned)).toEqual(range(MANAGER, 'add', 1, 22));
+    expect(fragments.filter((fragment) => fragment.sectionId === 'unexplained')).toEqual([]);
+  });
+
   it('uncovered lines are sent back to the same session', async () => {
     const run = await generate([], { scenario: 'generate-repair' });
     expectSuccess(run);
@@ -689,6 +705,7 @@ describe('generate recordings', () => {
     }
 
     expect(checked.sort()).toEqual([
+      'generate-blank/start.jsonl',
       'generate-clamp/start.jsonl',
       'generate-clone/start.jsonl',
       'generate-codex/start.jsonl',
