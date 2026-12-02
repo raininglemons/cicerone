@@ -52,7 +52,8 @@ const fragment = (sectionId: string, ...keys: string[]): Fragment => ({
   patch: '',
   lineKeys: keys,
   alsoIn: [],
-  commentOnly: false
+  commentOnly: false,
+  tests: []
 });
 
 describe('checkCoverage', () => {

@@ -35,7 +35,8 @@ const range = (side: Side, start: number, end: number): LineRange => ({
   start,
   end,
   note: 'why',
-  importance: Importance.CRITICAL
+  importance: Importance.CRITICAL,
+  tests: []
 });
 
 const section = (id: string, ranges: LineRange[], uses: string[] = []): Section => ({

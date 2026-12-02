@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { CiceroneError } from '../errors/CiceroneError.js';
-import { Config } from '../schema/Config.js';
+import { CONFIG_LIMITS, Config } from '../schema/Config.js';
 import { ConfigReport } from '../schema/ConfigReport.js';
 import { ErrorCode } from '../schema/Event.js';
 import { configPath } from '../storage/loadConfig.js';
@@ -17,7 +17,9 @@ export async function run(argv: string[]): Promise<void> {
       await writeJson(path, Config, config);
     }
   }
-  process.stdout.write(`${JSON.stringify(ConfigReport.parse({ path, config }))}\n`);
+  process.stdout.write(
+    `${JSON.stringify(ConfigReport.parse({ path, config, limits: CONFIG_LIMITS }))}\n`
+  );
 }
 
 function parseConfigArgs(argv: string[]): { init: boolean } {

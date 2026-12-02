@@ -37,7 +37,8 @@ const fragment: Fragment = {
   patch: '',
   lineKeys: newChange.files[0]?.lineKeys ?? [],
   alsoIn: [],
-  commentOnly: false
+  commentOnly: false,
+  tests: []
 };
 
 const span = (start: number, end: number): LineSpan => ({

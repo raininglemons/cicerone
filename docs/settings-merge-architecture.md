@@ -146,12 +146,13 @@ No lock, no write. Two REST calls, side by side:
 GitHub works out `mergeable_state` when asked, so a first answer of `unknown` is asked again, at most 3 times, 1 s apart. The answer, printed as one line, is `MergeOptions`:
 
 ```ts
-// schema/MergeOptions.ts
+// schema/MergeMethod.ts: its own file, since Config and HomeData import it and MergeOptions imports HomeData
 export enum MergeMethod {
   MERGE = 'merge',
   SQUASH = 'squash',
   REBASE = 'rebase'
 }
+// schema/MergeOptions.ts
 export enum MergeBlockCode {
   MERGED = 'merged',
   CLOSED = 'closed',
@@ -246,12 +247,13 @@ export const MergeOptions = z.strictObject({
 
 `Stage` gains `merge`. `WarningCode` gains `branch-not-deleted`. `LockHolder` gains `merge` and `tidy`. No `ErrorCode` and no event field is added: the app reads `merge.json` after `done`, as it reads `reviews.json` after a post.
 
-| Command                               | Holds the lock                                                                                                      | `busy` message when it is held by this command                          |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `merge`                               | From before the head check until `merge.json` is written and the branch is dealt with                               | "a pull request is being merged for this change; wait for it to finish" |
-| `merge --auto`, `merge --cancel-auto` | As `merge`, until `auto-merge.json` is written or removed                                                           | The same                                                                |
-| `merge --check`                       | Never                                                                                                               | —                                                                       |
-| `tidy`                                | Per change, around removing its working copy or its guide; a change whose lock is held is skipped, never waited for | "local copies of this change are being removed; wait for it to finish"  |
+| Command                               | Holds the lock                                                                                                      | `busy` message when it is held by this command                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `merge`                               | From before the head check until `merge.json` is written and the branch is dealt with                               | "a pull request is being merged for this change; wait for it to finish"      |
+| `merge --auto`, `merge --cancel-auto` | As `merge`, until `auto-merge.json` is written or removed                                                           | The same                                                                     |
+| `merge --check`                       | Never                                                                                                               | —                                                                            |
+| `tidy`                                | Per change, around removing its working copy or its guide; a change whose lock is held is skipped, never waited for | "local copies of this change are being removed; wait for it to finish"       |
+| `order` (§8.2)                        | From the worktree check-out until `guide.json` is written again                                                     | "a reading order is being worked out for this change; wait for it to finish" |
 
 `submit` then `merge` are two holders in a row, not one: a question may take the lock between them, and the merge then fails with `busy` and the dialog offers it again (§11.2). The post is never repeated.
 
@@ -343,14 +345,14 @@ A worktree directory whose clone is gone is removed as a directory. Every path r
 
 ## 6. Storage and shapes
 
-| Path                                                         | Shape                      | Written by                                                          | Read by                                                |
-| ------------------------------------------------------------ | -------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------ |
-| `config.json`                                                | `Config`                   | core (`config --init`, `--set`, `--reset`); the user by hand, still | core; the app, for the one key `appearance`, at launch |
-| `config.json.bad`, `.bad-<n>`                                | whatever was there         | core (`config --reset`)                                             | people                                                 |
-| `<change>/<head>/merge.json`                                 | `MergeRecord`              | core (`merge`)                                                      | core (`prs`, `tidy`), app                              |
-| `<change>/auto-merge.json`                                   | `AutoMergeRecord`          | core (`merge --auto`; removed by `merge --cancel-auto`)             | core (`prs`, `merge --check`), app                     |
-| `<change>/tidy.json`                                         | `{ workingCopyRemovedAt }` | core (`tidy`; removed when the working copy comes back)             | core (`prs`), app                                      |
-| `worktrees/…/<change>/`, `refs/cicerone/pr-<n>/*`, `repos/…` | git                        | core, and now removed by core (`tidy`)                              | core, the agent                                        |
+| Path                                                         | Shape                                    | Written by                                                          | Read by                                                |
+| ------------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------ |
+| `config.json`                                                | `Config`                                 | core (`config --init`, `--set`, `--reset`); the user by hand, still | core; the app, for the one key `appearance`, at launch |
+| `config.json.bad`, `.bad-<n>`                                | whatever was there                       | core (`config --reset`)                                             | people                                                 |
+| `<change>/<head>/merge.json`                                 | `MergeRecord`                            | core (`merge`)                                                      | core (`prs`, `tidy`), app                              |
+| `<change>/auto-merge.json`                                   | `AutoMergeRecord`                        | core (`merge --auto`; removed by `merge --cancel-auto`)             | core (`prs`, `merge --check`), app                     |
+| `<change>/tidy.json`                                         | `TidyRecord`: `{ workingCopyRemovedAt }` | core (`tidy`; removed when the working copy comes back)             | core (`prs`), app                                      |
+| `worktrees/…/<change>/`, `refs/cicerone/pr-<n>/*`, `repos/…` | git                                      | core, and now removed by core (`tidy`)                              | core, the agent                                        |
 
 ```ts
 // schema/MergeRecord.ts
@@ -417,8 +419,8 @@ tests: z.array(z.string()).default([]);
 droppedTests: z.array(z.strictObject({ section: z.string(), tests: z.string() })).default([]);
 ```
 
-- `MergeOptions`, `MergeMethod`, `MergeOffer`, `MergeRecord`, `AutoMergeRecord`, `TidyReport`, `ConfigProblem`, `ConfigLimits` and `Appearance` join `SHARED`, so the app's types are generated.
-- **Contract changes,** all additive: `config` gains `--set` and `--reset`; `ConfigReport` gains `limits` and `problems`; `Config` gains `appearance`, `instructions`, `readingOrders`, `merge` and `tidy`; the new `merge`, `order` and `tidy` commands; `LineRange.tests`, `Fragment.tests` and `GuideValidation.droppedTests`; `HomeRow.autoMerge` and `closedAt`; `GuideSummary.autoMerge` and `workingCopy`; a missing worktree is restored by `ask` and `refresh` instead of failing; `Stage.merge`; `WarningCode.branch-not-deleted`; `GuideSummary.merged`; `Guide.instructions`; `Tag.reviewer-instructions`. No stored file becomes unreadable. `cache/home.json` written before `GuideSummary.merged` does not parse and is rebuilt at the first fetch, as after M5's `checks`. `PROMPT_VERSION` goes up once for rule 8 and once for §8.4's rules.
+- `MergeOptions`, `MergeMethod`, `MergeOffer`, `MergeRecord`, `AutoMergeRecord`, `TidyRecord`, `TidyReport`, `ConfigProblem`, `ConfigLimits` and `Appearance` join `SHARED`, so the app's types are generated. `Config`'s new objects are `ReadingOrderConfig`, `MergeConfig` and `TidyConfig` in `schema/Config.ts`, whose `CONFIG_LIMITS` is the answer's `limits`; a repeated order `id` is refused as a repeated name is. `OrderEdges` is `schema/OrderEdges.ts`, and `orderEdgesJsonSchema()` sits beside `guideDraftJsonSchema()`; both drop `default` with the value keywords, so `tests` is a plain required field to the agent.
+- **Contract changes,** all additive: `config` gains `--set` and `--reset`; `ConfigReport` gains `limits` and `problems`; `Config` gains `appearance`, `instructions`, `readingOrders`, `merge` and `tidy`; the new `merge`, `order` and `tidy` commands; `LineRange.tests`, `Fragment.tests` and `GuideValidation.droppedTests`; `HomeRow.autoMerge` and `closedAt`; `GuideSummary.autoMerge` and `workingCopy`; a missing worktree is restored by `ask` and `refresh` instead of failing; `Stage.merge`; `WarningCode.branch-not-deleted`; `GuideSummary.merged`; `Guide.instructions`; `Tag.reviewer-instructions`. No stored file becomes unreadable: every new field has a default (`[]`, `''`, `null`, and `workingCopy: true`), so `cache/home.json`, guides and recordings written before M7 still parse. `PROMPT_VERSION` goes up once for rule 8 and once for §8.4's rules.
 
 ## 7. What takes effect when
 

@@ -72,7 +72,8 @@ const span = (path: string, start: number, end: number): LineSpan => ({
 const range = (path: string, start: number, end: number): LineRange => ({
   ...span(path, start, end),
   note: null,
-  importance: Importance.IMPORTANT
+  importance: Importance.IMPORTANT,
+  tests: []
 });
 const covering = range('src/pool.ts', 11, 11);
 const section = (id: string, ranges: LineRange[] = [covering], uses: string[] = []): Section => ({

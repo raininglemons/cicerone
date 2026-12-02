@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { ChangeSource } from './ChangeSet.js';
 import { AgentProviderSchema } from './Config.js';
+import { MergeMethodSchema } from './MergeMethod.js';
 import { ReviewVerdictSchema } from './ReviewDraft.js';
+import { sha } from './Sha.js';
 
 export enum HomeList {
   REVIEW_REQUESTED = 'review-requested',
@@ -33,8 +35,6 @@ export enum ChecksState {
 }
 export const ChecksStateSchema = z.enum(ChecksState);
 
-const sha = z.string().regex(/^[0-9a-f]{40}$/);
-
 export const GuideSummary = z.strictObject({
   dir: z.string().min(1),
   headSha: sha,
@@ -48,7 +48,16 @@ export const GuideSummary = z.strictObject({
   commitsBehind: z.int().positive().nullable(),
   review: z
     .strictObject({ verdict: ReviewVerdictSchema, at: z.iso.datetime(), url: z.string() })
+    .nullable(),
+  merged: z
+    .strictObject({ at: z.iso.datetime(), method: MergeMethodSchema })
     .nullable()
+    .default(null),
+  workingCopy: z.boolean().default(true),
+  autoMerge: z
+    .strictObject({ commitId: sha, method: MergeMethodSchema, at: z.iso.datetime() })
+    .nullable()
+    .default(null)
 });
 export type GuideSummary = z.infer<typeof GuideSummary>;
 
@@ -68,7 +77,12 @@ export const HomeRow = z.strictObject({
   conflicts: z.boolean().nullable(),
   ticketKey: z.string().nullable(),
   lists: z.array(z.enum(HomeList)),
-  guide: GuideSummary.nullable()
+  guide: GuideSummary.nullable(),
+  autoMerge: z
+    .strictObject({ by: z.string().nullable(), method: MergeMethodSchema })
+    .nullable()
+    .default(null),
+  closedAt: z.iso.datetime().nullable().default(null)
 });
 export type HomeRow = z.infer<typeof HomeRow>;
 

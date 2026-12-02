@@ -211,7 +211,7 @@ fn step_of(stage: Stage, wrote_guide: bool) -> Option<usize> {
         Stage::Agent => Some(3),
         Stage::Validate | Stage::Repair => Some(4),
         Stage::Write => Some(5),
-        Stage::Submit => None,
+        Stage::Submit | Stage::Merge => None,
     }
 }
 

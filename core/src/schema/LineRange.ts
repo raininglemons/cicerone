@@ -9,6 +9,7 @@ export enum Importance {
 
 export const LineRange = LineSpan.extend({
   note: z.string().nullable(),
-  importance: z.enum(Importance)
+  importance: z.enum(Importance),
+  tests: z.array(z.string()).default([])
 });
 export type LineRange = z.infer<typeof LineRange>;

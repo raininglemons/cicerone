@@ -20,7 +20,10 @@ export enum Tag {
   QUESTION = 'question',
   GUIDE = 'guide',
   STALE_SECTIONS = 'stale-sections',
-  UNPLACED = 'unplaced'
+  UNPLACED = 'unplaced',
+  REVIEWER_INSTRUCTIONS = 'reviewer-instructions',
+  SECTIONS = 'sections',
+  READING_ORDER = 'reading-order'
 }
 
 type Attrs = Record<string, string | number>;

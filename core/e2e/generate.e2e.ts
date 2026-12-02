@@ -395,7 +395,8 @@ describe('generate', () => {
 
     expect(guide.order).toEqual({
       definitionsFirst: DEFINITIONS_FIRST,
-      consumersFirst: CONSUMERS_FIRST
+      consumersFirst: CONSUMERS_FIRST,
+      custom: []
     });
     const at = (list: string[], sectionId: string) => list.indexOf(sectionId);
     expect(at(guide.order.definitionsFirst, 'connection-manager')).toBeLessThan(

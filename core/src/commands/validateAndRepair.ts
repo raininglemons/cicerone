@@ -33,6 +33,7 @@ type Context = {
   ticket: Ticket | null;
   inputHash: string;
   requested: AgentConfig;
+  instructions: string;
   guideDir: string;
   emit: Emit;
   // refresh puts back the sections the reply may not change, and pins their lines
@@ -104,7 +105,7 @@ function check(reply: unknown, { changeSet, ticket, adjust, pins = NO_PINS }: Co
 function finish(
   { draft, ...checked }: Checked,
   session: AgentSession,
-  { changeSet, ticket, inputHash, requested, emit, pins = NO_PINS }: Context
+  { changeSet, ticket, inputHash, requested, instructions, emit, pins = NO_PINS }: Context
 ): { guide: Guide; fragments: Fragment[] } {
   if (draft === null) {
     throw new CiceroneError(
@@ -133,7 +134,9 @@ function finish(
     staleSectionIds: [],
     validation: settled.validation,
     requested,
-    update: null
+    update: null,
+    instructions,
+    customOrders: []
   };
   return { guide, fragments: settled.fragments };
 }

@@ -11,8 +11,22 @@ export enum LockHolder {
   GENERATE = 'generate',
   REFRESH = 'refresh',
   ASK = 'ask',
-  SUBMIT = 'submit'
+  SUBMIT = 'submit',
+  MERGE = 'merge',
+  ORDER = 'order',
+  TIDY = 'tidy'
 }
+
+const HOLDING: Record<LockHolder, string> = {
+  [LockHolder.GATHER]: 'the guide for this change is being written',
+  [LockHolder.GENERATE]: 'the guide for this change is being written',
+  [LockHolder.REFRESH]: 'the guide for this change is being written',
+  [LockHolder.ASK]: 'a question is being answered on this change',
+  [LockHolder.SUBMIT]: 'a review is being posted for this change',
+  [LockHolder.MERGE]: 'a pull request is being merged for this change',
+  [LockHolder.ORDER]: 'a reading order is being worked out for this change',
+  [LockHolder.TIDY]: 'local copies of this change are being removed'
+};
 
 const LEASE_MS = 10_000;
 
@@ -104,11 +118,5 @@ function isAlive(pid: number): boolean {
 }
 
 function busy(holder: LockHolder): CiceroneError {
-  const what =
-    holder === LockHolder.ASK
-      ? 'a question is being answered on this change'
-      : holder === LockHolder.SUBMIT
-        ? 'a review is being posted for this change'
-        : 'the guide for this change is being written';
-  return new CiceroneError(ErrorCode.BUSY, `${what}; wait for it to finish`);
+  return new CiceroneError(ErrorCode.BUSY, `${HOLDING[holder]}; wait for it to finish`);
 }

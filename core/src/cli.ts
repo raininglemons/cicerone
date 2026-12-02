@@ -14,6 +14,7 @@ type Command = { run: (argv: string[], emit: Emit) => Promise<void> };
 const generate = (): Promise<Command> => import('./commands/generate.js');
 const ask = (): Promise<Command> => import('./commands/ask.js');
 const refresh = (): Promise<Command> => import('./commands/refresh.js');
+const order = (): Promise<Command> => import('./commands/order.js');
 
 const COMMANDS = new Map<string, () => Promise<Command>>([
   ['gather', () => import('./commands/gather.js')],
@@ -23,7 +24,10 @@ const COMMANDS = new Map<string, () => Promise<Command>>([
   ['submit', () => import('./commands/submit.js')],
   ['prs', () => import('./commands/prs.js')],
   ['doctor', () => import('./commands/doctor.js')],
-  ['config', () => import('./commands/config.js')]
+  ['config', () => import('./commands/config.js')],
+  ['merge', () => import('./commands/merge.js')],
+  ['order', order],
+  ['tidy', () => import('./commands/tidy.js')]
 ]);
 
 const LIFELINE = '--lifeline';
@@ -40,12 +44,25 @@ const USAGE = `usage:
   cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
   cicerone prs      --json [--cached]
   cicerone doctor   --json
-  cicerone config   --json [--init]
+  cicerone config   --json [--init | --set | --reset]
+  cicerone merge    <guide> --check --json
+  cicerone merge    <guide> --method merge|squash|rebase [--auto] [--delete-branch] [--events]
+  cicerone merge    <guide> --cancel-auto [--events]
+  cicerone order    <guide> --order ID [--events] [--lifeline]
+  cicerone tidy     --json [--after-days N] [--keep ROW]... [--dry-run]
+  cicerone tidy     <guide> --json [--guide]
+  cicerone tidy     --json --clone github:owner/repo
+  cicerone tidy     --json --usage
 
 <target> is a GitHub PR URL or base..head; <guide> is a guide directory or a <target>.
-ask reads the question from stdin. With --lifeline, generate, refresh and ask cancel when their
-stdin closes, and ask's question is the first stdin line as {"question": "..."}.
+ask reads the question from stdin. With --lifeline, generate, refresh, ask and order cancel when
+their stdin closes, and ask's question is the first stdin line as {"question": "..."}.
 refresh --plan writes what would change and runs no agent; --no-agent marks stale sections.
+config --set reads a partial config as one JSON line on stdin and replaces each key it names;
+--reset keeps an unreadable config.json beside it as config.json.bad and writes the defaults.
+merge merges at the guide's head; --auto enables GitHub's auto-merge when the PR cannot merge yet.
+tidy removes the working copies of merged and closed PRs after config.tidy.afterDays days;
+<guide> --guide removes that guide too; --clone removes a managed clone no working copy uses.
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -57,7 +74,7 @@ async function main(argv: string[]): Promise<number> {
   const named = COMMANDS.get(first);
   const load = named ?? generate;
   const args = named ? rest : argv;
-  const hasLifeline = [generate, ask, refresh].includes(load) && args.includes(LIFELINE);
+  const hasLifeline = [generate, ask, refresh, order].includes(load) && args.includes(LIFELINE);
   const sink = eventSink(argv.includes('--events') ? SinkMode.EVENTS : SinkMode.HUMAN);
   let isOver = false;
   const emit: Emit = (event) => {

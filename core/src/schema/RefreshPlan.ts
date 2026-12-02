@@ -1,6 +1,5 @@
 import { z } from 'zod';
-
-const sha = z.string().regex(/^[0-9a-f]{40}$/);
+import { sha } from './Sha.js';
 
 export const RefreshPlan = z.strictObject({
   fromHead: sha,

@@ -78,7 +78,8 @@ const draft = (...spans: [number, number][]): GuideDraft => ({
         start,
         end,
         note: null,
-        importance: Importance.CRITICAL
+        importance: Importance.CRITICAL,
+        tests: []
       }
     ],
     checks: []

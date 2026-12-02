@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { AgentProvider } from './AgentSession.js';
+import { MergeMethod, MergeMethodSchema } from './MergeMethod.js';
 import { RepoKey } from './RepoRef.js';
 
 export const AgentProviderSchema = z.enum(AgentProvider);
@@ -23,6 +24,72 @@ export const AgentChoice = z.strictObject({
 });
 export type AgentChoice = z.infer<typeof AgentChoice>;
 
+export enum Appearance {
+  SYSTEM = 'system',
+  LIGHT = 'light',
+  DARK = 'dark'
+}
+export const AppearanceSchema = z.enum(Appearance);
+
+export const CONFIG_LIMITS = {
+  instructions: 4000,
+  readingOrders: 6,
+  orderName: 40,
+  orderPrompt: 1000
+};
+
+const BUILT_IN_ORDER_NAMES = ['consumers first', 'definitions first'];
+
+export const ReadingOrderConfig = z.strictObject({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CONFIG_LIMITS.orderName)
+    .refine(
+      (name) => !BUILT_IN_ORDER_NAMES.includes(name.toLowerCase()),
+      'that name is taken by a built-in order'
+    ),
+  prompt: z.string().trim().min(1).max(CONFIG_LIMITS.orderPrompt)
+});
+export type ReadingOrderConfig = z.infer<typeof ReadingOrderConfig>;
+
+const ReadingOrders = z
+  .array(ReadingOrderConfig)
+  .max(CONFIG_LIMITS.readingOrders)
+  .check((ctx) => {
+    for (const [field, fold] of [
+      ['id', (value: string) => value],
+      ['name', (value: string) => value.toLowerCase()]
+    ] as const) {
+      const seen = new Set<string>();
+      ctx.value.forEach((order, i) => {
+        const key = fold(order[field]);
+        if (seen.has(key)) {
+          ctx.issues.push({
+            code: 'custom',
+            input: order[field],
+            path: [i, field],
+            message: 'already in the list'
+          });
+        }
+        seen.add(key);
+      });
+    }
+  });
+
+export const MergeConfig = z.strictObject({
+  method: MergeMethodSchema.default(MergeMethod.MERGE),
+  deleteBranch: z.boolean().default(false)
+});
+export type MergeConfig = z.infer<typeof MergeConfig>;
+
+export const TidyConfig = z.strictObject({
+  afterDays: z.int().min(1).max(365).nullable().default(7)
+});
+export type TidyConfig = z.infer<typeof TidyConfig>;
+
 export const Config = z.strictObject({
   agent: AgentConfig.prefault({}),
   jira: JiraConfig.prefault({}),
@@ -39,6 +106,11 @@ export const Config = z.strictObject({
       { provider: AgentProvider.CODEX, model: null }
     ]),
   repos: z.record(RepoKey, z.string().refine(isAbsolute, 'must be an absolute path')).default({}),
-  newCommitCheckMinutes: z.int().min(1).max(60).nullable().default(5)
+  newCommitCheckMinutes: z.int().min(1).max(60).nullable().default(5),
+  appearance: AppearanceSchema.default(Appearance.SYSTEM),
+  instructions: z.string().trim().max(CONFIG_LIMITS.instructions).default(''),
+  readingOrders: ReadingOrders.default([]),
+  merge: MergeConfig.prefault({}),
+  tidy: TidyConfig.prefault({})
 });
 export type Config = z.infer<typeof Config>;

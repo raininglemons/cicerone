@@ -62,7 +62,7 @@ const range = (
   end: number,
   importance = Importance.IMPORTANT,
   path = 'src/pool.ts'
-): LineRange => ({ path, side, start, end, note: null, importance });
+): LineRange => ({ path, side, start, end, note: null, importance, tests: [] });
 
 const section = (id: string, ...ranges: LineRange[]): Section => ({
   id,

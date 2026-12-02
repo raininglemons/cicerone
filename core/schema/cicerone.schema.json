@@ -478,6 +478,13 @@
             "important",
             "supporting"
           ]
+        },
+        "tests": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -736,6 +743,29 @@
               "items": {
                 "type": "string"
               }
+            },
+            "custom": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "sections"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -788,6 +818,26 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "droppedTests": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "section": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "section",
+                  "tests"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -841,6 +891,85 @@
               "type": "null"
             }
           ]
+        },
+        "instructions": {
+          "default": "",
+          "type": "string"
+        },
+        "customOrders": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "edges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "section": {
+                      "type": "string"
+                    },
+                    "after": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "section",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "brokenEdges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              }
+            },
+            "required": [
+              "id",
+              "prompt",
+              "headSha",
+              "reason",
+              "edges",
+              "brokenEdges",
+              "at"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -897,6 +1026,13 @@
         "commentOnly": {
           "default": false,
           "type": "boolean"
+        },
+        "tests": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -1301,7 +1437,8 @@
         "validate",
         "repair",
         "write",
-        "submit"
+        "submit",
+        "merge"
       ]
     },
     "WarningCode": {
@@ -1314,7 +1451,9 @@
         "citation-unlinked",
         "thread-left-behind",
         "draft-left-behind",
-        "draft-not-posted"
+        "draft-not-posted",
+        "branch-not-deleted",
+        "order-edges-dropped"
       ]
     },
     "ErrorCode": {
@@ -1612,6 +1751,80 @@
               "type": "null"
             }
           ]
+        },
+        "appearance": {
+          "default": "system",
+          "$ref": "#/$defs/Appearance"
+        },
+        "instructions": {
+          "default": "",
+          "type": "string",
+          "maxLength": 4000
+        },
+        "readingOrders": {
+          "default": [],
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "prompt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "merge": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "method": {
+              "default": "merge",
+              "$ref": "#/$defs/MergeMethod"
+            },
+            "deleteBranch": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "tidy": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "afterDays": {
+              "default": 7,
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 365
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -1625,11 +1838,22 @@
         },
         "config": {
           "$ref": "#/$defs/Config"
+        },
+        "limits": {
+          "$ref": "#/$defs/ConfigLimits"
+        },
+        "problems": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigProblem"
+          }
         }
       },
       "required": [
         "path",
-        "config"
+        "config",
+        "limits"
       ],
       "additionalProperties": false
     },
@@ -1857,6 +2081,67 @@
                       "type": "null"
                     }
                   ]
+                },
+                "merged": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "method": {
+                          "$ref": "#/$defs/MergeMethod"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "method"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "workingCopy": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "autoMerge": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "commitId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{40}$"
+                        },
+                        "method": {
+                          "$ref": "#/$defs/MergeMethod"
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "commitId",
+                        "method",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -1872,6 +2157,46 @@
                 "review"
               ],
               "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "autoMerge": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "method": {
+                  "$ref": "#/$defs/MergeMethod"
+                }
+              },
+              "required": [
+                "by",
+                "method"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closedAt": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
             },
             {
               "type": "null"
@@ -2062,6 +2387,422 @@
       "required": [
         "tools",
         "ready"
+      ],
+      "additionalProperties": false
+    },
+    "Appearance": {
+      "type": "string",
+      "enum": [
+        "system",
+        "light",
+        "dark"
+      ]
+    },
+    "ConfigProblem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "key",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ConfigLimits": {
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "readingOrders": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "orderName": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "orderPrompt": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "instructions",
+        "readingOrders",
+        "orderName",
+        "orderPrompt"
+      ],
+      "additionalProperties": false
+    },
+    "MergeMethod": {
+      "type": "string",
+      "enum": [
+        "merge",
+        "squash",
+        "rebase"
+      ]
+    },
+    "MergeOffer": {
+      "type": "string",
+      "enum": [
+        "merge",
+        "auto-merge",
+        "none"
+      ]
+    },
+    "MergeOptions": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed",
+            "merged",
+            "unknown",
+            "unchecked"
+          ]
+        },
+        "offer": {
+          "$ref": "#/$defs/MergeOffer"
+        },
+        "autoMerge": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "method": {
+                  "$ref": "#/$defs/MergeMethod"
+                },
+                "byCicerone": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "by",
+                "method",
+                "byCicerone"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "headSha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "headRef": {
+          "type": "string"
+        },
+        "baseRef": {
+          "type": "string"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MergeMethod"
+          }
+        },
+        "deletesBranch": {
+          "type": "boolean"
+        },
+        "canDeleteBranch": {
+          "type": "boolean"
+        },
+        "mergedBy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mergedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "merged",
+                  "closed",
+                  "draft",
+                  "head-moved",
+                  "no-permission",
+                  "conflicts",
+                  "behind",
+                  "checks"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "cautions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "held",
+                  "unknown"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "state",
+        "offer",
+        "autoMerge",
+        "headSha",
+        "headRef",
+        "baseRef",
+        "methods",
+        "deletesBranch",
+        "canDeleteBranch",
+        "mergedBy",
+        "mergedAt",
+        "blocks",
+        "cautions"
+      ],
+      "additionalProperties": false
+    },
+    "MergeRecord": {
+      "type": "object",
+      "properties": {
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "commitId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "method": {
+          "$ref": "#/$defs/MergeMethod"
+        },
+        "baseRef": {
+          "type": "string"
+        },
+        "headRef": {
+          "type": "string"
+        },
+        "branchDeleted": {
+          "type": "boolean"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "sha",
+        "commitId",
+        "method",
+        "baseRef",
+        "headRef",
+        "branchDeleted",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "AutoMergeRecord": {
+      "type": "object",
+      "properties": {
+        "commitId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "method": {
+          "$ref": "#/$defs/MergeMethod"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "commitId",
+        "method",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "TidyRecord": {
+      "type": "object",
+      "properties": {
+        "workingCopyRemovedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "workingCopyRemovedAt"
+      ],
+      "additionalProperties": false
+    },
+    "TidyReport": {
+      "type": "object",
+      "properties": {
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "working-copy",
+                  "guide",
+                  "clone"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "guides": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "workingCopies": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "clones": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "repo": {
+                        "type": "string"
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "workingCopies": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "repo",
+                      "bytes",
+                      "workingCopies"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "guides",
+                "workingCopies",
+                "clones"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "removed",
+        "skipped",
+        "usage"
       ],
       "additionalProperties": false
     }

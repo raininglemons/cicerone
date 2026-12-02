@@ -68,7 +68,12 @@ const draft = (ranges: LineSpan[], evidence: LineSpan[] = []): GuideDraft => ({
       why: '',
       narrative: '',
       uses: [],
-      ranges: ranges.map((range) => ({ ...range, note: 'n', importance: Importance.CRITICAL })),
+      ranges: ranges.map((range) => ({
+        ...range,
+        note: 'n',
+        importance: Importance.CRITICAL,
+        tests: []
+      })),
       checks: []
     }
   ]

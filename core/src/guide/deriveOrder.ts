@@ -82,7 +82,8 @@ export function deriveOrder(sections: Section[]): { order: ReadingOrder; brokenE
   return {
     order: {
       definitionsFirst: derive(Strategy.DEFINITIONS_FIRST),
-      consumersFirst: derive(Strategy.CONSUMERS_FIRST)
+      consumersFirst: derive(Strategy.CONSUMERS_FIRST),
+      custom: []
     },
     brokenEdges
   };

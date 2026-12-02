@@ -60,7 +60,9 @@ export function joinRows(
       conflicts: null,
       ticketKey: guide.ticketKey,
       lists: [],
-      guide: { ...guide.summary, commitsBehind: null }
+      guide: { ...guide.summary, commitsBehind: null },
+      autoMerge: null,
+      closedAt: null
     });
   }
   return rows.sort(

@@ -82,7 +82,10 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
         sectionCount: guide.sections.length,
         criteriaMet: guide.ticketCheck.filter((check) => check.verdict === Verdict.MET).length,
         criteriaTotal: guide.ticketCheck.length,
-        review
+        review,
+        merged: null,
+        workingCopy: true,
+        autoMerge: null
       }
     };
   } catch (error) {

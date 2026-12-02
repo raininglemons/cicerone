@@ -100,6 +100,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
       ticket,
       inputHash: hash,
       requested: agent,
+      instructions: '',
       guideDir: dir,
       emit
     });

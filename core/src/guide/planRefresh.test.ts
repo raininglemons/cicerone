@@ -37,7 +37,15 @@ const section = (id: string, start: number, end: number): Section => ({
   narrative: '',
   uses: [],
   ranges: [
-    { path: 'a.ts', side: Side.NEW, start, end, note: null, importance: Importance.CRITICAL }
+    {
+      path: 'a.ts',
+      side: Side.NEW,
+      start,
+      end,
+      note: null,
+      importance: Importance.CRITICAL,
+      tests: []
+    }
   ],
   checks: []
 });

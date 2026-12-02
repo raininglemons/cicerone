@@ -38,6 +38,8 @@ const listed = (
   checks: null,
   conflicts: null,
   lists,
+  autoMerge: null,
+  closedAt: null,
   ...extra
 });
 
@@ -58,7 +60,10 @@ const guide = (id: string, generatedAt: string): GuideOnDisk => ({
     sectionCount: 3,
     criteriaMet: 1,
     criteriaTotal: 2,
-    review: null
+    review: null,
+    merged: null,
+    workingCopy: true,
+    autoMerge: null
   }
 });
 

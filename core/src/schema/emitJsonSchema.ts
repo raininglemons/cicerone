@@ -5,8 +5,9 @@ import { AgentSession } from './AgentSession.js';
 import { AskRequest } from './AskRequest.js';
 import { ChangedFile } from './ChangedFile.js';
 import { ChangeSet, ChangeSource } from './ChangeSet.js';
-import { AgentChoice, AgentProviderSchema, Config } from './Config.js';
-import { ConfigReport } from './ConfigReport.js';
+import { AutoMergeRecord } from './AutoMergeRecord.js';
+import { AgentChoice, AgentProviderSchema, AppearanceSchema, Config } from './Config.js';
+import { ConfigLimits, ConfigProblem, ConfigReport } from './ConfigReport.js';
 import { DiffLine } from './DiffLine.js';
 import { DoctorReport, ToolReport } from './DoctorReport.js';
 import { ErrorCodeSchema, Event, StageSchema, WarningCodeSchema } from './Event.js';
@@ -19,7 +20,11 @@ import { Hunk } from './Hunk.js';
 import { LatestGuide } from './LatestGuide.js';
 import { LineRange } from './LineRange.js';
 import { LineSpan } from './LineSpan.js';
+import { MergeMethodSchema } from './MergeMethod.js';
+import { MergeOfferSchema, MergeOptions } from './MergeOptions.js';
+import { MergeRecord } from './MergeRecord.js';
 import { NoteOrigin } from './NoteOrigin.js';
+import { OrderEdges } from './OrderEdges.js';
 import { ReadState } from './ReadState.js';
 import { RefreshPlan } from './RefreshPlan.js';
 import { RepoHostSchema } from './RepoRef.js';
@@ -29,6 +34,8 @@ import { Section } from './Section.js';
 import { Thread, ThreadMessage } from './Thread.js';
 import { Ticket } from './Ticket.js';
 import { TicketCheck } from './TicketCheck.js';
+import { TidyRecord } from './TidyRecord.js';
+import { TidyReport } from './TidyReport.js';
 
 const SHARED = {
   DiffLine,
@@ -72,11 +79,22 @@ const SHARED = {
   ListStatus,
   HomeData,
   ToolReport,
-  DoctorReport
+  DoctorReport,
+  Appearance: AppearanceSchema,
+  ConfigProblem,
+  ConfigLimits,
+  MergeMethod: MergeMethodSchema,
+  MergeOffer: MergeOfferSchema,
+  MergeOptions,
+  MergeRecord,
+  AutoMergeRecord,
+  TidyRecord,
+  TidyReport
 };
 
-// Agent CLIs reject or ignore value constraints in structured output; Zod re-checks them on the reply.
+// Agent CLIs reject or ignore value constraints and defaults; Zod re-checks the reply.
 const VALUE_KEYWORDS = [
+  'default',
   'minimum',
   'maximum',
   'exclusiveMinimum',
@@ -89,8 +107,8 @@ const VALUE_KEYWORDS = [
   'maxItems'
 ];
 
-export function guideDraftJsonSchema(): Record<string, unknown> {
-  const schema: Record<string, unknown> = z.toJSONSchema(GuideDraft, {
+function agentJsonSchema(reply: z.ZodType): Record<string, unknown> {
+  const schema: Record<string, unknown> = z.toJSONSchema(reply, {
     reused: 'inline',
     override: ({ jsonSchema }) => {
       for (const keyword of VALUE_KEYWORDS) {
@@ -100,6 +118,14 @@ export function guideDraftJsonSchema(): Record<string, unknown> {
   });
   delete schema.$schema;
   return schema;
+}
+
+export function guideDraftJsonSchema(): Record<string, unknown> {
+  return agentJsonSchema(GuideDraft);
+}
+
+export function orderEdgesJsonSchema(): Record<string, unknown> {
+  return agentJsonSchema(OrderEdges);
 }
 
 export function sharedJsonSchema(): Record<string, unknown> {

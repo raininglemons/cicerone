@@ -24,7 +24,7 @@ function fragment(
 ): Fragment {
   const key = createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
   const commentOnly = isCommentOnly(file.path, lines);
-  return { key, sectionId, path: file.path, patch, lineKeys: keys, alsoIn, commentOnly };
+  return { key, sectionId, path: file.path, patch, lineKeys: keys, alsoIn, commentOnly, tests: [] };
 }
 
 function fileFragments(

@@ -193,7 +193,9 @@ async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<
     deletions: null,
     checks: cached?.checks ?? null,
     conflicts: cached?.conflicts ?? null,
-    lists: []
+    lists: [],
+    autoMerge: null,
+    closedAt: null
   };
   if (cached && cached.updatedAt === entry.updatedAt && cached.headSha !== null) {
     const { headSha, state, files, additions, deletions } = cached;
@@ -228,7 +230,9 @@ async function unlistedRow(
         deletions: null,
         checks: null,
         conflicts: null,
-        lists: []
+        lists: [],
+        autoMerge: null,
+        closedAt: null
       };
   if (old.state === PrState.MERGED) {
     return old;
@@ -240,7 +244,16 @@ async function unlistedRow(
   if (!detail) {
     return old;
   }
-  return { id, source, checks: old.checks, conflicts: old.conflicts, lists: [], ...detail };
+  return {
+    id,
+    source,
+    checks: old.checks,
+    conflicts: old.conflicts,
+    lists: [],
+    autoMerge: null,
+    closedAt: null,
+    ...detail
+  };
 }
 
 const NOT_FOUND = Symbol('not found');

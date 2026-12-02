@@ -10,7 +10,8 @@ const fragment = (sectionId: string, ...lineKeys: string[]): Fragment => ({
   patch: '',
   lineKeys,
   alsoIn: [],
-  commentOnly: false
+  commentOnly: false,
+  tests: []
 });
 
 describe('changedSections', () => {

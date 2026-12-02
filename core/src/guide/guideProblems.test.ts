@@ -80,7 +80,8 @@ const span = (path: string, side: Side, start: number, end: number): LineSpan =>
 const range = (path: string, side: Side, start: number, end: number): LineRange => ({
   ...span(path, side, start, end),
   note: null,
-  importance: Importance.IMPORTANT
+  importance: Importance.IMPORTANT,
+  tests: []
 });
 const section = (id: string, ranges: LineRange[] = [], uses: string[] = []): Section => ({
   id,

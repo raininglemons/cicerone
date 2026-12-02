@@ -177,6 +177,7 @@ async function rewrite(
       ticket,
       inputHash: inputHash(changeSet, ticket, old.requested, PROMPT_VERSION),
       requested: old.requested,
+      instructions: old.instructions,
       guideDir: gathered.guideDir,
       emit,
       adjust: (draft) => keepUnstale(draft, rebased, stale),
@@ -224,7 +225,9 @@ function keep(
     staleSectionIds: stale.filter((id) => ids.has(id)),
     validation: settled.validation,
     requested: old.requested,
-    update: null
+    update: null,
+    instructions: old.instructions,
+    customOrders: []
   };
   return { guide, fragments: settled.fragments };
 }

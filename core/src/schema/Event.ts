@@ -20,7 +20,8 @@ export enum Stage {
   VALIDATE = 'validate',
   REPAIR = 'repair',
   WRITE = 'write',
-  SUBMIT = 'submit'
+  SUBMIT = 'submit',
+  MERGE = 'merge'
 }
 
 export enum WarningCode {
@@ -31,7 +32,9 @@ export enum WarningCode {
   CITATION_UNLINKED = 'citation-unlinked',
   THREAD_LEFT_BEHIND = 'thread-left-behind',
   DRAFT_LEFT_BEHIND = 'draft-left-behind',
-  DRAFT_NOT_POSTED = 'draft-not-posted'
+  DRAFT_NOT_POSTED = 'draft-not-posted',
+  BRANCH_NOT_DELETED = 'branch-not-deleted',
+  ORDER_EDGES_DROPPED = 'order-edges-dropped'
 }
 
 export enum ErrorCode {

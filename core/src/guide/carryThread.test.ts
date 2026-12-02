@@ -46,7 +46,8 @@ const fragment = (sectionId: string, ...lineKeys: (string | undefined)[]): Fragm
   patch: '',
   lineKeys: lineKeys.filter((key) => key !== undefined),
   alsoIn: [],
-  commentOnly: false
+  commentOnly: false,
+  tests: []
 });
 
 const context: CarryContext = {

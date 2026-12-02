@@ -22,7 +22,15 @@ const section = (id: string, narrative: string, start: number, uses: string[] = 
   narrative,
   uses,
   ranges: [
-    { path: 'a.ts', side: Side.NEW, start, end: start, note: null, importance: Importance.CRITICAL }
+    {
+      path: 'a.ts',
+      side: Side.NEW,
+      start,
+      end: start,
+      note: null,
+      importance: Importance.CRITICAL,
+      tests: []
+    }
   ],
   checks: []
 });
@@ -87,7 +95,7 @@ const change: ChangeSet = {
 
 const spanning = (id: string, start: number, end: number, importance: Importance): Section => ({
   ...section(id, id, start),
-  ranges: [{ path: 'a.ts', side: Side.NEW, start, end, note: null, importance }]
+  ranges: [{ path: 'a.ts', side: Side.NEW, start, end, note: null, importance, tests: [] }]
 });
 
 // `kept` cites 2-4 but owns 2-3: `stale` outranks it on line 4.

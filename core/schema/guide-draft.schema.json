@@ -156,6 +156,12 @@
                     "important",
                     "supporting"
                   ]
+                },
+                "tests": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -164,7 +170,8 @@
                 "start",
                 "end",
                 "note",
-                "importance"
+                "importance",
+                "tests"
               ],
               "additionalProperties": false
             }
