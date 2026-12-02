@@ -256,6 +256,10 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 
 - Every `home` recording, except that a `claude` fork → `files/claude-fork-hang.jsonl` (`ask-hang`'s), `hang: true`: a thread's first question streams an activity and some text, then runs until it is cancelled. A resume of `…1a2b` or `…1a3c` still answers.
 
+## home/ask-slow
+
+- `home`, with each fork reply held back 3 s (`delayMs`), so a test can leave the guide before the answer arrives.
+
 ## home/ask-gone
 
 - Every `home` recording, except that a `claude` fork or resume (any id) → `files/claude-gone.jsonl` (`ask-gone`'s), exit 1: every claude session is gone, while `generate --force` still works. codex resumes answer as in `home`: codex's gone shape is not known yet.

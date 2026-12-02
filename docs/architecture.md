@@ -733,6 +733,7 @@ Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log 
 - `hang` (optional, `true`) stands for an agent run that never ends: after replying, the fake sleeps until it is signalled (at most 60 s, so a leaked fake does not outlive its test).
 - `ignoreTerm` (optional, `true`) makes the fake ignore SIGTERM, as an agent CLI stuck in cleanup would, so only SIGKILL ends it.
 - `grandchild` (optional, `true`) makes the fake start a child of its own that ignores SIGTERM, standing for the `git` under `gh repo clone` or a tool an agent runs; the call is logged once that child is ready, with its pid as `childPid`.
+- `delayMs` (optional, milliseconds) holds the reply back that long before writing it, so a test can act while an answer is on its way without racing it.
 - No matching entry: the fake prints `fake <tool>: no recording for <argv as JSON>` on stderr and exits 97.
 
 **Call log** (`FAKE_LOG`, one JSON object per line, appended before replying):

@@ -152,7 +152,8 @@ async function main() {
     cloneFrom,
     hang = false,
     ignoreTerm = false,
-    grandchild = false
+    grandchild = false,
+    delayMs = 0
   } = recordings[matched];
   if (ignoreTerm) {
     process.on('SIGTERM', () => {});
@@ -161,6 +162,9 @@ async function main() {
   logCall(stdin, matched, exitCode, childPid);
   if (cloneFrom !== undefined) {
     cloneInto(substitute(cloneFrom, vars, argv), argv);
+  }
+  if (delayMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
   process.stdout.write(stdout);
   process.stderr.write(stderr);

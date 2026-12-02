@@ -489,7 +489,10 @@ fn a_gone_session_says_to_regenerate_and_can() {
 
 #[test]
 fn an_answer_finishes_after_leaving_the_guide() {
-    let home = home_fixture("an_answer_finishes_after_leaving_the_guide", "home");
+    let home = home_fixture(
+        "an_answer_finishes_after_leaving_the_guide",
+        "home/ask-slow",
+    );
     let (mut rt, guide, file) = open_guide(&home);
     let id = ask_on_lines(&mut rt, file, REQUEST, QUESTION);
     press_cmd(&mut rt, Key::Command('['));
