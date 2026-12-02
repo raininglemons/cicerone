@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use rune::Waker;
 
 use crate::home::RowId;
-use crate::process::{Cicerone, Job, Line};
+use crate::process::{Cicerone, Job, Line, Process};
 use crate::schema::{AgentChoice, ErrorCode, Event, Stage};
 
 pub const STEP_LABELS: [&str; 6] = [
@@ -20,33 +20,11 @@ pub const STEP_LABELS: [&str; 6] = [
     "Opening the guide",
 ];
 
-/// A child `Runs` can start, read and stop; `Job` in the app, a fake in the unit tests.
-pub trait Process: Sized {
-    fn spawn(cicerone: &Cicerone, args: &[&str], waker: Waker) -> io::Result<Self>;
-    fn drain(&mut self) -> Vec<Line>;
-    fn cancel(&mut self);
-    fn kill(&mut self);
-}
-
-impl Process for Job {
-    fn spawn(cicerone: &Cicerone, args: &[&str], waker: Waker) -> io::Result<Job> {
-        cicerone.spawn(args, waker)
-    }
-    fn drain(&mut self) -> Vec<Line> {
-        Job::drain(self)
-    }
-    fn cancel(&mut self) {
-        Job::cancel(self)
-    }
-    fn kill(&mut self) {
-        Job::kill(self)
-    }
-}
-
 pub struct Run<P = Job> {
     pub url: String,
     pub title: String,
     pub agent: Option<AgentChoice>,
+    pub force: bool,
     pub status: RunStatus<P>,
     pub started: Instant,
     pub ended: Option<Instant>,
@@ -106,6 +84,7 @@ impl<P> Run<P> {
             url,
             title,
             agent: None,
+            force: false,
             status: RunStatus::Queued,
             started: Instant::now(),
             ended: None,
@@ -243,12 +222,14 @@ impl<P: Process> Runs<P> {
             .any(|run| matches!(run.status, RunStatus::Running(_)))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         &mut self,
         id: RowId,
         url: String,
         title: String,
         agent: Option<&AgentChoice>,
+        force: bool,
         cicerone: &Cicerone,
         waker: &Waker,
     ) {
@@ -261,6 +242,9 @@ impl<P: Process> Runs<P> {
         }
         let mut args: Vec<String> = vec!["generate".into(), url.clone(), "--events".into()];
         args.push("--lifeline".into());
+        if force {
+            args.push("--force".into());
+        }
         if let Some(agent) = agent {
             args.extend(["--provider".into(), agent.provider.to_string()]);
             if let Some(model) = &agent.model {
@@ -269,6 +253,7 @@ impl<P: Process> Runs<P> {
         }
         let mut run = Run::new(url, title);
         run.agent = agent.cloned();
+        run.force = force;
         self.runs.insert(id.clone(), run);
         self.queue.push_back(Pending {
             id,
@@ -395,7 +380,7 @@ impl<P: Process> Runs<P> {
             run.started = Instant::now();
             run.advance(0);
             let args: Vec<&str> = pending.args.iter().map(String::as_str).collect();
-            match P::spawn(&pending.cicerone, &args, pending.waker) {
+            match P::spawn(&pending.cicerone, &args, None, pending.waker) {
                 Ok(job) => {
                     run.status = RunStatus::Running(job);
                     self.live.insert(pending.id, Live::default());
@@ -445,7 +430,12 @@ mod tests {
     }
 
     impl Process for Fake {
-        fn spawn(cicerone: &Cicerone, args: &[&str], _waker: Waker) -> io::Result<Fake> {
+        fn spawn(
+            cicerone: &Cicerone,
+            args: &[&str],
+            _first_line: Option<&str>,
+            _waker: Waker,
+        ) -> io::Result<Fake> {
             if cicerone.bin == Path::new("missing") {
                 return Err(io::ErrorKind::NotFound.into());
             }
@@ -506,7 +496,7 @@ mod tests {
         };
         let url = format!("https://github.com/o/r/pull/{name}");
         let title = format!("PR {name}");
-        runs.start(id(name), url, title, Some(&agent), &cicerone, &waker);
+        runs.start(id(name), url, title, Some(&agent), false, &cicerone, &waker);
     }
 
     fn status(runs: &Runs<Fake>, name: &str) -> &'static str {

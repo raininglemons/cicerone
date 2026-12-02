@@ -1,8 +1,44 @@
 mod runner;
 
+use std::io;
+
+use rune::Waker;
 use serde::de::DeserializeOwned;
 
-pub use runner::{Cicerone, Job, Line};
+pub use runner::{Cicerone, Job, Line, MAX_FIRST_LINE};
+
+/// A child `Runs` and `Asks` can start, read and stop; `Job` in the app, a fake in their unit tests.
+pub trait Process: Sized {
+    fn spawn(
+        cicerone: &Cicerone,
+        args: &[&str],
+        first_line: Option<&str>,
+        waker: Waker,
+    ) -> io::Result<Self>;
+    fn drain(&mut self) -> Vec<Line>;
+    fn cancel(&mut self);
+    fn kill(&mut self);
+}
+
+impl Process for Job {
+    fn spawn(
+        cicerone: &Cicerone,
+        args: &[&str],
+        first_line: Option<&str>,
+        waker: Waker,
+    ) -> io::Result<Job> {
+        cicerone.spawn(args, first_line, waker)
+    }
+    fn drain(&mut self) -> Vec<Line> {
+        Job::drain(self)
+    }
+    fn cancel(&mut self) {
+        Job::cancel(self)
+    }
+    fn kill(&mut self) {
+        Job::kill(self)
+    }
+}
 
 /// The single JSON line a `prs`, `doctor` or `config` job prints, settled when the job exits.
 pub(crate) struct Answer<T>(Option<Result<T, String>>);

@@ -26,7 +26,7 @@ impl Setup {
             return;
         }
         self.answer = Answer::default();
-        match cicerone.spawn(&["doctor", "--json"], waker.clone()) {
+        match cicerone.spawn(&["doctor", "--json"], None, waker.clone()) {
             Ok(job) => self.job = Some(job),
             Err(why) => {
                 let trouble = match why.kind() {

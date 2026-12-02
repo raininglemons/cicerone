@@ -246,7 +246,7 @@ impl State {
 - **Loading.** `load_threads` runs with the guide's other files (app-architecture §5). `Review::shown` adds one annotation per thread whose anchor is among the shown rows, with id `thread-<id>`; the annotation builder in `reader.rs` dispatches on the id's prefix (`tag-` exists).
 - **Quit.** `State::quit` flushes the writer, then closes every run's and every ask's lifeline, waits up to the same 2 s for all of them, and kills what is left: `asks.close_all()`, `runs.cancel_all(2 s)`, then the asks are drained until the same deadline and `asks.kill_all()`. A crash closes the pipes and cancels the same way.
 - **The shell.** On the Reader with a panel open, the row is the reader then `thread_panel` (420 pt, `view/thread_panel.rs`), with no sidebar; otherwise the sidebar then the screen. The panel is not drawn on the Overview.
-- **`Runs::start`** gains `force: bool` (`--force`) for "Regenerate guide".
+- **`Runs::start`** gains `force: bool` (`--force`) for "Regenerate guide". `Run.force` keeps it, so Progress's "Try again" after a failed regeneration regenerates again rather than opening the cached guide.
 
 ## 7. rune-kit
 

@@ -180,7 +180,7 @@ impl Home {
 
     fn start_prs(&mut self, args: &[&str], cicerone: &Cicerone, waker: &Waker) {
         self.answer = Answer::default();
-        self.fetch = match cicerone.spawn(args, waker.clone()) {
+        self.fetch = match cicerone.spawn(args, None, waker.clone()) {
             Ok(job) => Fetch::Running(job),
             Err(why) => Fetch::Failed(format!("could not start cicerone: {why}")),
         };
@@ -188,7 +188,7 @@ impl Home {
 
     fn start_config(&mut self, args: &[&str], cicerone: &Cicerone, waker: &Waker) {
         self.config_answer = Answer::default();
-        match cicerone.spawn(args, waker.clone()) {
+        match cicerone.spawn(args, None, waker.clone()) {
             Ok(job) => self.config_job = Some(job),
             Err(why) => eprintln!("cicerone-app: config not read: could not start cicerone: {why}"),
         }

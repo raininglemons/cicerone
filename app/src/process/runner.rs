@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -12,6 +12,9 @@ use rune::Waker;
 const STDERR_TAIL: usize = 4096;
 const KILL_AFTER: Duration = Duration::from_secs(5);
 const REAP_EVERY: Duration = Duration::from_millis(10);
+
+/// Under the smallest pipe buffer (16 KiB on macOS), so writing the first line never blocks the UI.
+pub const MAX_FIRST_LINE: usize = 16_000;
 
 /// The one program the app starts. `env` applies in order, so a later entry for a name wins.
 #[derive(Clone, Debug)]
@@ -38,7 +41,11 @@ pub struct Job {
 
 impl Cicerone {
     #[allow(clippy::disallowed_methods)]
-    pub fn spawn(&self, args: &[&str], waker: Waker) -> io::Result<Job> {
+    pub fn spawn(&self, args: &[&str], first_line: Option<&str>, waker: Waker) -> io::Result<Job> {
+        if first_line.is_some_and(|line| line.len() > MAX_FIRST_LINE) {
+            let why = format!("a first stdin line over {MAX_FIRST_LINE} bytes");
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, why));
+        }
         let mut child = Command::new(&self.bin)
             .args(args)
             .envs(self.env.iter().cloned())
@@ -46,7 +53,11 @@ impl Cicerone {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let lifeline = child.stdin.take();
+        let mut lifeline = child.stdin.take();
+        if let (Some(stdin), Some(line)) = (&mut lifeline, first_line) {
+            // A child that exited before reading breaks the pipe; its Exit line says why.
+            stdin.write_all(format!("{line}\n").as_bytes()).ok();
+        }
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
         let child = Arc::new(Mutex::new(child));
@@ -149,15 +160,21 @@ mod tests {
     }
 
     fn start(cicerone: &Cicerone, script: &str) -> (Job, Arc<AtomicUsize>) {
+        start_with(cicerone, script, None).unwrap()
+    }
+
+    fn start_with(
+        cicerone: &Cicerone,
+        script: &str,
+        first_line: Option<&str>,
+    ) -> io::Result<(Job, Arc<AtomicUsize>)> {
         let wakes = Arc::new(AtomicUsize::new(0));
         let counter = wakes.clone();
         let waker: Waker = Arc::new(move || {
             counter.fetch_add(1, Ordering::SeqCst);
         });
-        let job = cicerone
-            .spawn(&["-c", script, "sh", "arg one"], waker)
-            .unwrap();
-        (job, wakes)
+        let job = cicerone.spawn(&["-c", script, "sh", "arg one"], first_line, waker)?;
+        Ok((job, wakes))
     }
 
     fn until_exit(job: &mut Job, within: Duration) -> Vec<Line> {
@@ -231,6 +248,36 @@ mod tests {
                 stderr_tail: "cancelled\n".to_owned()
             })
         );
+    }
+
+    #[test]
+    fn the_first_line_reaches_a_child_that_reads_late_and_the_lifeline_stays_open() {
+        let line = "q".repeat(MAX_FIRST_LINE);
+        let script = r#"sleep 0.3; read -r first; echo "$first"; cat > /dev/null; exit 9"#;
+        let (mut job, _) = start_with(&sh(&[]), script, Some(&line)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut lines = Vec::new();
+        while lines.is_empty() {
+            assert!(Instant::now() < deadline, "the child never echoed the line");
+            thread::sleep(Duration::from_millis(10));
+            lines.extend(job.drain());
+        }
+        thread::sleep(Duration::from_millis(200));
+        lines.extend(job.drain());
+        assert_eq!(lines, [Line::Out(line.clone())]);
+        job.cancel();
+        let lines = until_exit(&mut job, Duration::from_secs(2));
+        assert!(matches!(
+            lines.last(),
+            Some(Line::Exit { code: Some(9), .. })
+        ));
+    }
+
+    #[test]
+    fn a_first_line_over_16_000_bytes_is_refused() {
+        let line = "q".repeat(MAX_FIRST_LINE + 1);
+        let refused = start_with(&sh(&[]), "exit 0", Some(&line)).err();
+        assert_eq!(refused.map(|e| e.kind()), Some(io::ErrorKind::InvalidInput));
     }
 
     #[test]

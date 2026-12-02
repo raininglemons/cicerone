@@ -385,6 +385,7 @@ impl State {
             url,
             title,
             Some(&agent),
+            true,
             &self.cicerone,
             &self.waker,
         );
@@ -453,7 +454,7 @@ impl State {
     fn generate(&mut self, id: RowId, url: String, title: String) {
         let agent = self.home.agent_choice();
         self.runs
-            .start(id, url, title, agent, &self.cicerone, &self.waker);
+            .start(id, url, title, agent, false, &self.cicerone, &self.waker);
     }
 
     fn finish(&mut self, finished: Finished, tx: &mut Tx) {
