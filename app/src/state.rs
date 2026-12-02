@@ -901,9 +901,14 @@ impl State {
         let Phase::Ready(review) = &mut self.phase else {
             return;
         };
-        let Some(at) = review.next_check else {
+        let Some(mut at) = review.next_check else {
             return;
         };
+        // The opening check may run before the config arrives; its interval then waits on the default.
+        if let Some(d) = interval {
+            at = at.min(now + d.as_secs_f64());
+            review.next_check = Some(at);
+        }
         if !review.is_latest {
             review.next_check = None;
             return;
@@ -962,6 +967,7 @@ impl State {
                 if let Some(posted) = posted {
                     drafts.posted(posted);
                     review.annotate();
+                    self.home.rejoin(&self.cicerone, &self.waker);
                 }
                 true
             }

@@ -40,7 +40,8 @@ fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El 
         Screen::Reader => reader(s, k),
     };
     let header = header(s, review, cx.titlebar_inset(), k);
-    let body = row().w_full().grow(1.0).min_h(0.0);
+    // Keyed, so a banner appearing above it does not mount the reader again at the top.
+    let body = row().key("review-body").w_full().grow(1.0).min_h(0.0);
     let body = match (&review.panel, review.screen) {
         (Some(panel), Screen::Reader) => {
             let window_w = cx
