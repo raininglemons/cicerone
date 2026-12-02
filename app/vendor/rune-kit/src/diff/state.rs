@@ -189,7 +189,8 @@ pub struct DiffState {
     row_of: HashMap<(u32, Side, u32), u32>,
     file_rows: Vec<u32>,
     hunk_rows: Vec<u32>,
-    /// Bumped whenever the rows change, so built rows rebuild.
+    /// Renewed whenever the rows change, so built rows rebuild. Unique across states, like
+    /// `keys_rev`: a swapped-in state's rows share keys with the old one's (`df0.n18`).
     pub(crate) rev: u64,
     /// Changes with `keys`, unique across states so a swapped-in state never matches.
     pub(crate) keys_rev: u64,
@@ -216,6 +217,11 @@ impl Default for DiffState {
 }
 
 impl DiffState {
+    fn bump(&mut self) {
+        static REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.rev = REV.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn new(files: Vec<FileDiff>) -> DiffState {
         let mut s = DiffState {
             files: Vec::new(),
@@ -341,7 +347,7 @@ impl DiffState {
     pub fn set_wrap(&mut self, wrap: bool) {
         if self.wrap != wrap {
             self.wrap = wrap;
-            self.rev += 1;
+            self.bump();
         }
     }
 
@@ -349,7 +355,7 @@ impl DiffState {
     pub fn set_highlighter(&mut self, h: Highlighter) {
         self.highlighter = h;
         self.chunks.borrow_mut().clear();
-        self.rev += 1;
+        self.bump();
     }
 
     pub fn collapsed(&self, file: usize) -> bool {
@@ -401,7 +407,7 @@ impl DiffState {
     pub fn set_annotations(&mut self, annotations: Vec<Annotation>) {
         self.annotations = annotations;
         self.index_annotations();
-        self.rev += 1;
+        self.bump();
     }
 
     /// The annotations under `file`'s line `at`.

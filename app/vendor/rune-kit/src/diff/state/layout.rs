@@ -130,7 +130,7 @@ impl DiffState {
 
     /// Lay the rows out again from the files, modes and expanded ranges.
     pub(super) fn rebuild(&mut self) {
-        self.rev += 1;
+        self.bump();
         self.nav = None;
         let mut rows = Vec::new();
         self.file_rows.clear();

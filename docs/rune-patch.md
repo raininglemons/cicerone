@@ -1,6 +1,6 @@
 # The rune-kit patch
 
-The app builds rune-kit from `app/vendor/rune-kit/`, a copy of `crates/rune-kit` from [anomalyco/rune](https://github.com/anomalyco/rune) at rev `1f3a963069563315d5488fd8d3c26270d870f40c`, with the five changes below (1–4 and 6; 5 is not patched). rune itself, and every other crate from its repository, is still the git dependency at that rev.
+The app builds rune-kit from `app/vendor/rune-kit/`, a copy of `crates/rune-kit` from [anomalyco/rune](https://github.com/anomalyco/rune) at rev `1f3a963069563315d5488fd8d3c26270d870f40c`, with the six changes below (1–4, 6 and 7; 5 is not patched). rune itself, and every other crate from its repository, is still the git dependency at that rev.
 
 ## Why we vendor
 
@@ -12,7 +12,7 @@ R5 (expand context around a fragment) needs fold rows that show Cicerone's own w
 - The vendored crate is not a member of the app's workspace, so `cargo fmt` and `cargo clippy` in `app/` do not lint it, and the gate never restyles it. `.prettierignore` skips `app/vendor/`.
 - What was copied: `src/`, `build.rs`, `README.md`, `rustfmt.toml`, and rune's `LICENSE`. Not copied: `tests/`, `examples/` and `assets/math/` (only the `math` feature reads them; the app does not enable it).
 - The manifest is the one change in the pristine commit: `workspace = true` keys replaced by the values of rune's workspace at the rev (rune crates as git dependencies at the rev), the workspace lint tables copied in, and the `[[example]]` and `[[test]]` targets removed because their files are not vendored.
-- `git log app/vendor/rune-kit` has three commits: the pristine copy, the patch for changes 1–4, then change 6. `git diff <pristine>..HEAD -- app/vendor/rune-kit` is exactly the patch: changes 1–4 are 6 files, +130 −20, of which 10 lines are a new test; change 6 is 1 file, +27.
+- `git log app/vendor/rune-kit` has four commits: the pristine copy, the patch for changes 1–4, change 6, then change 7. `git diff <pristine>..HEAD -- app/vendor/rune-kit` is exactly the patch: changes 1–4 are 6 files, +130 −20, of which 10 lines are a new test; change 6 is 1 file, +27; change 7 is 2 files, +11 −5.
 
 ## The changes, as upstream issues
 
@@ -50,6 +50,12 @@ Not needed once the app draws its own controls (change 1); it remains a reasonab
 
 Patched in `view.rs` only (the builder, a `DiffBind` method, and two arms in `build_root`). No lib test: the view has none at this rev; the app's headless suite covers it (app-architecture.md §7, tests 36–38).
 
+### 7. A row memoised for one `DiffState` is reused by the next
+
+> `DiffView` memoises each line row under its row key (`df<file>.n<line>`, `state/layout.rs`) with `DiffState::rev` in the version (`view.rs`, `row`). `rev` counts up from 0 in each state, so a state swapped in for another (an app showing one diff at a time and building a new state when the reader moves on) reaches the same `rev` after the same calls, and every row whose key it shares with a row still mounted from the old state shows the old state's text: an added line 18 of the new file reads as added line 18 of the previous one. `keys_rev` is already unique across states for this reason; `rev` is not. Proposal: draw `rev` from a process-wide counter, as `keys_rev` is, so a swapped-in state never matches. Found by the owner on a real PR (2026-12-02): `Review::reader_for` builds each section's state with `set_files`, `set_highlighter` and `set_annotations`, so two sections with nothing collapsed both reached `rev` 3.
+
+Patched in `state.rs` (`DiffState::bump`, used where `rev += 1` was) and `state/layout.rs` (`rebuild`). The memo versions in `view.rs` are unchanged. Covered by the app's headless suite (`reader::a_line_shows_its_own_text_after_the_section_before_showed_that_line_number`), which fails with the old counter.
+
 ## Tests
 
 rune-kit's lib tests were run from a scratch workspace holding the vendored crate as its only member (with rune's `tests/` and the two theme fonts its markdown tests read), on the shared target directory:
@@ -59,6 +65,7 @@ rune-kit's lib tests were run from a scratch workspace holding the vendored crat
 | Pristine | 334    | 5, none in `diff`: two `number_field` and one `text_input` chrome tests, `markdown::table_tests::column_rules_…`, `shell::tab_strip::tests::tab_item_window_…` |
 | Patched  | 335    | The same 5                                                                                                                                                     |
 | + 6      | 335    | The same 5 (run with `--features markdown`, as the app builds it; without it 241 pass and the four non-markdown failures remain)                               |
+| + 7      | —      | Not run: no lib test reads `rev`'s value, only its changes through the view's memos, which the app's headless suite covers                                     |
 
 All 40 `diff::` tests pass with the patch, including the new one. The integration suite (`tests/integration`, which has the `diff*.rs` view tests) was not run: its test binary did not fit on the sandbox's disk. Run it on a Mac before upstreaming.
 

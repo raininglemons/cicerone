@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::support::{
     Fixture, Rt, Tick, added_row, element, flush, holds, is_above_diff, is_shown, open_section,
@@ -228,4 +228,44 @@ fn j_opens_the_next_section_at_its_notes() {
     );
     assert_eq!(rect(&rt, "section-notes")[1], rect(&rt, "diff")[1]);
     assert!(holds(&text(&rt, "section-notes/why"), &why));
+}
+
+#[test]
+fn a_line_shows_its_own_text_after_the_section_before_showed_that_line_number() {
+    let fixture = Fixture::new("a_line_shows_its_own_text_after_the_section_before");
+    let added = |section: &str, path: &str, second: &str| {
+        json!({
+            "key": format!("stale-{section}"),
+            "sectionId": section,
+            "path": path,
+            "patch": format!(
+                "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,2 @@\n+import {{ x }} from './x';\n+{second}\n"
+            ),
+            "lineKeys": [format!("{section}-1"), format!("{section}-2")],
+            "alsoIn": [],
+            "commentOnly": false,
+        })
+    };
+    let (first, second) = ("token-refresh-call-site", "auth-client-call-site");
+    fixture.edit_fragments(|fragments| {
+        for f in fragments.iter_mut() {
+            if f["sectionId"] == first {
+                *f = added(first, "src/first.ts", "export const first = x;");
+            } else if f["sectionId"] == second {
+                *f = added(second, "src/second.ts", "export const second = x;");
+            }
+        }
+    });
+    let mut rt = fixture.launch();
+    open_section(&mut rt, first);
+    assert!(holds(
+        &text(&rt, &added_row(0, 2)),
+        "export const first = x;"
+    ));
+
+    open_section(&mut rt, second);
+
+    let row = text(&rt, &added_row(0, 2));
+    assert!(holds(&row, "export const second = x;"), "{row}");
+    assert!(!holds(&row, "first"), "{row}");
 }
