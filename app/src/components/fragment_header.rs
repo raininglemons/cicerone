@@ -4,10 +4,13 @@ use rune_kit::{Button, ButtonVariant, Checkbox, Kit, SegmentedControl};
 
 use super::link;
 use crate::guide::context::WHOLE_FILE_LIMIT;
-use crate::guide::selection::picked;
+use crate::guide::selection::{one_hunk, picked};
 use crate::schema::{ChangedFileStatus, LineSpan, LineSpanSide};
 use crate::state::{Review, State};
+use crate::view::header::{NO_SESSION, WAITS};
 use crate::view::reader::numbered;
+
+const ONE_HUNK: &str = "A comment goes on lines of one hunk of the diff";
 
 /// The `file_header` of fragment `file` in the section the reader shows.
 pub fn fragment_header(review: &Review, file: usize, k: &Kit) -> El {
@@ -78,8 +81,8 @@ pub fn fragment_header(review: &Review, file: usize, k: &Kit) -> El {
     header.child(tick)
 }
 
-/// The selection's count and its Ask, when the selection is in this fragment.
-fn selected(review: &Review, file: usize, k: &Kit) -> Option<[El; 3]> {
+/// The selection's count, its Ask and Draft comment, when the selection is in this fragment.
+fn selected(review: &Review, file: usize, k: &Kit) -> Option<[El; 4]> {
     let diff = &review.reader.diff;
     let range = diff.selection().filter(|r| r.file == file)?;
     let shown = diff.files().get(file)?;
@@ -93,16 +96,33 @@ fn selected(review: &Review, file: usize, k: &Kit) -> Option<[El; 3]> {
         label = format!("{label} · {}", spans.join(", "));
     }
     let count = small(label, k.c.info.fg, k).key("selected");
-    let ask = Button::new("Ask about these lines")
+    let waits = (review.updated.is_some() && !review.is_latest).then_some(WAITS);
+    let ask_why = (!review.has_session()).then_some(NO_SESSION).or(waits);
+    let mut ask = Button::new("Ask about these lines")
         .variant(ButtonVariant::Submit)
-        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask(tx))
-        .build(k)
-        .key("ask-lines");
+        .disabled(!review.is_latest || !review.has_session())
+        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask(tx));
+    if let Some(why) = ask_why {
+        ask = ask.help(why);
+    }
+    let patch = &review.guide.fragments(review.reader.at)[file].diff;
+    let off_hunk = (!one_hunk(patch, shown, range)).then_some(ONE_HUNK);
+    let mut draft = Button::new("Draft comment")
+        .disabled(!review.is_latest || off_hunk.is_some())
+        .on_press_tx(|s: &mut State, tx: &mut Tx| s.draft(tx));
+    if let Some(why) = waits.or(off_hunk) {
+        draft = draft.help(why);
+    }
     let clear = Button::new("Clear")
         .on_press(|s: &mut State| s.review_mut().reader.diff.set_selection(None))
         .build(k)
         .key("clear-selection");
-    Some([count, ask, clear])
+    Some([
+        count,
+        ask.build(k).key("ask-lines"),
+        draft.build(k).key("draft-lines"),
+        clear,
+    ])
 }
 
 fn span_words(diff: &FileDiff, span: &LineSpan) -> String {

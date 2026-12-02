@@ -1,12 +1,16 @@
+use chrono::Local;
 use rune::{El, HelpKey, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Button, Checkbox, ControlSize, Kit, Progress};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress};
 
 use crate::components::{back_link, link, title_bar};
-use crate::schema::{ChangeSource, DiffLineKind};
+use crate::schema::{ChangeSource, DiffLineKind, ReviewVerdict};
 use crate::state::{Review, Screen, State};
 
+pub const WAITS: &str = "Waits for the updated guide";
+pub const NO_SESSION: &str = "This guide has no session to ask";
+
 /// `inset` is what the macOS traffic lights take of the window's top-left corner.
-pub fn header(review: &Review, inset: f32, k: &Kit) -> El {
+pub fn header(s: &State, review: &Review, inset: f32, k: &Kit) -> El {
     let mut about = col()
         .grow(1.0)
         .min_w(0.0)
@@ -43,29 +47,100 @@ pub fn header(review: &Review, inset: f32, k: &Kit) -> El {
         })
         .build(k)
         .key("auto-collapse");
-    let ask = Button::new("Ask")
-        .control_size(ControlSize::Large)
-        .disabled(review.screen != Screen::Reader)
-        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask(tx))
-        .build(k)
-        .key("ask");
     let back = back_link(k)
         .help("All PRs")
         .help_keys([HelpKey::cmd(), HelpKey::text("[")]);
+    let actions = row()
+        .gap(20.0)
+        .center_y()
+        .no_window_drag()
+        .child(collapse)
+        .child(ask(s, review, k))
+        .children(reviewed(review, k))
+        .child(submit(s, review, k));
     let content = row()
         .gap(20.0)
         .center_y()
         .child(about)
         .child(progress(review, k))
-        .child(
-            row()
-                .gap(20.0)
-                .center_y()
-                .no_window_drag()
-                .child(collapse)
-                .child(ask),
-        );
+        .child(actions);
     title_bar("header", inset, Some(back), content, k)
+}
+
+/// Ask opens the panel while an update runs; the panel's send is what waits.
+fn ask(s: &State, review: &Review, k: &Kit) -> El {
+    let why = if !review.has_session() {
+        Some(NO_SESSION)
+    } else if review.updated.is_some() && !review.is_latest {
+        Some(WAITS)
+    } else {
+        None
+    };
+    let off = why.is_some() || !review.is_latest || review.screen != Screen::Reader;
+    let mut ask = Button::new("Ask")
+        .control_size(ControlSize::Large)
+        .disabled(off)
+        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask(tx));
+    if let Some(why) = why {
+        ask = ask.help(why);
+    }
+    let ask = ask.build(k).key("ask");
+    if review.has_session() {
+        return ask;
+    }
+    let write = Button::new("Write a new guide")
+        .control_size(ControlSize::Large)
+        .disabled(!review.is_latest || s.is_updating())
+        .on_press_tx(|s: &mut State, tx: &mut Tx| s.write_new_guide(tx))
+        .build(k)
+        .key("new-guide");
+    row().gap(10.0).center_y().child(ask).child(write)
+}
+
+fn submit(s: &State, review: &Review, k: &Kit) -> El {
+    let is_pr = matches!(review.guide.change.source, ChangeSource::Pr { .. });
+    let waits = s.is_updating() || (review.updated.is_some() && !review.is_latest);
+    let why = match (is_pr, waits) {
+        (false, _) => Some("Only a pull request can be reviewed on GitHub"),
+        (true, true) => Some(WAITS),
+        (true, false) => None,
+    };
+    let drafts = review.drafts.with_lines().count();
+    let label = match drafts {
+        0 => "Submit review".to_owned(),
+        n => format!("Submit review · {n}"),
+    };
+    let mut submit = Button::new(label)
+        .variant(ButtonVariant::Submit)
+        .control_size(ControlSize::Large)
+        .disabled(!s.can_submit())
+        .on_press(|s: &mut State| s.open_submit());
+    if let Some(why) = why {
+        submit = submit.help(why);
+    }
+    submit.build(k).key("submit")
+}
+
+fn reviewed(review: &Review, k: &Kit) -> Option<El> {
+    let last = review.drafts.posted.last()?;
+    let verdict = match last.verdict {
+        ReviewVerdict::Approve => "Approved",
+        ReviewVerdict::RequestChanges => "Changes requested",
+        ReviewVerdict::Comment => "Commented",
+    };
+    let at = last.at.with_timezone(&Local).format("%H:%M");
+    let url = last.url.to_string();
+    let to = link(
+        format!("Reviewed · {verdict} {at}"),
+        k,
+        move |_: &mut State, tx: &mut Tx| {
+            // Only a web page opens, whatever the file says.
+            if url.starts_with("https:") {
+                tx.open_url(&url).ok();
+            }
+        },
+    );
+    Some(to.single_line().key("reviewed"))
 }
 
 fn title(review: &Review) -> String {

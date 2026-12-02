@@ -1,8 +1,13 @@
 use cicerone_app::guide::Source;
+use cicerone_app::schema::LineSpan;
+use cicerone_app::state::Panel;
 use rune::{Chrome, TitlebarAction};
+use serde_json::json;
 
 use crate::home::PR7;
-use crate::support::{Rt, element, home_fixture, rect, settle, tap, wait_shown, with_state};
+use crate::support::{
+    Fixture, Rt, element, home_fixture, open_section, rect, settle, tap, wait_shown, with_state,
+};
 
 /// Presses at (x, y) and moves past rune's drag threshold: what the press asks of the window.
 fn drag_from(rt: &mut Rt, x: f32, y: f32) -> Option<TitlebarAction> {
@@ -126,4 +131,40 @@ fn every_header_keeps_one_back_slot_and_moves_the_window() {
     settle(&mut rt);
     let after = with_state(&mut rt, |s| s.review_mut().auto_collapse);
     assert_eq!(after, !before, "a press on the label toggles the checkbox");
+}
+
+/// Saves a draft through the panel, as Save does, on `lines` of the open section.
+fn save_draft(rt: &mut Rt, lines: Vec<LineSpan>, body: &str) {
+    rt.update(|s, _| {
+        let review = s.review_mut();
+        let section = review.guide.id(review.reader.at).to_owned();
+        review.panel = Some(Panel::NewDraft { section, lines });
+        review.draft_text.replace_text(body);
+        s.save_draft();
+    });
+    settle(rt);
+}
+
+#[test]
+fn submit_review_counts_the_draft_comments_that_will_post_on_lines() {
+    let fixture = Fixture::new("submit_review_counts_the_draft_comments");
+    let mut rt = fixture.launch();
+    open_section(&mut rt, "connection-manager");
+    let label = |rt: &Rt| element(rt, "header/submit").and_then(|e| e.label);
+    assert_eq!(label(&rt).as_deref(), Some("Submit review"));
+
+    let line =
+        json!({"path": "src/net/ConnectionManager.ts", "side": "new", "start": 10, "end": 10});
+    save_draft(
+        &mut rt,
+        vec![serde_json::from_value(line).unwrap()],
+        "Why once?",
+    );
+    save_draft(
+        &mut rt,
+        Vec::new(),
+        "A draft whose lines changed goes into the summary",
+    );
+
+    assert_eq!(label(&rt).as_deref(), Some("Submit review · 1"));
 }

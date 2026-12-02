@@ -39,7 +39,7 @@ fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El 
         Screen::Overview => overview(review, k, cx),
         Screen::Reader => reader(s, k),
     };
-    let header = header(review, cx.titlebar_inset(), k);
+    let header = header(s, review, cx.titlebar_inset(), k);
     let body = row().w_full().grow(1.0).min_h(0.0);
     let body = match (&review.panel, review.screen) {
         (Some(panel), Screen::Reader) => {

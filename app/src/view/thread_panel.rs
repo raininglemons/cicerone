@@ -1,6 +1,7 @@
 use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, TextArea};
 
+use super::header::{NO_SESSION, WAITS};
 use super::reader::numbered;
 use crate::asks::{Ask, AskStatus, MAX_REQUEST, request_line};
 use crate::guide::threads::{Reply, exchanges, is_saved};
@@ -34,10 +35,42 @@ pub fn thread_panel(s: &State, w: f32, k: &Kit, _cx: &mut Cx<State>) -> El {
         Panel::Draft(_) | Panel::NewDraft { .. } => return panel,
     };
     let live = ask.is_some_and(Ask::is_live);
+    let waits = s.is_updating() || review.updated.is_some();
+    let foot = if review.has_session() {
+        composer(review, open, live, !s.can_send(), waits, k)
+    } else {
+        no_session(review.is_latest && !s.is_updating(), k)
+    };
     panel
         .child(head(review, open, thread, ask, k))
         .child(messages(review, open, thread, ask, w - 2.0 * PAD_X, k))
-        .child(composer(review, open, live, k))
+        .child(foot)
+}
+
+/// In the composer's place while the guide has no session: the messages stay readable.
+fn no_session(can_write: bool, k: &Kit) -> El {
+    let mut write = button("Write a new guide", Look::Plain, k).key("new-guide");
+    write = if can_write {
+        write.on_press_tx(|s: &mut State, tx: &mut Tx| s.write_new_guide(tx))
+    } else {
+        write.disabled(true).opacity(0.45)
+    };
+    row()
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .px(PAD_X)
+        .py(14.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
+        .child(
+            text(NO_SESSION)
+                .font(k.ty.text_small)
+                .color(k.c.text_muted)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(write)
 }
 
 fn head(review: &Review, open: &Panel, thread: Option<&Thread>, ask: Option<&Ask>, k: &Kit) -> El {
@@ -345,7 +378,7 @@ fn ask_again(k: &Kit) -> El {
         .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask_again(tx))
 }
 
-fn composer(review: &Review, open: &Panel, live: bool, k: &Kit) -> El {
+fn composer(review: &Review, open: &Panel, live: bool, blocked: bool, waits: bool, k: &Kit) -> El {
     let label = match open {
         Panel::Thread(_) => "Follow-up",
         _ => "Question",
@@ -364,6 +397,8 @@ fn composer(review: &Review, open: &Panel, live: bool, k: &Kit) -> El {
         text("Question too long")
             .key("too-long")
             .color(k.c.danger.fg)
+    } else if blocked && waits {
+        text(WAITS).color(k.c.text_muted)
     } else {
         text("⌘↩ to send").color(k.c.text_muted)
     };
@@ -371,6 +406,11 @@ fn composer(review: &Review, open: &Panel, live: bool, k: &Kit) -> El {
         button("Stop", Look::Stop, k)
             .key("stop")
             .on_press(|s: &mut State| s.stop())
+    } else if blocked {
+        button("Ask", Look::Primary, k)
+            .key("send")
+            .disabled(true)
+            .opacity(0.45)
     } else {
         button("Ask", Look::Primary, k)
             .key("send")

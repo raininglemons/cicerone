@@ -7,8 +7,8 @@ use crate::guide::threads::{Reply, exchanges};
 use crate::state::State;
 
 /// Where the code starts past the change bar and both line numbers, as fold rows indent.
-const INSET: f32 = 92.0;
-const CARD_H: f32 = 92.0;
+pub const INSET: f32 = 92.0;
+pub const CARD_H: f32 = 92.0;
 
 pub struct Glance<'a> {
     pub question: &'a str,
@@ -62,7 +62,11 @@ pub fn thread_card(s: &State, id: &str, k: &Kit) -> El {
         Reply::Queued => (
             "Queued",
             k.c.text_muted,
-            "behind another question",
+            if s.is_updating() {
+                "behind the guide update"
+            } else {
+                "behind another question"
+            },
             k.c.text_muted,
             accent,
             tint,

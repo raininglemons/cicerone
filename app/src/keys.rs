@@ -10,6 +10,7 @@ enum Command {
     Fragment { forward: bool },
     ToggleRead,
     Ask,
+    Draft,
     Overview { escape: bool },
 }
 
@@ -133,6 +134,10 @@ fn review_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             s.ask(tx);
             reading
         }
+        Command::Draft => {
+            s.draft(tx);
+            reading
+        }
         Command::Overview { escape: true } if reading && review.panel.is_some() => {
             review.panel = None;
             true
@@ -164,6 +169,7 @@ fn command(ev: &KeyEvent) -> Option<Command> {
         "[" => Some(Command::Fragment { forward: false }),
         "x" | "X" => Some(Command::ToggleRead),
         "a" | "A" => Some(Command::Ask),
+        "c" | "C" => Some(Command::Draft),
         "o" | "O" => Some(Command::Overview { escape: false }),
         _ => None,
     }

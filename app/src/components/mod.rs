@@ -10,7 +10,7 @@ mod tabs;
 mod thread_card;
 mod title_bar;
 
-pub use banner::banner;
+pub use banner::{banner, banner_with};
 pub use draft_card::draft_card;
 pub use fold::{fold_row, tag};
 pub use fragment_header::fragment_header;

@@ -2,6 +2,12 @@ use rune::{El, el, row, text};
 use rune_kit::{Kit, StateColors};
 
 pub fn banner(message: impl Into<String>, tone: StateColors, action: Option<El>, k: &Kit) -> El {
+    let message = text(message.into()).font(k.ty.body).color(tone.fg).wrap();
+    banner_with(message, tone, action.into_iter().collect())
+}
+
+/// A banner whose message is any element, such as a sentence holding links, with several actions.
+pub fn banner_with(message: El, tone: StateColors, actions: Vec<El>) -> El {
     row()
         .w_full()
         .gap(12.0)
@@ -18,14 +24,6 @@ pub fn banner(message: impl Into<String>, tone: StateColors, action: Option<El>,
                 .fill(tone.icon)
                 .a11y_hidden(),
         )
-        .child(
-            text(message.into())
-                .font(k.ty.body)
-                .color(tone.fg)
-                .wrap()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        )
-        .children(action)
+        .child(message.grow(1.0).shrink().min_w(0.0))
+        .children(actions)
 }

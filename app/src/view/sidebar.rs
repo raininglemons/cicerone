@@ -1,7 +1,7 @@
 use rune::{Cx, El, Tx, col, row, text};
 use rune_kit::{Kit, SegmentedControl, Sidebar, SidebarRow};
 
-use crate::components::ring;
+use crate::components::{pill, ring};
 use crate::guide::SectionRef;
 use crate::schema::{SectionRole, Strategy, TicketCheckVerdict};
 use crate::state::{Review, Screen, State};
@@ -24,7 +24,7 @@ pub fn sidebar(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
         .header(overview_row(review, k))
         .header(order(review, k))
         .footer(
-            text("J / K next / previous section · X mark fragment read · A ask")
+            text("J / K next / previous section · X mark fragment read · A ask · C comment")
                 .key("hint")
                 .font(k.ty.text_xsmall.lh(19.0))
                 .color(k.c.text_muted)
@@ -106,6 +106,12 @@ fn section_row(review: &Review, section: SectionRef, n: usize, k: &Kit) -> El {
     };
     let title = format!("{n} · {}", guide.title(section));
     let selected = review.screen == Screen::Reader && review.reader.at == section;
+    let changed = guide
+        .guide
+        .update
+        .as_ref()
+        .is_some_and(|u| u.changed_section_ids.iter().any(|c| c == id));
+    let changed = (changed && read < all).then(|| pill("Changed", k.c.warning, k).key("changed"));
     let lines = col()
         .grow(1.0)
         .min_w(0.0)
@@ -136,6 +142,7 @@ fn section_row(review: &Review, section: SectionRef, n: usize, k: &Kit) -> El {
         .radius(8.0)
         .child(ring(section, progress, k).key(format!("section-tick-{id}")))
         .child(lines)
+        .children(changed)
         .label(format!("{title}, {detail}"))
         .focus_selected(selected)
         .on_press_tx(move |s: &mut State, tx: &mut Tx| s.review_mut().open(section, tx))

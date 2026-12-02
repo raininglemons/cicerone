@@ -1,6 +1,7 @@
 use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, Card, ControlSize, Kit, Markdown, MarkdownStyle, ScrollBar};
 
+use super::reader::numbered;
 use crate::components::{link, markdown_text, pill};
 use crate::schema::{LineSpan, Strategy, TicketCheck, TicketCheckVerdict};
 use crate::state::{Review, State};
@@ -13,6 +14,7 @@ pub fn overview(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
         .px(40.0)
         .py(26.0)
         .gap(22.0)
+        .children(updated(review, k))
         .child(summary(review, k))
         .child(ordering(review, k))
         .children(ticket_check(review, k));
@@ -40,6 +42,104 @@ fn summary(review: &Review, k: &Kit) -> El {
                 .build(k)
                 .key("summary"),
         )
+}
+
+fn updated(review: &Review, k: &Kit) -> Option<El> {
+    let update = review.guide.guide.update.as_ref()?;
+    let (from, to) = (&update.from_head, &review.guide.guide.change_head);
+    let head = format!("Updated from {} to {}.", short(from), short(to));
+    let mut changed: Vec<(usize, &str)> = update
+        .changed_section_ids
+        .iter()
+        .filter_map(|id| Some((numbered(review, id)?.1, id.as_str())))
+        .collect();
+    changed.sort();
+    let links = changed.into_iter().map(|(n, id)| {
+        let section = numbered(review, id).map(|(at, _)| at);
+        let title = section.map_or(id, |at| review.guide.title(at));
+        link(
+            format!("§{n} {title}"),
+            k,
+            move |s: &mut State, tx: &mut Tx| {
+                if let Some(at) = section {
+                    s.review_mut().open(at, tx);
+                }
+            },
+        )
+        .font(k.ty.body)
+        .key(format!("changed-{id}"))
+    });
+    let links: Vec<El> = links.collect();
+    let mut card = col()
+        .key("updated")
+        .w_full()
+        .gap(8.0)
+        .px(16.0)
+        .py(14.0)
+        .radius(10.0)
+        .fill(k.c.layer_02)
+        .border(1.0, k.c.border_muted)
+        .child(text(head).font(strong(k.ty.body)).color(k.c.text_base));
+    card = if links.is_empty() {
+        card.child(
+            text("No section changed.")
+                .font(k.ty.body)
+                .color(k.c.text_weak),
+        )
+    } else {
+        card.child(col().gap(4.0).children(links))
+    };
+    Some(card.children(lost(review, k)))
+}
+
+/// "1 draft comment and 1 question lost their lines; …", for the notes a carry left without lines.
+fn lost(review: &Review, k: &Kit) -> Option<El> {
+    let drafts = review
+        .drafts
+        .draft
+        .comments
+        .iter()
+        .filter(|d| d.lines.is_empty() && d.origin.is_some())
+        .count();
+    let questions = review
+        .threads
+        .values()
+        .filter(|t| t.lines.is_empty() && t.origin.is_some())
+        .count();
+    let count = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let parts: Vec<String> = [
+        count(drafts, "draft comment", "draft comments"),
+        count(questions, "question", "questions"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let listed = if drafts + questions == 1 {
+        "lost its lines; it is listed in its section"
+    } else {
+        "lost their lines; they are listed in their sections"
+    };
+    let submit = if drafts > 0 {
+        " and under Submit review"
+    } else {
+        ""
+    };
+    let line = format!("{} {listed}{submit}.", parts.join(" and "));
+    Some(
+        text(line)
+            .key("lost")
+            .font(k.ty.body.lh(21.0))
+            .color(k.c.text_weak)
+            .wrap()
+            .w_full(),
+    )
 }
 
 fn ordering(review: &Review, k: &Kit) -> El {
@@ -212,6 +312,17 @@ fn heading(label: &str, size: f32, k: &Kit) -> El {
         ..k.ty.body
     };
     text(label).font(font).color(k.c.text_base)
+}
+
+fn strong(font: TextStyle) -> TextStyle {
+    TextStyle {
+        weight: 600.0,
+        ..font
+    }
+}
+
+fn short(sha: &str) -> &str {
+    sha.get(..7).unwrap_or(sha)
 }
 
 fn strategy_name(strategy: Strategy) -> &'static str {

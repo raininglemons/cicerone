@@ -1,13 +1,14 @@
-use rune::{Cursor, El, TextStyle, Tx, col, memo, row, text};
+use rune::{Cursor, El, TextStyle, Tx, col, el, memo, row, text};
 use rune_kit::diff::DiffView;
 use rune_kit::{Button, Kit, Markdown, MarkdownStyle};
 
 use crate::components::{
-    fold_row, fragment_header, glance, link, markdown_text, pill, tag, thread_card,
+    banner, draft_card, fold_row, fragment_header, glance, link, markdown_text, pill, tag,
+    thread_card,
 };
 use crate::guide::SectionRef;
 use crate::guide::threads::Reply;
-use crate::schema::{Section, SectionRole, ToolSection};
+use crate::schema::{LineSpan, LineSpanSide, Section, SectionRole, ToolSection};
 use crate::state::{COMPOSER, NOTES, Panel, Review, State};
 
 /// Takes the whole state: `DiffView` reads and writes `reader.diff` through it.
@@ -21,9 +22,14 @@ pub fn reader(s: &State, k: &Kit) -> El {
     .file_header(move |s: &State, file, _| fragment_header(s.review(), file, &kit))
     .fold_content(move |s: &State, file, gap, _| fold_row(s.review(), file, gap, &fold_kit))
     .line_style(|s: &State, file, at| s.review().line_style(file, at))
-    .annotation(move |s: &State, a| match a.id.strip_prefix("thread-") {
-        Some(id) => thread_card(s, id, &note_kit),
-        None => tag(s.review(), a, &note_kit),
+    .annotation(move |s: &State, a| {
+        if let Some(id) = a.id.strip_prefix("thread-") {
+            thread_card(s, id, &note_kit)
+        } else if let Some(id) = a.id.strip_prefix("draft-") {
+            draft_card(s, id, &note_kit)
+        } else {
+            tag(s.review(), a, &note_kit)
+        }
     })
     .leading(move |s: &State| notes(s, &notes_kit))
     .scroll_bar(true)
@@ -83,12 +89,15 @@ fn notes(s: &State, k: &Kit) -> El {
     let review = s.review();
     let at = review.reader.at;
     let threads = section_threads(s);
-    memo(NOTES, (at, &threads), || {
+    let drafts = section_drafts(review);
+    let guide = (&review.guide_dir, review.guide.guide.generated_at);
+    memo(NOTES, (guide, at, &threads, &drafts), || {
         let body = match at {
             SectionRef::Guide(i) => guide_body(&review.guide.guide.sections[i], k),
             SectionRef::Tool(tool) => prose(explanation(tool), k).key("explanation"),
         };
-        let questions = (!threads.is_empty()).then(|| questions(&threads, k));
+        let listed =
+            (!threads.is_empty() || !drafts.is_empty()).then(|| notes_card(&threads, &drafts, k));
         col()
             .key(NOTES)
             .w_full()
@@ -96,26 +105,150 @@ fn notes(s: &State, k: &Kit) -> El {
             .pt(18.0)
             .pb(22.0)
             .gap(18.0)
+            .children(stale_notice(review, k))
             .child(body)
-            .children(questions)
+            .children(listed)
     })
+}
+
+fn stale_notice(review: &Review, k: &Kit) -> Option<El> {
+    let id = review.guide.id(review.reader.at);
+    let guide = &review.guide.guide;
+    if !guide.stale_section_ids.iter().any(|s| s == id) {
+        return None;
+    }
+    let head = short(&guide.change_head);
+    let message =
+        format!("This section’s lines changed at {head} and its explanation was not rewritten.");
+    Some(banner(message, k.c.warning, None, k).key("stale-notice"))
 }
 
 /// Each thread with no card in the diff: its id, latest question and how it stands.
 fn section_threads(s: &State) -> Vec<(String, String, String)> {
-    let ids = s.review().section_threads();
+    let review = s.review();
+    let ids = review.section_threads();
     let rows = ids.into_iter().filter_map(|id| {
         let at = glance(s, id)?;
-        let status = match at.reply {
-            Reply::Answer(_) => format!("{} messages", at.messages),
-            Reply::Queued => "queued".to_owned(),
-            Reply::Answering { .. } => "answering…".to_owned(),
-            Reply::Unanswered => "no answer".to_owned(),
-            Reply::Failed(_) => "failed".to_owned(),
+        let thread = review.threads.get(id);
+        let lost = thread.and_then(|t| t.origin.as_ref().filter(|_| t.lines.is_empty()));
+        let status = match (lost, at.reply) {
+            (Some(origin), _) => format!(
+                "asked at {} on {}, since changed",
+                short(&origin.head_sha),
+                place(&origin.lines)
+            ),
+            (None, Reply::Answer(_)) => format!("{} messages", at.messages),
+            (None, Reply::Queued) => "queued".to_owned(),
+            (None, Reply::Answering { .. }) => "answering…".to_owned(),
+            (None, Reply::Unanswered) => "no answer".to_owned(),
+            (None, Reply::Failed(_)) => "failed".to_owned(),
         };
         Some((id.to_owned(), at.question.to_owned(), status))
     });
     rows.collect()
+}
+
+/// Each draft with no card: one whose lines changed, or one on lines in a fold.
+fn section_drafts(review: &Review) -> Vec<(String, String, String)> {
+    let ids = review.section_drafts();
+    let rows = ids.into_iter().filter_map(|id| {
+        let draft = review.drafts.get(id)?;
+        let first = draft.body.lines().map(str::trim).find(|l| !l.is_empty());
+        let status = match &draft.origin {
+            Some(origin) if draft.lines.is_empty() => format!(
+                "written at {} on {}, since changed",
+                short(&origin.head_sha),
+                place(&origin.lines)
+            ),
+            _ => format!("on {}", place(&draft.lines)),
+        };
+        Some((id.to_owned(), first.unwrap_or_default().to_owned(), status))
+    });
+    rows.collect()
+}
+
+fn place(lines: &[LineSpan]) -> String {
+    let Some(first) = lines.first() else {
+        return String::new();
+    };
+    let name = first.path.rsplit('/').next().unwrap_or_default();
+    let spans: Vec<String> = lines
+        .iter()
+        .map(|span| {
+            let range = if span.start == span.end {
+                span.start.to_string()
+            } else {
+                format!("{}–{}", span.start, span.end)
+            };
+            match span.side {
+                LineSpanSide::New => range,
+                LineSpanSide::Old => format!("old {range}"),
+            }
+        })
+        .collect();
+    format!("{name} {}", spans.join(" · "))
+}
+
+fn notes_card(
+    threads: &[(String, String, String)],
+    drafts: &[(String, String, String)],
+    k: &Kit,
+) -> El {
+    let questions = (!threads.is_empty()).then(|| questions(threads, k));
+    let rule = (!threads.is_empty() && !drafts.is_empty())
+        .then(|| el().w_full().h(1.0).fill(k.c.border_muted));
+    let drafts = (!drafts.is_empty()).then(|| {
+        let rows = drafts.iter().map(|(id, body, status)| {
+            let open = id.clone();
+            note_row(format!("draft-{id}"), "body", body, status, k)
+                .on_press_tx(move |s: &mut State, tx: &mut Tx| s.open_draft(&open, tx))
+        });
+        col()
+            .key("section-drafts")
+            .w_full()
+            .gap(10.0)
+            .child(
+                text("Draft comments without a line")
+                    .font(strong(k.ty.body))
+                    .color(k.c.text_base),
+            )
+            .children(rows.map(|row| k.interactive(row)))
+    });
+    col()
+        .w_full()
+        .gap(10.0)
+        .px(16.0)
+        .py(14.0)
+        .radius(10.0)
+        .border(1.0, k.c.border_muted)
+        .fill(k.c.layer_01)
+        .children(questions)
+        .children(rule)
+        .children(drafts)
+}
+
+fn note_row(key: String, what: &str, words: &str, status: &str, k: &Kit) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .gap(10.0)
+        .px(10.0)
+        .py(8.0)
+        .radius(8.0)
+        .fill(k.c.layer_02)
+        .items_center()
+        .cursor(Cursor::Pointer)
+        .role("link")
+        .child(
+            text(words.to_owned())
+                .key(what.to_owned())
+                .font(k.ty.body)
+                .color(k.c.text_weak)
+                .truncate()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(muted(status.to_owned(), k).key("status"))
 }
 
 fn questions(threads: &[(String, String, String)], k: &Kit) -> El {
@@ -134,17 +267,13 @@ fn questions(threads: &[(String, String, String)], k: &Kit) -> El {
         })
         .build(k)
         .key("ask-section");
-    let title = TextStyle {
-        weight: 600.0,
-        ..k.ty.body
-    };
     let head = row()
         .w_full()
         .gap(10.0)
         .items_center()
         .child(
             text("Questions on this section")
-                .font(title)
+                .font(strong(k.ty.body))
                 .color(k.c.text_base),
         )
         .child(muted(format!("{} {noun}", threads.len()), k))
@@ -152,39 +281,14 @@ fn questions(threads: &[(String, String, String)], k: &Kit) -> El {
         .child(ask);
     let rows = threads.iter().map(|(id, question, status)| {
         let open = id.clone();
-        let line = row()
-            .key(format!("thread-{id}"))
-            .w_full()
-            .gap(10.0)
-            .px(10.0)
-            .py(8.0)
-            .radius(8.0)
-            .fill(k.c.layer_02)
-            .items_center()
-            .cursor(Cursor::Pointer)
-            .role("link")
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| s.open_thread(&open, tx))
-            .child(
-                text(question.clone())
-                    .key("question")
-                    .font(k.ty.body)
-                    .color(k.c.text_weak)
-                    .truncate()
-                    .grow(1.0)
-                    .min_w(0.0),
-            )
-            .child(muted(status.clone(), k).key("status"));
+        let line = note_row(format!("thread-{id}"), "question", question, status, k)
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| s.open_thread(&open, tx));
         k.interactive(line)
     });
     col()
         .key("section-threads")
         .w_full()
         .gap(10.0)
-        .px(16.0)
-        .py(14.0)
-        .radius(10.0)
-        .border(1.0, k.c.border_muted)
-        .fill(k.c.layer_01)
         .child(head)
         .children(rows)
 }
@@ -288,6 +392,17 @@ fn role_name(role: SectionRole) -> &'static str {
         SectionRole::Test => "Test",
         SectionRole::Generated => "Generated",
     }
+}
+
+fn strong(font: TextStyle) -> TextStyle {
+    TextStyle {
+        weight: 600.0,
+        ..font
+    }
+}
+
+fn short(sha: &str) -> &str {
+    sha.get(..7).unwrap_or(sha)
 }
 
 fn caption(label: &str, k: &Kit) -> El {

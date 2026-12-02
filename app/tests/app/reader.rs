@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::support::{
     Fixture, Rt, Tick, added_row, element, flush, holds, is_above_diff, is_shown, open_section,
-    press, read_tick, rect, reveal_fragment, reveal_new_line, shows_lines, tap, text, tick,
+    press, read_tick, rect, reveal_fragment, reveal_new_line, settle, shows_lines, tap, text, tick,
     tick_fragment, wheel_diff,
 };
 
@@ -268,4 +268,35 @@ fn a_line_shows_its_own_text_after_the_section_before_showed_that_line_number() 
     let row = text(&rt, &added_row(0, 2));
     assert!(holds(&row, "export const second = x;"), "{row}");
     assert!(!holds(&row, "first"), "{row}");
+}
+
+#[test]
+fn a_guide_written_again_shows_its_own_notes_in_the_same_section() {
+    let fixture = Fixture::new("a_guide_written_again_shows_its_own_notes");
+    let mut rt = fixture.launch();
+    open_section(&mut rt, "connection-manager");
+
+    fixture.edit_guide(|guide| {
+        guide["generatedAt"] = Value::from("2026-12-02T21:40:00.000Z");
+        let sections = guide["sections"].as_array_mut().unwrap();
+        let manager = sections
+            .iter_mut()
+            .find(|s| s["id"] == "connection-manager");
+        manager.unwrap()["why"] = Value::from("Written again by a new session.");
+    });
+    rt.update(|s, tx| {
+        let review = s.review_mut();
+        review.updated = Some(review.guide_dir.clone());
+        s.open_updated(tx);
+    });
+    settle(&mut rt);
+
+    assert_eq!(
+        text(&rt, "section-title"),
+        fixture.section_title("connection-manager")
+    );
+    assert!(holds(
+        &text(&rt, "section-notes/why"),
+        "Written again by a new session."
+    ));
 }
