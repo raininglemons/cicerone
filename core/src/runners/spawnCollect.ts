@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { ErrorCode } from '../schema/Event.js';
-import { track } from './children.js';
+import { signal, track } from './children.js';
 
 export type Collected = { exitCode: number; stdout: string; stderr: string };
 
@@ -14,8 +14,8 @@ export function spawnCollect(
   return new Promise((resolve, reject) => {
     const child =
       stdin === undefined
-        ? spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-        : spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+        ? spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+        : spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     track(child);
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
@@ -33,7 +33,7 @@ export function spawnCollect(
         ? undefined
         : setTimeout(() => {
             isTimedOut = true;
-            child.kill();
+            signal(child, 'SIGTERM');
           }, timeoutMs);
 
     child.on('error', (error) => {

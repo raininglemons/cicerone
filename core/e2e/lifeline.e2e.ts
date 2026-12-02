@@ -3,10 +3,12 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildFixture, PR_URL, type Fixture } from './harness/buildFixture.js';
+import { isRunning, killLeaked } from './harness/isRunning.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 import type { FakeCall, RunOptions } from './harness/runWithFakes.js';
 
 const changeDir = (home: string) => join(home, 'guides', 'raininglemons__cicerone', 'pr-7');
+const QUIT_BUDGET_MS = 2000;
 
 let fixture: Fixture;
 const leaked: number[] = [];
@@ -16,11 +18,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  for (const pid of leaked.splice(0)) {
-    if (isAlive(pid)) {
-      process.kill(pid, 'SIGKILL');
-    }
-  }
+  killLeaked(leaked.splice(0));
 });
 
 function generate(args: string[], scenario: string, stdin: NonNullable<RunOptions['stdin']>) {
@@ -30,15 +28,6 @@ function generate(args: string[], scenario: string, stdin: NonNullable<RunOption
     cwd: fixture.repoDir,
     stdin
   });
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function closeOnceClaudeRuns(calls: () => Promise<FakeCall[]>): Promise<string> {
@@ -67,7 +56,24 @@ describe('generate --lifeline', () => {
     expect(run.events.at(-1)).toMatchObject({ kind: 'error', code: 'cancelled' });
     expect(run.events.filter((event) => event.kind === 'done')).toEqual([]);
     expect(existsSync(guideJson(run))).toBe(false);
-    expect(claude.map((call) => isAlive(call.pid))).toEqual([false]);
+    expect(claude.map((call) => isRunning(call.pid))).toEqual([false]);
+  });
+
+  it("an agent that ignores SIGTERM is killed, and cicerone exits 9 inside the app's quit budget", async () => {
+    let closedAt = 0;
+    const run = await generate(['--lifeline'], 'generate-hang/ignore-term', async (calls) => {
+      const text = await closeOnceClaudeRuns(calls);
+      closedAt = Date.now();
+      return text;
+    });
+    const exitedIn = Date.now() - closedAt;
+    const claude = run.calls.filter((call) => call.tool === 'claude');
+    leaked.push(...claude.map((call) => call.pid));
+
+    expect(run.exitCode, `stdout: ${run.stdout}\nstderr: ${run.stderr}`).toBe(9);
+    expect(run.events.at(-1)).toMatchObject({ kind: 'error', code: 'cancelled' });
+    expect(exitedIn).toBeLessThan(QUIT_BUDGET_MS);
+    expect(claude.map((call) => isRunning(call.pid))).toEqual([false]);
   });
 
   it('with stdin held open, a generation completes and exits', async () => {

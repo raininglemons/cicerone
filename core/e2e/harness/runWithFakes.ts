@@ -19,7 +19,8 @@ const FakeCall = z.strictObject({
   stdin: z.string(),
   matched: z.int().nullable(),
   exitCode: z.int(),
-  pid: z.int()
+  pid: z.int(),
+  childPid: z.int().optional()
 });
 export type FakeCall = z.infer<typeof FakeCall>;
 

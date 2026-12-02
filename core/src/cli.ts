@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { constants } from 'node:os';
 import type { Writable } from 'node:stream';
 import { CiceroneError } from './errors/CiceroneError.js';
 import { exitCode } from './errors/exitCode.js';
@@ -105,6 +106,13 @@ function untilCancelled(run: () => Promise<void>): Promise<void> {
 function flush(stream: Writable): Promise<void> {
   return new Promise((resolve) => {
     stream.write('', () => resolve());
+  });
+}
+
+// Tracked children run in their own process group, so a terminal's Ctrl-C reaches only cicerone.
+for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  process.once(name, () => {
+    void terminateAll().then(() => process.exit(128 + constants.signals[name]));
   });
 }
 

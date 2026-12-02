@@ -1,11 +1,14 @@
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { basename, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildFixture, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { git } from './harness/git.js';
+import { isRunning, killLeaked } from './harness/isRunning.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
+import type { FakeCall } from './harness/runWithFakes.js';
 
 const REPO = 'raininglemons/cicerone';
 const ORIGIN_URL = `https://github.com/${REPO}.git`;
@@ -16,10 +19,15 @@ const worktreeDir = (home: string) => join(home, 'worktrees', 'raininglemons__ci
 
 let fixture: Fixture;
 let elsewhere: string;
+const leaked: number[] = [];
 
 beforeEach(async () => {
   fixture = await buildFixture();
   elsewhere = await mkdtemp(join(tmpdir(), 'cicerone-elsewhere-'));
+});
+
+afterEach(() => {
+  killLeaked(leaked.splice(0));
 });
 
 function cicerone(
@@ -33,13 +41,23 @@ function expectSuccess(run: CiceroneRun) {
   expect(run.exitCode, `stdout: ${run.stdout}\nstderr: ${run.stderr}`).toBe(0);
 }
 
-const cloneCalls = (run: CiceroneRun) =>
-  run.calls.filter(
-    (call) => call.tool === 'gh' && call.argv.slice(0, 2).join(' ') === 'repo clone'
-  );
+const cloneCalls = (run: CiceroneRun) => run.calls.filter(isClone);
 
 const stages = (run: CiceroneRun) =>
   run.events.flatMap((event) => (event.kind === 'progress' ? [event.stage] : []));
+
+const isClone = (call: FakeCall) =>
+  call.tool === 'gh' && call.argv.slice(0, 2).join(' ') === 'repo clone';
+
+async function closeOnceCloning(calls: () => Promise<FakeCall[]>): Promise<string> {
+  for (let tries = 0; tries < 400; tries += 1) {
+    if ((await calls().catch(() => [])).some(isClone)) {
+      return '';
+    }
+    await sleep(50);
+  }
+  return '';
+}
 
 async function owningClone(home: string): Promise<string> {
   const common = await git(worktreeDir(home), [
@@ -148,5 +166,32 @@ describe('managed clone', () => {
     expect(await owningClone(run.home)).toBe(join(await realpath(fixture.repoDir), '.git'));
     expect(cloneCalls(run)).toEqual([]);
     expect(existsSync(reposDir(run.home))).toBe(false);
+  });
+
+  it('a cancelled clone stops gh and what gh started, and the next clone sweeps its temp dir', async () => {
+    const cancelled = await runCicerone(['generate', PR_URL, '--events', '--lifeline'], {
+      scenario: 'generate-clone/hang',
+      vars: fixture.vars,
+      cwd: elsewhere,
+      stdin: closeOnceCloning
+    });
+    const [clone] = cloneCalls(cancelled);
+    const pids = [clone?.pid, clone?.childPid].filter((pid) => pid !== undefined);
+    leaked.push(...pids);
+
+    expect(cancelled.exitCode, `stderr: ${cancelled.stderr}`).toBe(9);
+    expect(pids.map(isRunning)).toEqual([false, false]);
+    expect(await readdir(reposDir(cancelled.home))).toEqual([basename(clone?.argv[3] ?? '')]);
+
+    const live = `.acme__live-${process.pid}-abcdef`;
+    await mkdir(join(reposDir(cancelled.home), live));
+    const next = await cicerone('gather', {
+      scenario: 'generate-clone',
+      cwd: elsewhere,
+      home: cancelled.home
+    });
+    expectSuccess(next);
+
+    expect((await readdir(reposDir(next.home))).sort()).toEqual([live, 'raininglemons__cicerone']);
   });
 });

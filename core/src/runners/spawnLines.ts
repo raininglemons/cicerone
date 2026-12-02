@@ -11,7 +11,7 @@ export function spawnLines(
   args: string[],
   { cwd, stdin }: { cwd: string; stdin: string }
 ): { lines: AsyncIterable<string>; exit: Promise<LineExit> } {
-  const child = spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(cmd, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
   track(child);
   child.stdin.on('error', () => {});
   child.stdin.end(stdin);

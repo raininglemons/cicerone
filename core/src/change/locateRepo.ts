@@ -29,7 +29,7 @@ export async function locateRepo(
   }
 
   const repo = `${target.owner}/${target.repo}`;
-  const isOfRepo = (clone: Clone) => clone.originRepo?.toLowerCase() === repo.toLowerCase();
+  const isOfRepo = (clone: Clone) => clone.originRepo === repo;
   const explicit = async (dir: string, fix: string) => {
     const clone = await requireClone(dir, fix);
     if (!isOfRepo(clone)) {
@@ -52,11 +52,9 @@ export async function locateRepo(
   if (owning !== null) {
     return { dir: owning, repo };
   }
-  const configured = Object.entries(repos).find(
-    ([key]) => key.toLowerCase() === repo.toLowerCase()
-  );
-  if (configured) {
-    return explicit(configured[1], `fix repos["${configured[0]}"] in config.json`);
+  const configured = repos[repo];
+  if (configured !== undefined) {
+    return explicit(configured, `fix repos["${repo}"] in config.json`);
   }
   return { dir: await managedClone(target.owner, target.repo, emit), repo };
 }
@@ -101,5 +99,5 @@ async function readClone(start: string): Promise<Clone | null> {
     await runGit(['config', '--default', '', '--get', 'remote.origin.url'], { cwd: dir })
   ).trim();
   const remote = GITHUB_HTTPS.exec(origin) ?? SSH_REMOTE.exec(origin);
-  return { dir, origin, originRepo: remote ? `${remote[1]}/${remote[2]}` : null };
+  return { dir, origin, originRepo: remote ? `${remote[1]}/${remote[2]}`.toLowerCase() : null };
 }

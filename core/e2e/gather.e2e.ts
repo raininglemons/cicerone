@@ -297,6 +297,30 @@ describe('gather', () => {
     expect(message).toContain(`remove ${worktreeDir(first.home)}`);
   });
 
+  it('lower-cases the owner and repo of a PR URL, so the guide lands in the one directory', async () => {
+    const run = await gather(['https://github.com/Raininglemons/Cicerone/pull/7']);
+    expectSuccess(run);
+
+    expect(await readdir(join(run.home, 'guides'))).toEqual(['raininglemons__cicerone']);
+    expect((await readChange(headDir(run))).source).toMatchObject({
+      repo: 'raininglemons/cicerone',
+      number: 7
+    });
+  });
+
+  it("lower-cases the origin's owner and repo for a range", async () => {
+    await git(fixture.repoDir, [
+      'remote',
+      'set-url',
+      'origin',
+      'https://github.com/Raininglemons/Cicerone.git'
+    ]);
+    const run = await gather([`main..${HEAD_REF}`]);
+    expectSuccess(run);
+
+    expect(await readdir(join(run.home, 'guides'))).toEqual(['raininglemons__cicerone']);
+  });
+
   it('takes the linked GitHub issue when no flag is given', async () => {
     const run = await gather([PR_URL]);
     expectSuccess(run);

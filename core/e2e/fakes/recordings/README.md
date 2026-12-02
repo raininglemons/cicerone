@@ -85,6 +85,14 @@ The GuideDraft replies are hand-built for the singleton fixture on the stream sh
 
 - `claude` start → `files/start.jsonl`, `hang: true`: the `system/init` line only, then the fake sleeps until it is signalled (60 s at most), so only a cancel ends the run.
 
+## generate-hang/ignore-term
+
+- `generate-hang`'s recordings, with `ignoreTerm: true` on the `claude` start: the fake ignores SIGTERM, so only SIGKILL ends it.
+
+## generate-clone/hang
+
+- `gh repo clone raininglemons/cicerone <dir> -- --filter=blob:none --no-checkout` → `generate-clone`'s clone into `<dir>`, then `hang: true` with `grandchild: true`: the fake starts a child that ignores SIGTERM (logged as `childPid`), standing for the `git` that `gh repo clone` runs, and sleeps until signalled. Nothing after the clone is recorded.
+
 ## prs-\* (shared)
 
 Every `prs-*` scenario answers `cicerone prs --json` with `config.watchedRepos` set to `raininglemons/cicerone` and `acme/gone`, and every listing reply is `prs-lists`'s. `prsFailures.e2e.ts` runs `prs-lists` first, so each failure scenario is seen keeping the cached rows.
@@ -118,7 +126,7 @@ Three lists that overlap, for `prs.e2e.ts`; each reply is in the shape the call'
 
 - `gh api repos/acme/gone/pulls?state=open…` → exit 1, `gh: Not Found (HTTP 404)`: Watched is `not-found` naming `acme/gone`, while `raininglemons/cicerone`'s rows stay fresh.
 - `gh api repos/acme/gone/pulls/2` → the same 404, for a guide copied to `acme/gone#2`: its row stays with `state: unknown`.
-- Both searches and the `raininglemons/cicerone` listing → `prs-lists`'s replies. No detail call is recorded: the test runs it after `prs-lists`, so every listed PR's `updatedAt` is cached.
+- Both searches → `prs-lists`'s replies; the `raininglemons/cicerone` listing → `prs-lists`'s with #9 retitled `…, renamed`, so a fresh row is told from a cached one. No detail call is recorded: the test runs it after `prs-lists`, so every listed PR's `updatedAt` is cached.
 
 ## doctor-\* (shared)
 

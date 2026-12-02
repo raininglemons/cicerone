@@ -14,8 +14,8 @@ export function parseTarget(arg: string): Target {
   if (pr) {
     return {
       kind: ChangeSourceKind.PR,
-      owner: pr[1] ?? '',
-      repo: pr[2] ?? '',
+      owner: (pr[1] ?? '').toLowerCase(),
+      repo: (pr[2] ?? '').toLowerCase(),
       number: Number(pr[3])
     };
   }

@@ -1,0 +1,18 @@
+[
+  {
+    "argv": [
+      "repo",
+      "clone",
+      "raininglemons/cicerone",
+      "*",
+      "--",
+      "--filter=blob:none",
+      "--no-checkout"
+    ],
+    "cloneFrom": "{{repoDir}}",
+    "stderr": "",
+    "exitCode": 0,
+    "hang": true,
+    "grandchild": true
+  }
+]

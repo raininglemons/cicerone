@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers';
@@ -8,8 +8,11 @@ const UNRECORDED = 97;
 const HANG_LIMIT_MS = 60_000;
 const [tool, ...argv] = process.argv.slice(2);
 
-function logCall(stdin, matched, exitCode) {
+function logCall(stdin, matched, exitCode, childPid) {
   const call = { tool, argv, cwd: process.cwd(), stdin, matched, exitCode, pid: process.pid };
+  if (childPid !== undefined) {
+    call.childPid = childPid;
+  }
   appendFileSync(requireEnv('FAKE_LOG'), JSON.stringify(call) + '\n');
 }
 
@@ -101,7 +104,20 @@ function cloneInto(from, callArgv) {
   }
 }
 
-function main() {
+function startGrandchild() {
+  const script = `process.on('SIGTERM', () => {}); process.stdout.write('ready'); setTimeout(() => {}, ${HANG_LIMIT_MS});`;
+  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'] });
+  // Logged only once it ignores SIGTERM, so a test that cancels on seeing the call never races it.
+  return new Promise((resolve) => {
+    child.stdout.once('data', () => {
+      child.stdout.destroy();
+      child.unref();
+      resolve(child.pid);
+    });
+  });
+}
+
+async function main() {
   const scenario = requireEnv('FAKE_SCENARIO');
   const logPath = requireEnv('FAKE_LOG');
   const vars = JSON.parse(readFileSync(requireEnv('FAKE_VARS'), 'utf8'));
@@ -128,8 +144,19 @@ function main() {
     return;
   }
 
-  const { stderr = '', exitCode = 0, cloneFrom, hang = false } = recordings[matched];
-  logCall(stdin, matched, exitCode);
+  const {
+    stderr = '',
+    exitCode = 0,
+    cloneFrom,
+    hang = false,
+    ignoreTerm = false,
+    grandchild = false
+  } = recordings[matched];
+  if (ignoreTerm) {
+    process.on('SIGTERM', () => {});
+  }
+  const childPid = grandchild ? await startGrandchild() : undefined;
+  logCall(stdin, matched, exitCode, childPid);
   if (cloneFrom !== undefined) {
     cloneInto(substitute(cloneFrom, vars, argv), argv);
   }
@@ -142,4 +169,4 @@ function main() {
   }
 }
 
-main();
+await main();

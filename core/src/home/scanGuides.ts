@@ -56,10 +56,11 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
         `latest.json names ${latest.headSha}, which has no change.json or guide.json`
       );
     }
+    const source = { ...change.source, repo: change.source.repo.toLowerCase() };
     const lines = change.files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
     return {
-      id: rowId(change.source),
-      source: change.source,
+      id: rowId(source),
+      source,
       title: change.title,
       files: change.files.length,
       additions: lines.filter((line) => line.kind === DiffLineKind.ADD).length,

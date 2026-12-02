@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ChangeSet } from '../src/schema/ChangeSet.js';
 import { EventKind } from '../src/schema/Event.js';
 import { Guide } from '../src/schema/Guide.js';
 import { HomeData, HomeList } from '../src/schema/HomeData.js';
@@ -127,6 +128,32 @@ describe('cicerone prs', () => {
 
     const cache = JSON.parse(await readFile(join(home, 'cache', 'home.json'), 'utf8'));
     expect(cache).toEqual(JSON.parse(run.stdout));
+  });
+
+  it('gives one row per PR when a watched repo or a guide names the repo in another case', async () => {
+    const guideDir = await generate();
+    const changePath = join(guideDir, 'change.json');
+    const change = ChangeSet.parse(JSON.parse(await readFile(changePath, 'utf8')));
+    await writeFile(
+      changePath,
+      JSON.stringify({ ...change, source: { ...change.source, repo: 'Raininglemons/Cicerone' } })
+    );
+    await writeFile(
+      join(home, 'config.json'),
+      JSON.stringify({ watchedRepos: ['Raininglemons/Cicerone', 'acme/gone'] })
+    );
+
+    const data = homeData(await prs());
+
+    expect(data.rows.map((candidate) => candidate.id).sort()).toEqual(
+      [...new Set(Object.values(LISTED).flat())].sort()
+    );
+    expect(row(data, FIXTURE_PR)).toMatchObject({
+      lists: [HomeList.REVIEW_REQUESTED, HomeList.WATCHED],
+      source: { repo: 'raininglemons/cicerone' },
+      guide: { dir: guideDir }
+    });
+    expect(data.watchedRepos).toEqual(['raininglemons/cicerone', 'acme/gone']);
   });
 
   it('joins the guide generate wrote, and counts commits behind a moved head', async () => {

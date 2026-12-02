@@ -121,6 +121,22 @@ describe('cicerone prs when gh fails', () => {
     }
   });
 
+  it("prs-watched-404: the healthy repo's rows are fresh while the missing repo's stay cached", async () => {
+    const before = homeData(await prs('prs-lists'));
+    const after = homeData(await prs('prs-watched-404'));
+    const titleOf = (data: HomeData, id: string) => data.rows.find((row) => row.id === id)?.title;
+
+    expect(titleOf(before, 'raininglemons__cicerone/pr-9')).toBe(
+      'Draft: retry budget for the sync worker'
+    );
+    expect(titleOf(after, 'raininglemons__cicerone/pr-9')).toBe(
+      'Draft: retry budget for the sync worker, renamed'
+    );
+    expect(after.rows.find((row) => row.id === 'acme__gone/pr-4')).toEqual(
+      before.rows.find((row) => row.id === 'acme__gone/pr-4')
+    );
+  });
+
   it('keeps a guide whose PR 404s as a row with state unknown, and skips an unparsable change', async () => {
     await generate();
     homeData(await prs('prs-lists'));

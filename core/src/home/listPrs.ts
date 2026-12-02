@@ -143,7 +143,7 @@ async function search(who: string): Promise<ListResult> {
   const entries = z.array(GhSearchEntry).parse(JSON.parse(result.stdout));
   return {
     listings: entries.map(({ repository, author, ...entry }) => ({
-      repo: repository.nameWithOwner,
+      repo: repository.nameWithOwner.toLowerCase(),
       entry: { ...entry, author: author?.login ?? null }
     }))
   };

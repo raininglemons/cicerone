@@ -4,7 +4,10 @@ import { AgentProvider } from './AgentSession.js';
 
 export const AgentProviderSchema = z.enum(AgentProvider);
 
-const ownerRepo = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
+const ownerRepo = z
+  .string()
+  .regex(/^[\w.-]+\/[\w.-]+$/)
+  .toLowerCase();
 
 export const AgentConfig = z.strictObject({
   provider: AgentProviderSchema.default(AgentProvider.CLAUDE),
@@ -27,7 +30,10 @@ export type AgentChoice = z.infer<typeof AgentChoice>;
 export const Config = z.strictObject({
   agent: AgentConfig.prefault({}),
   jira: JiraConfig.prefault({}),
-  watchedRepos: z.array(ownerRepo).default([]),
+  watchedRepos: z
+    .array(ownerRepo)
+    .overwrite((repos) => [...new Set(repos)])
+    .default([]),
   agentChoices: z
     .array(AgentChoice)
     .min(1)

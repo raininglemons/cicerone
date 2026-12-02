@@ -174,7 +174,7 @@ Every command parses its own `argv` with `node:util` `parseArgs`; `cli.ts` never
 
 ### `gather <target>`
 
-1. `parseTarget` → PR or `base..head`.
+1. `parseTarget` → PR or `base..head`. GitHub owner and repo names are case-insensitive, so the core keeps them lower-cased everywhere: `parseTarget` lower-cases a PR URL's, `locateRepo` the origin's (which names a range's repo), `Config` lower-cases `watchedRepos` and the keys of `repos` as it parses, and `listPrs` lower-cases `gh search`'s `nameWithOwner`. `source.repo`, guide and worktree paths and Home's row ids are therefore in one case.
 2. `locateRepo` → the local clone. Fails with `PREREQUISITE` and the fix ("run from a clone of owner/repo or pass --repo-dir") when none matches.
 3. `ChangeSource.resolve()`:
    - **pr:** `gh pr view <url> --json number,title,body,url,baseRefName,headRefName,closingIssuesReferences`; `git fetch --no-tags origin +refs/pull/<n>/head:refs/cicerone/pr-<n>/head +refs/heads/<base>:refs/cicerone/pr-<n>/base`; `headSha = git rev-parse` of the fetched head (git, not gh, is the source of SHAs); `baseSha = git merge-base base head`; `gh api repos/<o>/<r>/pulls/<n>/comments --paginate --jq '.[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}'`.
@@ -694,6 +694,7 @@ This is what keeps a branch named `feature/utf-8-fix` from failing a run: `UTF-8
 ## 8. Runner seam
 
 - One module per external CLI (`runGit`, `runGh`, `runAcli`, `runClaude`, `runCodex`), each a thin wrapper over `spawnCollect` or `spawnLines` that names the binary and maps its failures to `CiceroneError`. Nothing else imports `node:child_process`.
+- `spawnCollect` and `spawnLines` start every child detached, as the leader of its own process group, and `runners/children.ts` tracks it; a cancel or a timeout signals the whole group, so `git` under `gh repo clone` and the tools an agent starts stop with it. Because a terminal's Ctrl-C then reaches only `cicerone`, `cli.ts` turns SIGINT, SIGTERM and SIGHUP into the same termination and exits `128 + signal`.
 - The binary is found on `PATH` by its plain name. That is the whole seam: e2e puts fakes on `PATH`; there is no injection parameter and no environment switch in product code.
 - Output is parsed with a Zod schema in the module that made the call (`prChangeSource`, `githubTicketSource`, `viewWorkItem`, `readClaudeEvents`, …).
 
@@ -726,6 +727,8 @@ Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log 
 - `stdoutFile` content has `{{var}}` substituted, plus `{{arg:--flag}}` for the argument that followed `--flag` in the call (so a recorded stream echoes the `--session-id` it was given).
 - `cloneFrom` (optional, `{{var}}` substituted) makes a recorded `gh repo clone` leave a real clone: before replying, the fake runs `git clone --no-checkout <cloneFrom> <dir>`, where `<dir>` is the argument before `--` (the last argument when there is none), and copies `remote.origin.url` and every `url.*.insteadOf` from `<cloneFrom>`, so the clone fetches from the fixture's bare origin as the fixture does.
 - `hang` (optional, `true`) stands for an agent run that never ends: after replying, the fake sleeps until it is signalled (at most 60 s, so a leaked fake does not outlive its test).
+- `ignoreTerm` (optional, `true`) makes the fake ignore SIGTERM, as an agent CLI stuck in cleanup would, so only SIGKILL ends it.
+- `grandchild` (optional, `true`) makes the fake start a child of its own that ignores SIGTERM, standing for the `git` under `gh repo clone` or a tool an agent runs; the call is logged once that child is ready, with its pid as `childPid`.
 - No matching entry: the fake prints `fake <tool>: no recording for <argv as JSON>` on stderr and exits 97.
 
 **Call log** (`FAKE_LOG`, one JSON object per line, appended before replying):
@@ -742,7 +745,7 @@ Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log 
 }
 ```
 
-`matched` is the entry's index, or `null` for an unrecorded call. `pid` is the fake's own process, so a test can check that a cancelled agent is gone. The harness's `stdin` may be a function that receives the call log and resolves to the text to write, so a test can hold stdin open until a call has started. The harness fails any test whose log holds a `null`, so a call that Cicerone swallowed still fails the test.
+`matched` is the entry's index, or `null` for an unrecorded call. `pid` is the fake's own process, and `childPid` (only with `grandchild`) its child's, so a test can check that a cancelled agent and what it started are gone (`harness/isRunning.ts` counts a zombie as gone: a killed orphan stays one where PID 1 does not reap, as in some containers). The harness's `stdin` may be a function that receives the call log and resolves to the text to write, so a test can hold stdin open until a call has started. The harness fails any test whose log holds a `null`, so a call that Cicerone swallowed still fails the test.
 
 ## 9. e2e harness (`core/e2e/`)
 
