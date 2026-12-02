@@ -143,6 +143,8 @@ mod tests {
             "files": 12,
             "additions": 75,
             "deletions": 66,
+            "checks": null,
+            "conflicts": null,
             "ticketKey": null,
             "lists": ["review-requested"],
             "guide": {

@@ -324,5 +324,11 @@
     "argv": ["repo", "clone", "acme/gone", "*", "--", "--filter=blob:none", "--no-checkout"],
     "stderr": "GraphQL: Could not resolve to a Repository with the name 'acme/gone'. (repository)\n",
     "exitCode": 1
+  },
+  {
+    "argv": ["api", "graphql", "--input", "-"],
+    "stdoutFile": "checks.json",
+    "stderr": "",
+    "exitCode": 0
   }
 ]

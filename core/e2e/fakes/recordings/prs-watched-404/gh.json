@@ -59,5 +59,11 @@
     ],
     "stderr": "gh: Not Found (HTTP 404)\n",
     "exitCode": 1
+  },
+  {
+    "argv": ["api", "graphql", "--input", "-"],
+    "stdoutFile": "checks.json",
+    "stderr": "",
+    "exitCode": 0
   }
 ]

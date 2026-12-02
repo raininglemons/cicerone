@@ -56,6 +56,8 @@ export function joinRows(
       files: guide.files,
       additions: guide.additions,
       deletions: guide.deletions,
+      checks: null,
+      conflicts: null,
       ticketKey: guide.ticketKey,
       lists: [],
       guide: { ...guide.summary, commitsBehind: null }

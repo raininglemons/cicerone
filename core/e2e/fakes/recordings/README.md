@@ -169,7 +169,7 @@ For `refresh.e2e.ts` and `submit.e2e.ts`. A test generates the guide at the fixt
 
 ## prs-\* (shared)
 
-Every `prs-*` scenario answers `cicerone prs --json` with `config.watchedRepos` set to `raininglemons/cicerone` and `acme/gone`, and every listing reply is `prs-lists`'s. `prsFailures.e2e.ts` runs `prs-lists` first, so each failure scenario is seen keeping the cached rows.
+Every `prs-*` scenario answers `cicerone prs --json` with `config.watchedRepos` set to `raininglemons/cicerone` and `acme/gone`, and every listing reply is `prs-lists`'s, as is the checks call wherever gh is signed in. `prsFailures.e2e.ts` runs `prs-lists` first, so each failure scenario is seen keeping the cached rows.
 
 ## prs-lists
 
@@ -181,10 +181,11 @@ Three lists that overlap, for `prs.e2e.ts`; each reply is in the shape the call'
 - `gh api repos/acme/gone/pulls?state=open…` → `files/pulls-acme-gone.jsonl`: #4.
 - `gh api repos/<o>/<r>/pulls/<n>` for each of the six PRs → `files/pull-<o>-<r>-<n>.json`: head, state, author and counts; #7's head is `{{prHead}}` (10 files, +96 −58), #41's `updatedAt` is `{{widgetsUpdatedAt}}`, so a test can move either.
 - `gh api repos/raininglemons/cicerone/compare/{{headSha}}...{{movedHead}}` → `files/compare-moved.json`: `ahead` by 2, the `commitsBehind` of a guide at the fixture head once #7's head moves.
+- `gh api graphql --input -` → `files/checks.json`: each open PR's head check rollup, mergeability and draft flag, whatever the query asked (rows are matched by the `number` and `nameWithOwner` in the reply): #7 `SUCCESS` and `MERGEABLE` (passed, mergeable), #41 `PENDING`, `acme/tools#5` `FAILURE`, #11 `SUCCESS` but `CONFLICTING`, the draft #9 with no rollup and `UNKNOWN`, `acme/gone#4` `ERROR`. `prsChecks.e2e.ts` reads the query's variables from the call log's stdin.
 
 ## prs-signed-out
 
-- Both searches, and any `gh api … --jq …`, → exit 4 with gh's signed-out stderr naming `gh auth login`: every list `signed-out`.
+- Both searches, any `gh api … --jq …` and `gh api graphql --input -` → exit 4 with gh's signed-out stderr naming `gh auth login`: every list `signed-out`, and the cached rows keep their checks.
 
 ## prs-rate-limited
 
@@ -233,7 +234,7 @@ Everything Home runs, for the app's headless tests (home-architecture §12), wri
 The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets#41` with no guide; `acme/tools#5` (Mine) with a guide at its head; #11 (Mine, Watched) and the draft #9 (Watched), with no guide but generatable; `acme/gone#4` (Watched) whose guide is 3 commits behind; and the branch guide, under All guides only.
 
 - `gh`, `claude`, `codex` and `acli` doctor calls → `doctor-ready`'s replies, as `files/doctor-*`: `ready: true`.
-- The searches and watched listings → `prs-lists`'s replies.
+- The searches, the watched listings and the checks call → `prs-lists`'s replies, so Home has a row in each group: #7 mergeable, #41 pending, `acme/tools#5` and `acme/gone#4` failing, #11 in conflict, #9 a draft, the branch with no checks. Every `home/*` variant answers the checks call the same, except `home/signed-out`.
 - `gh api repos/<o>/<r>/pulls/<n>` → `prs-lists`'s, except that #9, #11 and `acme/tools#5` report the head `{{headSha}}`, so a guide generated or copied at the fixture head is current.
 - `gh api repos/raininglemons/cicerone/compare/{{headSha}}...{{movedHead}}` → `ahead` by 2 (`prs-lists`'s), for a test that sets `prHead` to `movedHead`; `gh api repos/acme/gone/compare/{{headSha}}...4444bbbb…` → `files/compare-gone.json`: `ahead` by 3.
 - `gh pr view` for #7, #9 and #11 → `files/pr-view-<n>.json`: `gather-pr`'s PR with that number and title, each closing #12; `gh api …/pulls/<n>/comments` → `files/pr-comments.jsonl` for #7 (`gather-pr`'s), nothing for #9 and #11; `gh issue view 12` → `files/issue-12.json` (`gather-pr`'s).
@@ -267,7 +268,7 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 ## home/signed-out
 
 - The doctor calls → `doctor-gh-signed-out`'s replies: `ready: false` with the `gh auth login` hint.
-- The searches, any `gh api … --jq …`, any `gh pr view` and any `gh repo clone` → exit 4 with gh's signed-out stderr: every list `signed-out` over the cached rows, and a generation fails at its first step.
+- The searches, any `gh api … --jq …`, `gh api graphql --input -`, any `gh pr view` and any `gh repo clone` → exit 4 with gh's signed-out stderr: every list `signed-out` over the cached rows, which keep their cached checks, and a generation fails at its first step.
 
 ## home/moved
 

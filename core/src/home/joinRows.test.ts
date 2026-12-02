@@ -35,6 +35,8 @@ const listed = (
   files: null,
   additions: null,
   deletions: null,
+  checks: null,
+  conflicts: null,
   lists,
   ...extra
 });

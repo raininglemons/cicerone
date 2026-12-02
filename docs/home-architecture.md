@@ -34,7 +34,7 @@ The boundary of app-architecture §2 holds, with one change: the app now starts 
 
 ## 3. Core
 
-Four additions: `prs`, `doctor`, `config`, and three changes to `generate` that the app needs. New shapes go into `core/src/schema/` and into `SHARED` in `emitJsonSchema.ts`, so `cicerone.schema.json` carries them and the app's types are generated as in M3. `SHARED` registers each shape the app names as its own `$defs` entry, so it becomes one Rust type: `HomeData`, `HomeRow`, `ListStatus`, `DoctorReport`, `ToolReport`, `ConfigReport`, `AgentChoice`, and the reused `ChangeSource` (the app's `ChangeSetSource` becomes `ChangeSource`), `AgentProvider`, `Stage`, `WarningCode` and `ErrorCode` (before this, typify named both event codes `EventCode` and typed `error.code` with the warning values). `GuideSummary` stays inline as `HomeRowGuide`: typify already names `Guide.summary` `GuideSummary`.
+Four additions: `prs`, `doctor`, `config`, and three changes to `generate` that the app needs. New shapes go into `core/src/schema/` and into `SHARED` in `emitJsonSchema.ts`, so `cicerone.schema.json` carries them and the app's types are generated as in M3. `SHARED` registers each shape the app names as its own `$defs` entry, so it becomes one Rust type: `HomeData`, `HomeRow`, `ListStatus`, `ChecksState` (M5), `DoctorReport`, `ToolReport`, `ConfigReport`, `AgentChoice`, and the reused `ChangeSource` (the app's `ChangeSetSource` becomes `ChangeSource`), `AgentProvider`, `Stage`, `WarningCode` and `ErrorCode` (before this, typify named both event codes `EventCode` and typed `error.code` with the warning values). `GuideSummary` stays inline as `HomeRowGuide`: typify already names `Guide.summary` `GuideSummary`.
 
 ```
 cicerone prs     --json [--cached]
@@ -69,6 +69,11 @@ export enum ListProblemCode {
   NOT_FOUND = 'not-found',
   FAILED = 'failed'
 }
+export enum ChecksState {
+  PASSED = 'passed', // statusCheckRollup SUCCESS
+  PENDING = 'pending', // PENDING or EXPECTED
+  FAILING = 'failing' // FAILURE or ERROR
+}
 
 export const GuideSummary = z.strictObject({
   dir: z.string().min(1), // absolute guide directory: what the app opens
@@ -94,6 +99,8 @@ export const HomeRow = z.strictObject({
   files: z.int().nonnegative().nullable(),
   additions: z.int().nonnegative().nullable(),
   deletions: z.int().nonnegative().nullable(),
+  checks: z.enum(ChecksState).nullable(), // the head commit's check rollup; null with no checks, and for a row that is not an open PR
+  conflicts: z.boolean().nullable(), // mergeable CONFLICTING → true, MERGEABLE → false, UNKNOWN (GitHub still computing) → null; null for a row that is not an open PR
   ticketKey: z.string().nullable(), // from the guide's ticket.json; null without a guide
   lists: z.array(z.enum(HomeList)), // the GitHub lists the row is in; may be empty for a row that only has a guide
   guide: GuideSummary.nullable()
@@ -121,7 +128,7 @@ The "All guides" tab is the rows whose `guide` is not null; it has no `HomeList`
 
 1. `loadConfig()`. An invalid `config.json` is `USAGE` (exit 2) naming the file and the key, as `readJson` does today.
 2. Read `cache/home.json` (shape `HomeData`). Absent or invalid → empty; it is a cache and is overwritten in step 6.
-3. Unless `--cached`, fetch the three lists, each on its own, at most 6 `gh` processes at a time. All calls are REST; `gh search` and `gh api` do not use GraphQL (which some sandboxes block, though it works on the Mac):
+3. Unless `--cached`, fetch the three lists, each on its own, at most 6 `gh` processes at a time. The list calls are REST; `gh search` and `gh api` do not use GraphQL (which some sandboxes block, though it works on the Mac). Only step 4's checks call uses GraphQL, and losing it costs only the check indicators:
 
    | List             | Call                                                                                                                                                                                                                             |
    | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -132,12 +139,15 @@ The "All guides" tab is the rows whose `guide` is not null; it has no `HomeList`
    A list is capped at 50 rows (per watched repo for Watched), newest first; there is no pagination in the POC.
 
 4. Details, one call per PR, **only when the cached row has a different `updatedAt` or no `headSha`**: `gh api repos/<o>/<r>/pulls/<n> --jq '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}'`. The same call is made for every PR guide on disk that is in none of the lists, unless its cached `state` is `merged`. A 404 sets `state: unknown` and keeps the row (a guide outlives its PR). Any other failure of a detail call keeps the cached row's fields (or the listing's, with `headSha` null; for an unlisted guide with no cached row, `state: unchecked`), writes one line on stderr and sets no `problem`: the list itself was read.
+
+   **Checks** (`home/fetchChecks.ts`), on every fetch, because CI moves without moving `updatedAt`: one `gh api graphql --input -` call for every row that is an open PR after the details, listed or not, a hundred PRs to a call (so one call for any realistic Home). The body on stdin is `{ query, variables }`: per PR an alias `p<i>: repository(owner: $o<i>, name: $r<i>) { pullRequest(number: $n<i>) { number repository { nameWithOwner } isDraft mergeable commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }`, so the argv never changes and no PR text is spliced into the query. Replies are matched back to rows by `nameWithOwner` and `number`, never by alias. They set `isDraft`, `checks` (`SUCCESS` → `passed`; `PENDING`, `EXPECTED` → `pending`; `FAILURE`, `ERROR` → `failing`; no rollup → null) and `conflicts` (`CONFLICTING` → true, `MERGEABLE` → false, `UNKNOWN` → null; asking is what makes GitHub compute it, so the next fetch has it). A row that is not an open PR (merged, closed, `unknown`, `unchecked`, a branch) gets null for both. A failed call, or a PR missing from the reply (gh exits 1 when GitHub could not resolve one of them, and still prints the rest), keeps that row's cached `checks` and `conflicts` and writes one line on stderr, `could not read checks: <code>`; it sets no `problem`.
+
 5. Join the disk (`home/scanGuides.ts`): every `guides/*/*/*/latest.json` → that head's `change.json` (`source`, with `repo` lower-cased as everywhere in the core (architecture §2), `title`, and the counts when `gh` gave none), and `guide.json` (`generatedAt`, `session`, `sections.length`, `ticketCheck` verdicts, `ticketKey`, which is `ticket.json`'s `key`). A change directory whose files do not parse is skipped with one line on stderr; it never fails the command. For a row whose `headSha` differs from `guide.headSha`: `gh api repos/<o>/<r>/compare/<guide head>...<pr head> --jq '{status, aheadBy: .ahead_by}'`, cached per pair (the cached row's `commitsBehind` is reused while both heads are unchanged and it is not null); `status: ahead` gives `commitsBehind`, anything else (a force-push or rebase) leaves it null. With `--cached` the join still runs, over the cached GitHub fields: that is how the app picks up a guide that has just been written without touching the network.
 6. `writeJson('cache/home.json')`, then print the same value. Rows sort by `updatedAt`, then `guide.generatedAt`, newest first and unknown last, then by id.
 
 **Failures.** A list that fails does not fail the command: its `ListStatus.problem` is set, its `fetchedAt` stays at the last success, and its rows are the cached ones. Watched is read per repo: a repo that fails keeps its cached rows while the others' are fresh, and the list's `problem` takes the first failing repo's code with each distinct message. `home/classifyGhFailure.ts` maps `gh`'s stderr to a code: `gh auth login` → `signed-out` (the test `runGh` already uses); `rate limit` or `HTTP 403`/`HTTP 429` with `secondary rate` → `rate-limited`; `error connecting to`, `dial tcp`, `no such host`, `timeout` → `offline` (`runGhResult` gives up on a `gh` call after 30 s and reports it as a timeout); `HTTP 404` on a watched repo → `not-found`, naming the repo; anything else → `failed` with the first stderr line. `gh` missing from `PATH` is `PREREQUISITE` (exit 3) unless `--cached`. Exit 0 in every other case.
 
-**Assumption to verify in the live suite:** a push to a PR changes its `updated_at`, so step 4's cache never serves a stale head. If it does not hold, step 4 runs for every listed PR.
+**Assumption to verify in the live suite:** a push to a PR changes its `updated_at`, so step 4's cache never serves a stale head. If it does not hold, step 4 runs for every listed PR. **To check on the Mac:** that `gh api graphql --input -` sends the body as given, and that a reply with an unresolvable PR exits 1 with the others' data on stdout.
 
 ### 3.2 `cicerone doctor --json`
 
@@ -225,6 +235,7 @@ A `base..head` target keeps today's rule (rows 1–2); Home never generates for 
 | Path                              | Exports                                                                                                      |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `home/listPrs.ts`                 | `listPrs(config, cache, guides): Promise<{ rows, lists }>`: steps 3 and 4; `cachedPrs(cache)` for `--cached` |
+| `home/fetchChecks.ts`             | `fetchChecks(rows): Promise<rows>`: step 4's checks call; `listPrs` applies it last                          |
 | `home/countBehind.ts`             | `countBehind(rows, guides, cache, isCached): Promise<Map<id, number>>`: step 5's compare calls               |
 | `home/queueGh.ts`                 | `queueGh(args)`: `runGhResult` behind the limit of 6 `gh` processes                                          |
 | `home/scanGuides.ts`              | `scanGuides(home): Promise<GuideOnDisk[]>`: step 5's disk read                                               |
@@ -464,6 +475,19 @@ impl Job {
 - **`unchecked` is not `unknown`.** A guide-only row the core has not read from GitHub (a `--cached` run with no cache, or a detail call that failed with no cached row, as on a first launch with `gh` signed out) is `unchecked`: it shows as state 5 or 6 with no GitHub-derived detail, never "Not on GitHub".
 - **A closed or merged PR** keeps its row under All guides with the state appended to the first line ("merged"); rule 3 still applies if its head moved. The row is hidden, and left out of the tab's count, until "Show merged and closed" is ticked (owner, 2026-12-02).
 
+### Groups (owner, 2026-12-02)
+
+Every tab's rows are grouped, in this order, first match wins; a group with no rows is omitted, and the tab's order holds inside a group.
+
+| Group             | Rows                                                                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Merged and closed | `state` is `merged` or `closed`. All guides only, and only with "Show merged and closed" ticked                                     |
+| Draft             | `isDraft`                                                                                                                           |
+| Mergeable         | `checks` is `passed` and `conflicts` is `false`: every check passed and no merge conflicts. Approval is not required                |
+| Open              | Everything else: checks pending, failing or absent, conflicts, mergeability unknown, a 404 (`unknown`), `unchecked`, a branch guide |
+
+Each PR row shows a checks indicator first on its meta line: ✓ `passed`, ● `pending`, ✕ `failing`, none when `checks` is null. The core already gives null for a row that is not an open PR, so merged, closed and branch rows never show one. The data is `prs`' (§3.1 step 4); the grouping and the indicator are the app's (refresh-submit-architecture's RP5).
+
 ## 8. Data flow
 
 **Launch.** `app_with` starts two jobs at once: `cicerone doctor --json` and `cicerone prs --json --cached`. The cached list paints Home in the time it takes Node to start; nothing is fetched yet. When it answers, the app starts `cicerone prs --json` (the fetch) and the read-progress worker. With a guide argument the same jobs run behind the Review.
@@ -477,7 +501,7 @@ impl Job {
 
 **Refresh cadence.** A fetch runs: after the cached list at launch; on Refresh; on arriving at Home when the last fetch started more than 5 minutes ago; every 5 minutes while Home is the screen. Only while Home is the screen, so never while a Review is open (with a guide argument, the launch fetch waits for the first arrival at Home), and never two `prs` runs at once, cached or fetching. After a generation ends, `cicerone prs --json --cached` re-joins the disk so the row shows its guide without a fetch; asked for while a `prs` runs, it runs next. `Home::poll` holds the whole rule on its frame clock: on Home with no `prs` running, a pending re-join runs first, then a fetch when one was asked for or the last started 5 minutes ago, else it wakes when the 5 minutes are up.
 
-**Cost of a fetch.** Two search calls (GitHub allows 30 a minute), one list call per watched repo, and one detail call per PR whose `updatedAt` moved: about 20 calls cold for the mockup's 16 PRs, 3 to 5 warm, against 5 000 an hour.
+**Cost of a fetch.** Two search calls (GitHub allows 30 a minute), one list call per watched repo, and one detail call per PR whose `updatedAt` moved: about 20 calls cold for the mockup's 16 PRs, 3 to 5 warm, against 5 000 an hour. Plus one GraphQL call per hundred open PRs for the checks (§3.1 step 4): it draws on GraphQL's own budget of 5 000 points an hour, not the search limit risk 20 is about, and costs about one point (a hundred `commits(last: 1)` connections), so at the 5-minute cadence about 12 points an hour. Per-PR REST would need a detail call and a check-runs and a status call for every PR on every fetch, which is what risk 20 rules out.
 
 **Performance rules.** The app reads no list from disk itself and makes no network call: both go through `cicerone prs`. Rows are a `virtual_rows` list. JSON parsing of `HomeData` happens on the reader thread's line, handed over parsed; read progress is computed on a worker. Nothing on Home blocks a frame.
 
@@ -530,6 +554,7 @@ New recordings under `core/e2e/fakes/recordings/`, each with its README line: `p
 | File                  | Asserts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prs.e2e.ts`          | The ids in each list, by name; a PR in two lists is one row with both `lists`; after `generate` on the fixture PR, that row's `guide.headSha` is the fixture head and `guide.dir` the directory `generate` reported; with the recorded PR head moved, `commitsBehind` is the recorded `ahead_by`; a second run makes no detail call for a PR whose `updatedAt` is unchanged (the fake's call log); `--cached` makes no `gh` call at all and still shows a guide written since; `cache/home.json` equals stdout |
+| `prsChecks.e2e.ts`    | Under `prs-lists`, each row's `isDraft`, `checks` and `conflicts` by id (passed, pending, failing, passed with conflicts, a draft with neither), from exactly one `gh api graphql --input -` call whose variables name exactly the six open PRs; a second fetch with no `updatedAt` moved makes no detail call but the checks call again; under `prs-signed-out` the cached checks stay and stderr says why; `fixture:home`'s `cache/home.json` has a row in each group and the branch with none               |
 | `prsFailures.e2e.ts`  | Each failure scenario: exit 0, that list's `problem.code`, the other lists intact, the failed list's rows equal to the cache's; a guide whose PR 404s is a row with `state: unknown` and its `guide`; with `gh` signed out and no cache, a guide's row is `state: unchecked`; an unparsable change directory is skipped and the rest listed                                                                                                                                                                    |
 | `doctor.e2e.ts`       | `ready` and each tool's `installed`/`signedIn` for `doctor-ready`; `gh` signed out → `ready: false` and the `gh auth login` hint; with `codex` absent from `PATH`, `installed: false` and `ready` still true; the call log holds no agent call other than `--version` and the status commands                                                                                                                                                                                                                  |
 | `config.e2e.ts`       | `--init` on an empty home writes a file that parses to the defaults and prints its path; a second `--init` leaves an edited file byte-identical; an invalid `watchedRepos` entry exits 2 naming the key                                                                                                                                                                                                                                                                                                        |
@@ -618,6 +643,7 @@ Numbering continues app-architecture.md's.
 | 39  | `Config` gains `watchedRepos`, `agentChoices` and `repos`; `cicerone config --init` writes the file once                                                                                                              | Decision 3; the picker's entries must not be compiled in; a reviewer with a clone should not get a second one                                               |
 | 40  | The Start mockup's "Open a pull request" form (ticket field, separate model picker) and "Recent guides" are not built; in-app generation uses the detected ticket only (G3)                                           | The Home mockup, approved later, replaces them and has no ticket field. `--ticket` remains on the CLI                                                       |
 | 41  | The mockup's "about 2 min to generate" and "9 of your read lines changed" are not shown in M3b; Submit review shows as a state with the action Continue                                                               | Nothing measures the first; the second and Submit are M5's                                                                                                  |
+| 42  | `HomeRow` gains `checks` and `conflicts`, read on every fetch by one `gh api graphql` call (§3.1 step 4); rows grouped Mergeable, Open, Draft, Merged and closed (§7)                                                 | Owner, 2026-12-02. CI moves without moving `updatedAt`, so a cache keyed on it shows stale checks; per-PR REST costs three calls a PR a fetch               |
 
 ## 15. Later: Settings
 

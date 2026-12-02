@@ -330,7 +330,8 @@ mod tests {
         json!({
             "id": id, "source": source, "title": id, "author": null, "updatedAt": null,
             "isDraft": false, "state": state, "headSha": null, "files": null,
-            "additions": null, "deletions": null, "ticketKey": null, "lists": [],
+            "additions": null, "deletions": null, "checks": null, "conflicts": null,
+            "ticketKey": null, "lists": [],
             "guide": {
                 "dir": format!("/guides/{id}/{}", "a".repeat(40)), "headSha": "a".repeat(40),
                 "generatedAt": "2026-12-01T09:00:00Z", "provider": "claude", "model": "opus",

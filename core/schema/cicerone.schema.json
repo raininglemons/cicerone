@@ -1642,6 +1642,14 @@
       ],
       "additionalProperties": false
     },
+    "ChecksState": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "pending",
+        "failing"
+      ]
+    },
     "HomeRow": {
       "type": "object",
       "properties": {
@@ -1731,6 +1739,22 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "checks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChecksState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "conflicts": {
+          "type": [
+            "boolean",
+            "null"
           ]
         },
         "ticketKey": {
@@ -1863,6 +1887,8 @@
         "files",
         "additions",
         "deletions",
+        "checks",
+        "conflicts",
         "ticketKey",
         "lists",
         "guide"

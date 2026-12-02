@@ -127,5 +127,11 @@
     "stdoutFile": "compare-moved.json",
     "stderr": "",
     "exitCode": 0
+  },
+  {
+    "argv": ["api", "graphql", "--input", "-"],
+    "stdoutFile": "checks.json",
+    "stderr": "",
+    "exitCode": 0
   }
 ]

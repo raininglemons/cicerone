@@ -8,6 +8,7 @@ import type { HomeData, HomeRow, ListStatus } from '../schema/HomeData.js';
 import { parseRepoRef, RepoHost } from '../schema/RepoRef.js';
 import type { RepoRef } from '../schema/RepoRef.js';
 import { classifyGhFailure } from './classifyGhFailure.js';
+import { fetchChecks } from './fetchChecks.js';
 import type { ListedPr } from './joinRows.js';
 import { queueGh } from './queueGh.js';
 import { rowId } from './rowId.js';
@@ -121,7 +122,7 @@ export async function listPrs(
     }
   }
   const rows = [...stale, ...(await Promise.all(detailed))];
-  return { rows, lists };
+  return { rows: await fetchChecks(rows), lists };
 }
 
 type ListResult = { listings: Listing[] } | { problem: Problem };
@@ -190,6 +191,8 @@ async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<
     files: null,
     additions: null,
     deletions: null,
+    checks: cached?.checks ?? null,
+    conflicts: cached?.conflicts ?? null,
     lists: []
   };
   if (cached && cached.updatedAt === entry.updatedAt && cached.headSha !== null) {
@@ -223,6 +226,8 @@ async function unlistedRow(
         files: null,
         additions: null,
         deletions: null,
+        checks: null,
+        conflicts: null,
         lists: []
       };
   if (old.state === PrState.MERGED) {
@@ -235,7 +240,7 @@ async function unlistedRow(
   if (!detail) {
     return old;
   }
-  return { id, source, lists: [], ...detail };
+  return { id, source, checks: old.checks, conflicts: old.conflicts, lists: [], ...detail };
 }
 
 const NOT_FOUND = Symbol('not found');

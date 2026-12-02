@@ -26,6 +26,13 @@ export enum ListProblemCode {
   FAILED = 'failed'
 }
 
+export enum ChecksState {
+  PASSED = 'passed',
+  PENDING = 'pending',
+  FAILING = 'failing'
+}
+export const ChecksStateSchema = z.enum(ChecksState);
+
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 
 export const GuideSummary = z.strictObject({
@@ -57,6 +64,8 @@ export const HomeRow = z.strictObject({
   files: z.int().nonnegative().nullable(),
   additions: z.int().nonnegative().nullable(),
   deletions: z.int().nonnegative().nullable(),
+  checks: ChecksStateSchema.nullable(),
+  conflicts: z.boolean().nullable(),
   ticketKey: z.string().nullable(),
   lists: z.array(z.enum(HomeList)),
   guide: GuideSummary.nullable()

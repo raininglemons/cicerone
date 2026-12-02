@@ -14,7 +14,7 @@ import { Fragment } from './Fragment.js';
 import { FragmentSet } from './FragmentSet.js';
 import { Guide, GuideUpdate } from './Guide.js';
 import { GuideDraft } from './GuideDraft.js';
-import { HomeData, HomeRow, ListStatus } from './HomeData.js';
+import { ChecksStateSchema, HomeData, HomeRow, ListStatus } from './HomeData.js';
 import { Hunk } from './Hunk.js';
 import { LatestGuide } from './LatestGuide.js';
 import { LineRange } from './LineRange.js';
@@ -67,6 +67,7 @@ const SHARED = {
   Config,
   ConfigReport,
   LatestGuide,
+  ChecksState: ChecksStateSchema,
   HomeRow,
   ListStatus,
   HomeData,
