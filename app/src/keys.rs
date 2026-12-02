@@ -1,7 +1,9 @@
 use rune::{Key, KeyEvent, Tx};
 
 use crate::guide::SectionRef;
+use crate::home::{Home, RowId};
 use crate::state::{Phase, Review, Screen, State};
+use crate::view::home::row_key;
 
 enum Command {
     Section { forward: bool },
@@ -10,8 +12,99 @@ enum Command {
     Overview,
 }
 
-// No focus check: a text field takes letters and Escape before on_key, and a clicked tick keeps focus.
+// No focus check: a text field takes letters, arrows, Return and Escape before on_key.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    match s.phase {
+        Phase::Home => home_key(s, ev, tx),
+        Phase::Ready(_) if ev.is_command('[') => {
+            s.go_home(tx);
+            true
+        }
+        Phase::Ready(_) => review_key(s, ev, tx),
+        _ => false,
+    }
+}
+
+fn home_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.is_command('l') {
+        let paste = &mut s.home.paste;
+        paste.set_selection(0, paste.text.len());
+        tx.focus("pr-input", true);
+        return true;
+    }
+    if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt {
+        return false;
+    }
+    match &ev.key {
+        Key::Up => step(s, false, tx),
+        Key::Down => step(s, true, tx),
+        Key::Enter => act_chosen(s, tx),
+        Key::Text(text) if text == "/" => {
+            tx.focus("filter", true);
+            true
+        }
+        _ => false,
+    }
+}
+
+pub fn filter_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt {
+        return false;
+    }
+    match ev.key {
+        Key::Up => step(s, false, tx),
+        Key::Down => step(s, true, tx),
+        _ => false,
+    }
+}
+
+/// Runs the action of the selected row, or of the first one when the selection is filtered out.
+pub fn act_chosen(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(id) = chosen(&s.home) else {
+        return false;
+    };
+    s.home.selected = Some(id.clone());
+    s.act(&id, tx);
+    true
+}
+
+fn chosen(home: &Home) -> Option<RowId> {
+    let visible = home.visible();
+    let selected = home
+        .selected
+        .as_ref()
+        .filter(|id| visible.iter().any(|row| row.id.as_str() == id.0));
+    let first = || visible.first().map(|row| RowId(row.id.as_str().to_owned()));
+    selected.cloned().or_else(first)
+}
+
+fn step(s: &mut State, forward: bool, tx: &mut Tx) -> bool {
+    let ids: Vec<&str> = s.home.visible().iter().map(|row| row.id.as_str()).collect();
+    let at = s
+        .home
+        .selected
+        .as_ref()
+        .and_then(|id| ids.iter().position(|&row| row == id.0));
+    let Some(next) = next_row(at, ids.len(), forward) else {
+        return false;
+    };
+    let id = ids[next].to_owned();
+    tx.scroll_into_view(row_key(&id));
+    s.home.selected = Some(RowId(id));
+    true
+}
+
+fn next_row(at: Option<usize>, len: usize, forward: bool) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    Some(match (at, forward) {
+        (None, true) => 0,
+        (None, false) => last,
+        (Some(i), true) => (i + 1).min(last),
+        (Some(i), false) => i.saturating_sub(1),
+    })
+}
+
+fn review_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Phase::Ready(review) = &mut s.phase else {
         return false;
     };

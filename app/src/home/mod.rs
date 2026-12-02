@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-use rune::{Tx, Waker};
+use rune::{TextEdit, Tx, Waker};
 use serde::de::DeserializeOwned;
 
 pub use row_state::{Action, RowState, action, row_state};
@@ -67,10 +67,11 @@ pub struct Home {
     pub fetch: Fetch,
     pub progress: BTreeMap<RowId, ReadProgress>,
     pub tab: Tab,
-    pub filter: String,
+    pub filter: TextEdit,
     pub selected: Option<RowId>,
     pub agent: usize,
-    pub paste: String,
+    pub agent_open: bool,
+    pub paste: TextEdit,
     pub paste_error: bool,
     pub config: Option<ConfigReport>,
     pub show_config_path: bool,
@@ -86,7 +87,7 @@ pub struct Home {
 
 impl Home {
     pub fn visible(&self) -> Vec<&HomeRow> {
-        let needle = self.filter.trim().to_lowercase();
+        let needle = self.filter.text.trim().to_lowercase();
         let Some(data) = &self.data else {
             return Vec::new();
         };

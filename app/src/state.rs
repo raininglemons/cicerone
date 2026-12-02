@@ -166,7 +166,7 @@ impl State {
     }
 
     pub fn open_pasted(&mut self, tx: &mut Tx) {
-        let Some((id, url)) = parse_target(&self.home.paste) else {
+        let Some((id, url)) = parse_target(&self.home.paste.text) else {
             self.home.paste_error = true;
             return;
         };

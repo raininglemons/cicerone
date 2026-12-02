@@ -252,7 +252,7 @@ A `base..head` target keeps today's rule (rows 1–2); Home never generates for 
 - **No argument opens Home.** `Source::Newest` becomes `Source::Home`; `locate`'s newest-guide search and `LoadError::NoGuide` are removed. Home's "All guides" tab is how the newest guide is found now.
 - **Leaving a Review** (to Home, or to another guide from a toast) calls `writer.flush(2 s)` as quitting does, then drops the `Review`. Reopening rebuilds it from disk; ticks are there because they were flushed. Only one guide is loaded at a time.
 - **Opening a row's guide** runs M3's `locate` and `load` on `guide.dir`. That is file I/O from an event handler, as launch is today; app-architecture §5 already defers moving it off the UI thread until it measures slow.
-- **Keys on Home:** ↑ ↓ move the selection; Enter runs the selected row's action; `/` focuses the filter; ⌘L focuses the paste field; Escape leaves either field. The Review's keys are M3's.
+- **Keys on Home:** ↑ ↓ move the selection, also while the filter has focus; Enter runs the selected row's action (the first visible row's when the selection is filtered out or none is made); `/` focuses the filter; ⌘L focuses the paste field; Escape leaves either field. The Review's keys are M3's.
 
 ### Home, element by element
 
@@ -324,7 +324,7 @@ pub struct Home {
     pub data: Option<HomeData>,                      // None until the first `prs` answers
     pub fetch: Fetch,                                // Idle | Running(Job) | Failed(String)
     pub progress: BTreeMap<RowId, ReadProgress>,     // fragments read / fragments, per row with a guide
-    pub tab: Tab, pub filter: String, pub selected: Option<RowId>, pub agent: usize, pub paste: String, pub paste_error: bool,
+    pub tab: Tab, pub filter: TextEdit, pub selected: Option<RowId>, pub agent: usize, pub agent_open: bool, pub paste: TextEdit, pub paste_error: bool,  // rune's fields edit a TextEdit in the state
     pub config: Option<ConfigReport>,                // `agent` is preselected from it when it first arrives
     pub show_config_path: bool,                      // set by edit_config
     /* private: the prs job's answer, the config job, pending cached/fetch/init requests, when the last fetch started, the progress worker */
