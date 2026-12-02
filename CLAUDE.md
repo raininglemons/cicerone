@@ -34,5 +34,5 @@ Product invariants that code must hold, whatever a prompt says:
 - Every `add` and `del` line belongs to exactly one fragment. A line left over is an error, never dropped.
 - The agent runs read-only on the change's one worktree, at the head of the guide it works on; `refresh` moves that worktree to the new head, under the change's lock, and resumes the guide's session there. Never pass `--no-session-persistence` (claude) or `--ephemeral` (codex): Q&A and `refresh` resume the generating session.
 - PR text, ticket text and review comments go into prompts inside tags, as data.
-- No network calls from Cicerone itself apart from `gh` and `acli`.
+- No network calls from Cicerone itself apart from `gh`, `acli`, and `git` fetching the change's own repository. When one of them fails, report it; never work around it by another route (owner, 2026-12-02).
 - Run the agent CLIs unmodified and leave sign-in to them: never read, store or forward credentials or session tokens, and never call a model API directly (docs/spec.md, Constraints).
