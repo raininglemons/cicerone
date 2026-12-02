@@ -462,15 +462,31 @@ Rows 74–77 (fixes from the M3b review) were run the same way, one scratch buil
 
 ### Reference PNGs
 
-Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), over a `generate-pr` fixture home:
+Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), from the repo root after `cargo build --bin cicerone-app` in `app/`:
+
+| PNG            | Screen                                                         | Over                                  | Compare with           |
+| -------------- | -------------------------------------------------------------- | ------------------------------------- | ---------------------- |
+| `overview.png` | Overview at launch                                             | `fixture:guide` (`generate-pr`)       | `Main.dc.html` (shell) |
+| `reader.png`   | Section 5, `connection-manager`, scrolled to the top           | `fixture:guide` (`generate-pr`)       | `Main.dc.html`         |
+| `home.png`     | Home, Review requested, after `doctor` and `prs` have answered | `fixture:home`                        | `Home.dc.html`         |
+| `setup.png`    | Setup at launch, `gh`, `claude` and `acli` signed out          | `fixture:home` with `home/signed-out` | `Setup.dc.html`        |
 
 ```sh
 B=$CARGO_TARGET_DIR/debug/cicerone-app
+S='--size 1440x900 --scale 1'
 C=$(yarn workspace cicerone fixture:guide /tmp/guide-home)
-$B $C --snap app/refs/overview.png --size 1440x900 --scale 1
+$B $C --snap app/refs/overview.png $S
 echo '{"events":[{"t":0.1,"type":"tap","key":"section-connection-manager"},{"t":0.8,"type":"mark","name":"end"}]}' > /tmp/open.json
-$B $C --script /tmp/open.json --snap app/refs/reader.png --at mark:end --size 1440x900 --scale 1
+$B $C --script /tmp/open.json --snap app/refs/reader.png --at mark:end $S
+F=$(yarn workspace cicerone fixture:home /tmp/home-fixture)
+export CICERONE_HOME=$(node -p 'JSON.parse(process.argv[1]).home' "$F")
+export CICERONE_BIN=$(node -p 'JSON.parse(process.argv[1]).cicerone' "$F")
+echo '{"events":[{"t":8,"type":"mark","name":"end"}]}' > /tmp/wait.json
+$B --realtime --script /tmp/wait.json --snap app/refs/home.png --at mark:end $S
+FAKE_SCENARIO=home/signed-out $B --realtime --script /tmp/wait.json --snap app/refs/setup.png --at mark:end $S
 ```
+
+Home and Setup launch with no argument. `--realtime` holds each frame to the wall clock, so `doctor` and `prs` (real processes, against the fakes) get 8 s of real time to answer before the snap; without it, whether they have answered depends on how fast the host draws 480 frames. The fixture's `cicerone` script reads `FAKE_SCENARIO` from the environment.
 
 They are review artefacts, not assertions, and they are **host-dependent**: the glyph smoothing and the mono face come from the machine that made them. There is no script and no `--check`. Behaviour is pinned by the element-tree suite; the PNGs are what a person compares with the mockups.
 
