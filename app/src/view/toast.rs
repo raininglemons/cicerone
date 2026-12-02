@@ -1,7 +1,7 @@
 use rune::{Color, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 
-use crate::home::RowId;
+use crate::home::{RowId, key_id};
 use crate::state::{Phase, State};
 use crate::toasts::{Toast, ToastKind};
 
@@ -65,7 +65,7 @@ fn toast(toast: &Toast, k: &Kit) -> El {
         .build(k)
         .key("close");
     let card = row()
-        .key(format!("toast-{}", toast.id.0))
+        .key(format!("toast-{}", key_id(&toast.id.0)))
         .w_full()
         .items_start()
         .gap(12.0)

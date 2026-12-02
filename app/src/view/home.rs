@@ -8,13 +8,13 @@ use rune::{Align, Color, Cursor, Cx, El, GrowthSpec, ScrollSpec, TextStyle, col,
 use rune_kit::{Kit, ScrollBar, Select, SelectAppearance, TextInput};
 
 use crate::components::{TabItem, banner, link, tabs};
-use crate::home::{Action, Fetch, Home, RowId, RowState, Tab, action, row_state};
+use crate::home::{Action, Fetch, Home, RowId, RowState, Tab, action, key_id, row_state};
 use crate::keys;
 use crate::schema::{
     AgentChoice, ChangeSource, HomeRow, HomeRowState, ListStatus, ListStatusProblemCode,
     ToolReportName,
 };
-use crate::state::{Phase, State};
+use crate::state::State;
 
 const TABS: [Tab; 4] = [Tab::ReviewRequested, Tab::Mine, Tab::Watched, Tab::Guides];
 const ROW_HEIGHT: f32 = 72.0;
@@ -45,7 +45,7 @@ pub fn home(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
 }
 
 pub fn row_key(id: &str) -> String {
-    format!("row-{id}")
+    format!("row-{}", key_id(id))
 }
 
 /// `inset` is what the macOS traffic lights take of the window's top-left corner.
@@ -194,7 +194,7 @@ fn setup_status(s: &State, k: &Kit) -> El {
         .cursor(Cursor::Pointer)
         .role("link")
         .label(label)
-        .on_press(|s: &mut State| s.phase = Phase::Setup);
+        .on_press(|s: &mut State| s.open_setup());
     k.interactive(status)
 }
 
@@ -317,7 +317,7 @@ fn problem(home: &Home, k: &Kit) -> Option<El> {
     }
     let action = match problem.code {
         ListStatusProblemCode::SignedOut => {
-            Some(link("Open setup", k, |s: &mut State, _| s.phase = Phase::Setup).key("open-setup"))
+            Some(link("Open setup", k, |s: &mut State, _| s.open_setup()).key("open-setup"))
         }
         ListStatusProblemCode::NotFound => Some(edit(k)),
         _ => None,

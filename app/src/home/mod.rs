@@ -7,12 +7,11 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use rune::{TextEdit, Tx, Waker};
-use serde::de::DeserializeOwned;
 
 pub use row_state::{Action, RowState, action, row_state};
 pub use target::parse_target;
 
-use crate::process::{Cicerone, Job, Line};
+use crate::process::{Answer, Cicerone, Job};
 use crate::schema::{
     AgentChoice, ChangeSource, Config, ConfigReport, HomeData, HomeRow, HomeRowListsItem,
 };
@@ -24,6 +23,11 @@ const FETCH: &[&str] = &["prs", "--json"];
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RowId(pub String);
+
+/// A row id inside an element key: rune's key paths split on '/', which every row id holds.
+pub fn key_id(id: &str) -> String {
+    id.replace('/', ":")
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -274,50 +278,4 @@ fn preselect(config: &Config) -> usize {
         .iter()
         .position(|c| c.provider == agent.provider && c.model.as_ref().map(|m| m.as_str()) == model)
         .unwrap_or(0)
-}
-
-struct Answer<T>(Option<Result<T, String>>);
-
-impl<T> Default for Answer<T> {
-    fn default() -> Answer<T> {
-        Answer(None)
-    }
-}
-
-impl<T: DeserializeOwned> Answer<T> {
-    fn take(&mut self, job: &mut Job) -> Option<Result<T, String>> {
-        for line in job.drain() {
-            match line {
-                Line::Out(text) => {
-                    if !matches!(self.0, Some(Err(_))) {
-                        self.0 = Some(parse(&text));
-                    }
-                }
-                Line::Exit { code, stderr_tail } => {
-                    return Some(finish(code, self.0.take(), &stderr_tail));
-                }
-            }
-        }
-        None
-    }
-}
-
-fn parse<T: DeserializeOwned>(line: &str) -> Result<T, String> {
-    serde_json::from_str(line).map_err(|_| {
-        let start: String = line.chars().take(200).collect();
-        format!(
-            "cicerone printed something this app does not understand (version mismatch?): {start}"
-        )
-    })
-}
-
-fn finish<T>(code: Option<i32>, got: Option<Result<T, String>>, stderr: &str) -> Result<T, String> {
-    match (code, got) {
-        (_, Some(Err(why))) => Err(why),
-        (Some(0), Some(Ok(value))) => Ok(value),
-        (Some(0), None) => Err("cicerone printed nothing".into()),
-        _ if !stderr.trim().is_empty() => Err(stderr.trim().to_owned()),
-        (Some(code), _) => Err(format!("cicerone exited with code {code}")),
-        (None, _) => Err("cicerone was stopped before it answered".into()),
-    }
 }

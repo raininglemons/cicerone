@@ -27,6 +27,7 @@ pub struct State {
     pub toasts: Toasts,
     pub cicerone: Cicerone,
     pub waker: Waker,
+    ticked: f64,
 }
 
 pub enum Phase {
@@ -85,6 +86,7 @@ impl State {
             toasts: Toasts::default(),
             cicerone,
             waker,
+            ticked: 0.0,
         }
     }
 
@@ -121,7 +123,10 @@ impl State {
         changed |= self.toasts.poll(now, tx);
         if self.runs.is_running() && matches!(self.phase, Phase::Home | Phase::Progress(_)) {
             tx.wake_after(Duration::from_secs(1));
-            changed = true;
+            if now - self.ticked >= 1.0 {
+                self.ticked = now;
+                changed = true;
+            }
         }
         changed
     }
@@ -130,6 +135,12 @@ impl State {
         self.flush_review();
         self.phase = Phase::Home;
         self.home.arrive(&self.cicerone, &self.waker);
+    }
+
+    pub fn open_setup(&mut self) {
+        self.flush_review();
+        self.phase = Phase::Setup;
+        self.setup.check(&self.cicerone, &self.waker);
     }
 
     pub fn open_guide(&mut self, dir: &Path, _tx: &mut Tx) {

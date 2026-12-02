@@ -8,7 +8,7 @@ use super::setup::{GREEN, GREY, Press, button, c, note, screen, title_font};
 use crate::home::RowId;
 use crate::runs::{Run, RunStatus, STEP_LABELS, StepState};
 use crate::schema::{ChangeSource, ErrorCode};
-use crate::state::{Phase, State};
+use crate::state::State;
 
 const RED: &str = "#ff7a7a";
 const RED_TEXT: &str = "#ffb3b3";
@@ -18,7 +18,7 @@ pub fn progress(s: &State, id: &RowId, k: &Kit, cx: &mut Cx<State>) -> El {
     let run = s.runs.get(id);
     let pr = Pr::of(s, id, run);
     let mut facts = vec![pr.repo.clone().unwrap_or_default()];
-    if let Some(agent) = s.home.agent_choice() {
+    if let Some(agent) = run.and_then(|r| r.agent.as_ref()) {
         facts.push(agent.provider.to_string());
         facts.extend(agent.model.as_ref().map(|m| m.as_str().to_owned()));
     }
@@ -196,8 +196,7 @@ fn body(id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
 }
 
 fn open_setup(s: &mut State, _: &mut Tx) {
-    s.phase = Phase::Setup;
-    s.setup.check(&s.cicerone, &s.waker);
+    s.open_setup();
 }
 
 fn try_again(id: &RowId, pr: &Pr, run: &Run, k: &Kit) -> El {

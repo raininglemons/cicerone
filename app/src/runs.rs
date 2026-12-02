@@ -46,6 +46,7 @@ impl Process for Job {
 pub struct Run<P = Job> {
     pub url: String,
     pub title: String,
+    pub agent: Option<AgentChoice>,
     pub status: RunStatus<P>,
     pub started: Instant,
     pub ended: Option<Instant>,
@@ -104,6 +105,7 @@ impl<P> Run<P> {
         Run {
             url,
             title,
+            agent: None,
             status: RunStatus::Queued,
             started: Instant::now(),
             ended: None,
@@ -265,7 +267,9 @@ impl<P: Process> Runs<P> {
                 args.extend(["--model".into(), model.as_str().to_owned()]);
             }
         }
-        self.runs.insert(id.clone(), Run::new(url, title));
+        let mut run = Run::new(url, title);
+        run.agent = agent.cloned();
+        self.runs.insert(id.clone(), run);
         self.queue.push_back(Pending {
             id,
             args,
