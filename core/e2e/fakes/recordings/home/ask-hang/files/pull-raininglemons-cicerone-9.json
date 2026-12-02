@@ -1,0 +1,13 @@
+{
+  "headSha": "{{headSha}}",
+  "state": "open",
+  "merged": false,
+  "title": "Draft: retry budget for the sync worker",
+  "author": "grace",
+  "updatedAt": "2026-11-28T08:00:00Z",
+  "url": "https://github.com/raininglemons/cicerone/pull/9",
+  "isDraft": true,
+  "files": 3,
+  "additions": 40,
+  "deletions": 2
+}

@@ -1,0 +1,131 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "doctor-claude-version.txt"
+  },
+  {
+    "argv": ["auth", "status"],
+    "stdoutFile": "doctor-claude-auth-status.json"
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--session-id",
+      "*",
+      "--append-system-prompt",
+      "*",
+      "--json-schema",
+      "*"
+    ],
+    "stdoutFile": "claude-start.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--model",
+      "*",
+      "--session-id",
+      "*",
+      "--append-system-prompt",
+      "*",
+      "--json-schema",
+      "*"
+    ],
+    "stdoutFile": "claude-start.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--model",
+      "claude-haiku-5-5",
+      "--resume",
+      "*",
+      "--fork-session",
+      "--include-partial-messages"
+    ],
+    "stdoutFile": "claude-fork-hang.jsonl",
+    "stderr": "",
+    "exitCode": 0,
+    "hang": true
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--model",
+      "claude-haiku-5-5",
+      "--resume",
+      "f04c1a2e-3b4d-4e5f-8a6b-7c8d9e0f1a2b",
+      "--include-partial-messages"
+    ],
+    "stdoutFile": "claude-resume.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--model",
+      "claude-haiku-5-5",
+      "--resume",
+      "f04c1a2e-3b4d-4e5f-8a6b-7c8d9e0f1a3c",
+      "--include-partial-messages"
+    ],
+    "stdoutFile": "claude-resume.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

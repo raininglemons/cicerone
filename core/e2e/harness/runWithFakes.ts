@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
+import type { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { gitEnv } from './git.js';
@@ -32,13 +33,18 @@ export type FakeRun = {
   home: string;
 };
 
+type ReadCalls = () => Promise<FakeCall[]>;
+
+export type HeldStdin = { firstLine: string; close: (calls: ReadCalls) => Promise<void> };
+
 export type RunOptions = {
   scenario: string;
   vars: Record<string, string>;
   cwd: string;
   home?: string | undefined;
-  stdin?: string | ((calls: () => Promise<FakeCall[]>) => Promise<string>);
+  stdin?: string | ((calls: ReadCalls) => Promise<string>) | HeldStdin;
   absent?: string[];
+  log?: string;
 };
 
 export class UnrecordedCall extends Error {
@@ -79,7 +85,7 @@ function spawnNode(
   args: string[],
   cwd: string,
   env: Record<string, string>,
-  stdin: Promise<string>
+  feed: (stdin: Writable) => void
 ) {
   return new Promise<{ exitCode: number; stdout: string; stderr: string }>((done, fail) => {
     const child = spawn(process.execPath, args, { cwd, env });
@@ -90,7 +96,7 @@ function spawnNode(
     child.on('error', fail);
     child.stdin.on('error', () => undefined);
     child.on('close', (code) => done({ exitCode: code ?? 1, stdout, stderr }));
-    void stdin.then((text) => child.stdin.end(text));
+    feed(child.stdin);
   });
 }
 
@@ -111,7 +117,10 @@ export async function runWithFakes(nodeArgs: string[], opts: RunOptions): Promis
   }
   const runDir = await mkdtemp(join(tmpdir(), 'cicerone-run-'));
   const home = opts.home ?? join(runDir, 'cicerone');
-  const logPath = join(runDir, 'calls.jsonl');
+  // A log shared between runs lets `nth` count every run's calls; each run still returns only its own.
+  const logPath = opts.log ?? join(runDir, 'calls.jsonl');
+  const before = (await readCalls(logPath)).length;
+  const calls = async () => (await readCalls(logPath)).slice(before);
   const varsPath = join(runDir, 'vars.json');
   await writeFile(varsPath, JSON.stringify({ ...opts.vars, home }));
   const env = {
@@ -124,12 +133,18 @@ export async function runWithFakes(nodeArgs: string[], opts: RunOptions): Promis
     FAKE_LOG: logPath,
     FAKE_VARS: varsPath
   };
-  const stdin =
-    typeof opts.stdin === 'function'
-      ? opts.stdin(() => readCalls(logPath))
-      : Promise.resolve(opts.stdin ?? '');
-  const result = await spawnNode(nodeArgs, opts.cwd, env, stdin);
-  const run = { ...result, calls: await readCalls(logPath), home };
+  const stdin = opts.stdin ?? '';
+  const feed = (pipe: Writable) => {
+    if (typeof stdin === 'object') {
+      pipe.write(`${stdin.firstLine}\n`);
+      void stdin.close(calls).then(() => pipe.end());
+      return;
+    }
+    const text = typeof stdin === 'string' ? Promise.resolve(stdin) : stdin(calls);
+    void text.then((rest) => pipe.end(rest));
+  };
+  const result = await spawnNode(nodeArgs, opts.cwd, env, feed);
+  const run = { ...result, calls: await calls(), home };
   if (run.calls.some((call) => call.matched === null)) {
     throw new UnrecordedCall(run);
   }

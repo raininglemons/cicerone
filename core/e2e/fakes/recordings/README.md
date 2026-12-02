@@ -93,6 +93,29 @@ The GuideDraft replies are hand-built for the singleton fixture on the stream sh
 
 - `gh repo clone raininglemons/cicerone <dir> -- --filter=blob:none --no-checkout` → `generate-clone`'s clone into `<dir>`, then `hang: true` with `grandchild: true`: the fake starts a child that ignores SIGTERM (logged as `childPid`), standing for the `git` that `gh repo clone` runs, and sleeps until signalled. Nothing after the clone is recorded.
 
+## ask-\* (shared)
+
+Hand-built on the stream shapes in `docs/spike-m1/` and `core/src/agent/*/fixtures/` (claude `--include-partial-messages` stream-json: `system/init`, `stream_event` message and content-block events with `text_delta`s, an `assistant` line per block, `user` tool results, `result`; codex `exec resume --json`: `thread.started`, `item.started`/`item.completed`, `turn.completed`), for `ask.e2e.ts`. A test generates the guide under `ask-claude` or `ask-codex` and asks under any `ask-*` scenario with the same home and a call log shared across runs, so `nth` counts every run's calls. claude's guide model is `claude-haiku-5-5`, so every ask call carries `--model claude-haiku-5-5`; the forks report the fork ids `f04c1a2e-…-7c8d9e0f1a2b` (1st) and `…1a3c` (2nd), a resume echoes `{{arg:--resume}}`. The answers cite real lines of the singleton fixture.
+
+## ask-claude
+
+- `gh` and the `claude` start → `generate-pr`'s.
+- `claude` fork (`--resume * --fork-session --include-partial-messages`), 1st → `files/fork-1.jsonl`: fork id `…1a2b`; a thinking block, a text block, one `Grep` of `\.close\(` in `src`, then a second message's text block, so the streamed answer has a paragraph break where the tool call fell; `result` holds only the last message's text. 2nd → `files/fork-2.jsonl`: the same stream as fork id `…1a3c`, for a second thread.
+- `claude` resume of `…1a2b` or `…1a3c` (`--resume <id> --include-partial-messages`) → `files/resume.jsonl`: one text block answering the follow-up. Resuming the guide's own session without `--fork-session` is unrecorded.
+
+## ask-codex
+
+- `gh` and the `codex exec` start → `generate-codex`'s (thread `019ac0de-5b6e-7c41-9a3f-2d1e0c9b8a76`).
+- `codex exec resume 019ac0de-… --json -c sandbox_mode="read-only" … --model gpt-5.5 -`, 1st → `files/resume-1.jsonl`, 2nd → `files/resume-2.jsonl`: the guide's thread id, a progress `agent_message`, one `command_execution`, then the answer as a second `agent_message`; the two answers differ, so a follow-up's stored answer is told from the first.
+
+## ask-gone
+
+- `claude` fork → `files/fork-gone.jsonl`, exit 1: no `system/init`, only claude's `error_during_execution` result with `No conversation found with session ID: {{arg:--resume}}` (the spike's shape; stderr is left empty because the fake substitutes only stdout). ask exits 7 before any session starts.
+
+## ask-hang
+
+- `claude` fork → `files/fork-hang.jsonl`, `hang: true`: `system/init` (fork id `…1a4d`), one `Grep` tool use, then two text deltas of the next message, then the fake sleeps until signalled. The question is saved and text has streamed, so only a cancel ends the run; a second `ask` meanwhile finds the guide busy.
+
 ## prs-\* (shared)
 
 Every `prs-*` scenario answers `cicerone prs --json` with `config.watchedRepos` set to `raininglemons/cicerone` and `acme/gone`, and every listing reply is `prs-lists`'s. `prsFailures.e2e.ts` runs `prs-lists` first, so each failure scenario is seen keeping the cached rows.
@@ -166,10 +189,21 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 - `gh repo clone raininglemons/cicerone <dir> -- --filter=blob:none --no-checkout` → `cloneFrom: {{repoDir}}`, as `generate-clone`: a generation started from the home makes the managed clone.
 - `claude` start, with or without `--model <any>` → `files/claude-start.jsonl`: `generate-pr`'s base draft, which fits #9 and #11 too.
 - `codex exec`, any `--model` → `files/codex-start.jsonl`: `generate-codex`'s draft.
+- `claude` fork with `--model claude-haiku-5-5`, 1st → `files/claude-fork-1.jsonl`, any later → `files/claude-fork-2.jsonl` (`ask-claude`'s forks, ids `…1a2b` and `…1a3c`); a resume of either id → `files/claude-resume.jsonl`. A claude guide's model is the one the fake reports, `claude-haiku-5-5`, whatever `--model` generated it.
+- `codex exec resume <any> … --model <any> -`, 1st → `files/codex-resume-1.jsonl`, any later → `files/codex-resume-2.jsonl` (`ask-codex`'s), for a guide generated with codex from the home.
 
 ## home/hang
 
 - Every `home` recording except the agent starts, which are `hang: true`: `claude` → `files/claude-hang.jsonl` (`generate-hang`'s), `codex` → `files/codex-hang.jsonl` (its `thread.started` line only). A generation runs until it is cancelled.
+- The ask entries are `home`'s, so a question still gets an answer.
+
+## home/ask-hang
+
+- Every `home` recording, except that a `claude` fork → `files/claude-fork-hang.jsonl` (`ask-hang`'s), `hang: true`: a thread's first question streams an activity and some text, then runs until it is cancelled. A resume of `…1a2b` or `…1a3c` still answers.
+
+## home/ask-gone
+
+- Every `home` recording, except that a `claude` fork or resume (any id) → `files/claude-gone.jsonl` (`ask-gone`'s), exit 1: every claude session is gone, while `generate --force` still works. codex resumes answer as in `home`: codex's gone shape is not known yet.
 
 ## home/signed-out
 

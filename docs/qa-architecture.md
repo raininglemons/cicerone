@@ -267,15 +267,15 @@ Per [testing.md](./testing.md): named entities, seen failing, no skippable bodie
 
 Hand-built on the stream shapes in `docs/spike-m1/` (`claude-fork.stdout`, `claude-resume-stream.stdout`, `codex-resume.stdout`), to be re-recorded by the live suite. Each gets its README line.
 
-| Scenario                                 | Holds                                                                                                                                                                                                                      |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ask-claude`                             | `generate-pr`'s entries; a fork entry (`--resume * --fork-session --include-partial-messages`) whose stream reports a fixed fork id, one `Grep` tool use, text deltas before and after it; a resume entry for that fork id |
-| `ask-codex`                              | `generate-codex`'s entries; `exec resume {{…}}` entries (1st, 2nd) with a `command_execution` item and two `agent_message` items                                                                                           |
-| `ask-gone`                               | The fork entry answering claude's "No conversation found" result, exit 1                                                                                                                                                   |
-| `ask-hang`                               | The fork entry with `hang`: the init line, one tool use and two deltas, then it sleeps                                                                                                                                     |
-| `home`, `home/ask-hang`, `home/ask-gone` | The same ask entries added to the app's combined scenario, and two variants                                                                                                                                                |
+| Scenario                                 | Holds                                                                                                                                                                                                                                  |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ask-claude`                             | `generate-pr`'s entries; fork entries (`--resume * --fork-session --include-partial-messages`, 1st and 2nd) whose streams report fixed fork ids, one `Grep` tool use, text deltas before and after it; a resume entry for each fork id |
+| `ask-codex`                              | `generate-codex`'s entries; `exec resume {{…}}` entries (1st, 2nd) with a `command_execution` item and two `agent_message` items                                                                                                       |
+| `ask-gone`                               | The fork entry answering claude's "No conversation found" result, exit 1                                                                                                                                                               |
+| `ask-hang`                               | The fork entry with `hang`: the init line, one tool use and two deltas, then it sleeps                                                                                                                                                 |
+| `home`, `home/ask-hang`, `home/ask-gone` | The same ask entries added to the app's combined scenario, and two variants                                                                                                                                                            |
 
-The harness's `stdin` gains a form that writes a first line and holds the pipe open until the test closes it.
+The harness's `stdin` gains a form that writes a first line and holds the pipe open until the test closes it, and `RunOptions` gains `log`: a call log shared by a test's runs, so a recording's `nth` counts across them (the 2nd fork and the 2nd codex resume) and two runs at once see one log.
 
 ### Core e2e — `ask.e2e.ts`
 
