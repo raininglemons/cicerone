@@ -121,7 +121,7 @@ function lastError(run: CiceroneRun): string {
   return last?.kind === EventKind.ERROR ? last.message : '';
 }
 
-describe.skip('submit (skipped until RK8 builds the command)', () => {
+describe('cicerone submit', () => {
   it('posts the verdict, the summary and each comment on its lines', async () => {
     await generateGuide();
     await writeDrafts([onSyncWorker, acrossSides]);

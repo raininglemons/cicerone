@@ -6,6 +6,7 @@ import { DiffLineKind } from '../schema/DiffLine.js';
 import { Guide } from '../schema/Guide.js';
 import type { GuideSummary } from '../schema/HomeData.js';
 import { LatestGuide } from '../schema/LatestGuide.js';
+import { ReviewLog } from '../schema/ReviewLog.js';
 import { Verdict } from '../schema/TicketCheck.js';
 import { readJson } from '../storage/readJson.js';
 import { rowId } from './rowId.js';
@@ -52,9 +53,10 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
       return null;
     }
     const headDir = join(dir, latest.headSha);
-    const [change, guide] = await Promise.all([
+    const [change, guide, review] = await Promise.all([
       readJson(join(headDir, 'change.json'), ChangeSet),
-      readJson(join(headDir, 'guide.json'), Guide)
+      readJson(join(headDir, 'guide.json'), Guide),
+      lastReview(headDir)
     ]);
     if (!change || !guide) {
       throw new Error(
@@ -80,7 +82,7 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
         sectionCount: guide.sections.length,
         criteriaMet: guide.ticketCheck.filter((check) => check.verdict === Verdict.MET).length,
         criteriaTotal: guide.ticketCheck.length,
-        review: null
+        review
       }
     };
   } catch (error) {
@@ -89,4 +91,16 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
     );
     return null;
   }
+}
+
+// An unreadable log must not hide the guide from Home; it only hides the review.
+async function lastReview(headDir: string): Promise<GuideSummary['review']> {
+  const log = await readJson(join(headDir, 'reviews.json'), ReviewLog).catch((error: unknown) => {
+    process.stderr.write(
+      `ignoring ${headDir}/reviews.json: ${error instanceof Error ? error.message : String(error)}\n`
+    );
+    return null;
+  });
+  const last = log?.reviews.at(-1);
+  return last ? { verdict: last.verdict, at: last.at, url: last.url } : null;
 }

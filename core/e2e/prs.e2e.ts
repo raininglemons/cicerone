@@ -185,6 +185,43 @@ describe('cicerone prs', () => {
     expect(apiPaths(moved)).toContain(COMPARE_MOVED.replace('{head}', fixture.vars.headSha));
   });
 
+  it("shows the latest guide's last posted review, and an unreadable log hides only the review", async () => {
+    const guideDir = await generate();
+    const reviewsPath = join(guideDir, 'reviews.json');
+    const url = (id: number) =>
+      `https://github.com/raininglemons/cicerone/pull/7#pullrequestreview-${id}`;
+    const posted = (id: number, verdict: string, at: string) => ({
+      id,
+      url: url(id),
+      verdict,
+      commitId: fixture.vars.headSha,
+      draftIds: [],
+      at
+    });
+    expect(row(homeData(await prs()), FIXTURE_PR)?.guide?.review).toBeNull();
+
+    await writeFile(
+      reviewsPath,
+      JSON.stringify({
+        reviews: [
+          posted(1, 'request-changes', '2026-12-01T10:00:00.000Z'),
+          posted(2, 'approve', '2026-12-02T10:00:00.000Z')
+        ]
+      })
+    );
+    expect(row(homeData(await prs()), FIXTURE_PR)?.guide?.review).toEqual({
+      verdict: 'approve',
+      at: '2026-12-02T10:00:00.000Z',
+      url: url(2)
+    });
+
+    await writeFile(reviewsPath, '{');
+    expect(row(homeData(await prs()), FIXTURE_PR)?.guide).toMatchObject({
+      dir: guideDir,
+      review: null
+    });
+  });
+
   it('asks GitHub again only for a PR whose updatedAt moved', async () => {
     homeData(await prs());
     const later = '2026-12-01T09:00:00Z';
