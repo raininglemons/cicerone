@@ -120,6 +120,8 @@ pub fn kit(dark: bool) -> Kit {
     [k.c.info, k.c.success, k.c.warning, k.c.danger] = p.tones.map(tone);
     if !dark {
         k.c.bg_button_neutral = c(p.extra.control);
+        // The approved light mockups draw submit buttons in the accent, not near-black.
+        k.c.bg_icon_button_contrast = accent;
     }
     k
 }
