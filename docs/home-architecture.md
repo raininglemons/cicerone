@@ -432,7 +432,7 @@ impl Job {
 - **Arguments for a generation:** `generate <url> --events --lifeline --provider <p> [--model <m>]`.
 - **Cancel** closes the lifeline (§3.4); the core stops the agent CLI and exits 9. If no `Exit` arrives within 5 s the runner calls `kill`. The run becomes `Cancelled` when `Exit` arrives.
 - **Quitting** calls `runs.cancel_all(2 s)` after the writer's flush: every lifeline is closed, the app waits up to 2 s for the exits, then kills what is left. **Running generations do not survive the app.** If the app crashes, the pipes close with it and the same cancel happens. A generation worth keeping through a quit is started from the terminal.
-- **Stage to step** (`Run::apply`): `resolve`, `clone`, `diff` → 1 "Gathering the PR"; `ticket` → 2 "Finding the ticket"; `worktree` → 3 "Checking out the head read-only"; `agent` → 4 "Writing the guide"; `validate`, `repair` → 5 "Checking every changed line is covered"; `write` after `agent` → 6 "Opening the guide" (`gather` also emits `write`, before `agent`, which stays in step 3). A step's detail is the latest `progress.message` of its stages, replaced by the latest `activity.text` while step 4 is current. `warning` messages are listed under the steps.
+- **Stage to step** (`Run::apply`): `resolve`, `clone`, `diff` → 1 "Gathering the PR"; `ticket` → 2 "Finding the ticket"; `worktree` → 3 "Checking out the head read-only"; `agent` → 4 "Writing the guide"; `validate`, `repair` → 5 "Checking every changed line is covered"; `write` after `agent` → 6 "Opening the guide" (`gather` also emits `write`, before `agent`, which stays in step 3). A step's detail is the latest `progress.message` of its stages, replaced by the latest `activity.text` while step 4 is current. During a `repair` stage step 5 reads "Fixing gaps the agent left (<message>)", with the latest `activity.text` on a second line, until the next `validate`. `warning` messages are listed under the steps.
 
 ## 7. Guide state per row
 
@@ -552,7 +552,7 @@ The suite keeps M3's shape: one binary, real files written by the built core. Ne
 | H13 | a missing cicerone says so on Home                          | With `Launch.cicerone.bin` at a path that does not exist: Setup's `setup-row-cicerone`; Continue; `setup-status` reads "Setup needs attention"                                                                                                                              |
 | H14 | Edit names an invalid config.json                           | With `config.json` holding `{`: the banner's `problem-edit` shows `config-path` reading `<CICERONE_HOME>/config.json`                                                                                                                                                       |
 
-Unit tests beside their modules: `row_state` (each rule, and the order when two apply), `parse_target` (both forms, trailing path, case, rejects), `Run::apply` (the early `write`, activity as step 4's detail), the runner (lines split across reads, `Exit` after the last line, `cancel` twice).
+Unit tests beside their modules: `row_state` (each rule, and the order when two apply), `parse_target` (both forms, trailing path, case, rejects), `Run::apply` (the early `write`, activity as step 4's detail, and under step 5's repair line), the runner (lines split across reads, `Exit` after the last line, `cancel` twice).
 
 Every test is seen failing against a deliberate break: app-architecture §7, "Seen failing", rows 49 onwards.
 

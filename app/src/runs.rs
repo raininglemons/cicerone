@@ -31,6 +31,7 @@ pub struct Run<P = Job> {
     pub steps: [Step; 6],
     pub warnings: Vec<String>,
     pub stderr_tail: String,
+    repair: Option<String>,
 }
 
 pub enum RunStatus<P = Job> {
@@ -91,6 +92,7 @@ impl<P> Run<P> {
             steps: Default::default(),
             warnings: Vec::new(),
             stderr_tail: String::new(),
+            repair: None,
         }
     }
 
@@ -111,10 +113,17 @@ impl<P> Run<P> {
                 let wrote_guide = self.current().is_some_and(|i| i >= 3);
                 let step = step_of(stage, wrote_guide)?;
                 self.advance(step);
-                self.steps[step].detail = message;
+                self.repair = (stage == Stage::Repair)
+                    .then(|| format!("Fixing gaps the agent left ({message})"));
+                self.steps[step].detail = self.repair.clone().unwrap_or(message);
             }
             Event::Activity { text } if self.current() == Some(3) => self.steps[3].detail = text,
-            Event::Activity { .. } | Event::Text { .. } => {}
+            Event::Activity { text } => {
+                if let Some(repair) = &self.repair {
+                    self.steps[4].detail = format!("{repair}\n{text}");
+                }
+            }
+            Event::Text { .. } => {}
             Event::Warning { message, .. } => self.warnings.push(message),
             Event::Done { guide_dir, .. } => {
                 self.steps
@@ -531,8 +540,8 @@ mod tests {
             (activity("Reading src/a.ts before the agent"), 2),
             (progress("agent", "asking claude"), 3),
             (activity("Reading src/net/ConnectionManager.ts"), 3),
-            (progress("validate", "checking reply 1"), 4),
-            (progress("repair", "repair round 1"), 4),
+            (progress("validate", "checking reply 0"), 4),
+            (progress("repair", "round 1 of 3: uncovered"), 4),
             (progress("write", "writing the guide"), 5),
         ];
         let mut currents = Vec::new();
@@ -547,8 +556,35 @@ mod tests {
         assert_eq!(currents, expected);
         assert_eq!(run.steps[2].detail, "writing the change");
         assert_eq!(run.steps[3].detail, "Reading src/net/ConnectionManager.ts");
-        assert_eq!(run.steps[4].detail, "repair round 1");
         assert_eq!(run.steps[4].state, StepState::Done);
+    }
+
+    #[test]
+    fn a_repair_round_shows_its_round_and_the_agents_activity_until_the_reply_is_checked() {
+        let mut run = Run::<()>::new(String::new(), String::new());
+        let activity = |text: &str| Event::Activity {
+            text: text.to_owned(),
+        };
+        run.apply(progress("agent", "asking claude"));
+        run.apply(progress("validate", "checking reply 0"));
+        run.apply(activity("stray line after the agent finished"));
+        assert_eq!(run.steps[4].detail, "checking reply 0");
+
+        run.apply(progress("repair", "round 1 of 3: uncovered"));
+        assert_eq!(
+            run.steps[4].detail,
+            "Fixing gaps the agent left (round 1 of 3: uncovered)"
+        );
+        run.apply(activity("Reading src/sync/reconnectLoop.ts"));
+        assert_eq!(run.current(), Some(4));
+        assert_eq!(
+            run.steps[4].detail,
+            "Fixing gaps the agent left (round 1 of 3: uncovered)\nReading src/sync/reconnectLoop.ts"
+        );
+
+        run.apply(progress("validate", "checking reply 1"));
+        run.apply(activity("stray line after the repair"));
+        assert_eq!(run.steps[4].detail, "checking reply 1");
     }
 
     #[test]
