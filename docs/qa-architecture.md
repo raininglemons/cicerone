@@ -190,10 +190,10 @@ pub struct ThreadKey { pub guide_dir: PathBuf, pub id: String }
 pub struct Ask<P = Job> { pub key: ThreadKey, pub section: String, pub lines: Vec<LineSpan>, pub question: String, pub text: String, pub activity: Option<String>, pub status: AskStatus<P> }
 pub enum AskStatus<P = Job> { Queued, Running(P), Failed { code: ErrorCode, message: String }, Cancelled }
 pub struct AskDrain { pub changed: bool, pub done: Vec<ThreadKey>, pub failed: Vec<ThreadKey> }  // failed: ended with no answer, cancelled included
-pub const MAX_REQUEST: usize = 16_000;
+pub const MAX_REQUEST: usize = process::MAX_FIRST_LINE;  // 16 000
 pub fn request_line(question: &str) -> String;  // the `AskRequest` line; send refuses one longer than MAX_REQUEST
 impl Ask { pub fn new(key, section, lines, question) -> Ask; pub fn is_live(&self) -> bool; }  // Queued or Running
-pub struct Asks<P: Process = Job> { /* asks in the order asked */ }
+pub struct Asks<P: Process = Job> { pub busy_retry: Duration, /* asks in the order asked */ }  // busy_retry: 2 s
 impl Asks {
     pub fn get(&self, key: &ThreadKey) -> Option<&Ask>;
     pub fn in_guide(&self, guide_dir: &Path) -> impl Iterator<Item = &Ask>;
@@ -238,8 +238,8 @@ impl State {
 
 - **Arguments:** `ask <guide_dir> --section <id> [--lines <path>:<a>-<b>[:old]]… --thread <id> --events --lifeline`, with the `AskRequest` line as `first_line`.
 - **The first line** is written by `spawn` before it returns. It is at most 16 000 bytes, under the smallest pipe buffer (16 KiB on macOS), so the write cannot block the UI thread on a child that has not read yet.
-- **Queue.** At most one ask runs per guide directory; the others are `Queued` in the order asked. A queued ask is cancelled with no process.
-- **Events** (`Asks::drain`): `text` appends to `Ask.text`; `activity` replaces `Ask.activity`; `done` puts the key in `AskDrain.done` and removes the ask; `error` makes it `Failed`, or `Cancelled` for code `cancelled`. `Exit` with neither is `Failed` with the stderr tail. An unparsable line fails the ask, as for a run.
+- **Queue.** At most one ask runs per guide directory; the others are `Queued` in the order asked. A queued ask is cancelled with no process. An `error` `busy` (another window or a terminal holds the guide's lock) puts the ask back to `Queued`, still first in its guide, and the guide waits `busy_retry` (2 s) before it is tried again, since the app cannot see the other process end; a wake after that wait brings the retry. The card reads "Queued" meanwhile, and nothing is in `AskDrain`.
+- **Events** (`Asks::drain`): `text` appends to `Ask.text`; `activity` replaces `Ask.activity`. The ask ends on `Exit`, as a run does, so the next queued ask never starts while the core still holds the lock: after a `done` its key goes in `AskDrain.done` and the ask is removed; after an `error` it is `Failed`, or `Cancelled` for code `cancelled` (or `busy` once stopped). `Exit` with neither is `Cancelled` when stopped, else `Failed` with the stderr tail as its message. An unparsable line fails the ask and closes its lifeline, as for a run.
 - **`State::poll`** drains `asks` after `runs`. For each `done` or `failed` key whose guide is the open Review, `load_thread` replaces the entry in `Review.threads` (the core wrote the file before its last event). A `failed` key with no file is a question that never reached a session: when its thread is in the panel and the composer is empty, its text goes back into the composer. It returns true when anything was drained.
 - **Cards for unsaved threads.** A new thread has no file until its session starts, yet its card shows at once (§5). `Review.asked` holds the guide's live asks with no entry in `Review.threads`; `shown` places a card for each thread of both. `State` recomputes `asked` after `send`, `ask_again`, `stop`, opening a guide and each drain, and sets the annotations again only when its ids change or a thread file was read for the first time. Setting them again keeps the files, so folds and the selection stay.
 - **`Asks` lives in `State`, not `Review`,** so an answer outlives the screen (decision 6). Returning to the guide, `load_threads` reads what finished meanwhile, and a still-running ask shows its text so far.
