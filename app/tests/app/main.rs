@@ -1,4 +1,6 @@
 mod folds;
+mod generation;
+mod home;
 mod keys;
 mod overview;
 mod problems;
@@ -6,4 +8,5 @@ mod read_failures;
 mod read_state;
 mod reader;
 mod sections;
+mod setup;
 mod support;

@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cicerone_app::Launch;
 use cicerone_app::guide::Source;
+use cicerone_app::home::Fetch;
 use cicerone_app::process::Cicerone;
 use cicerone_app::schema::{Fragment, FragmentSet, Guide, ReadMark, ReadState};
 use cicerone_app::state::State;
@@ -26,6 +27,7 @@ struct Written {
 
 static BASE: OnceLock<Written> = OnceLock::new();
 static REGROUP: OnceLock<Written> = OnceLock::new();
+static HOME: OnceLock<HomeWritten> = OnceLock::new();
 static YARN: Mutex<()> = Mutex::new(());
 
 fn run_dir() -> PathBuf {
@@ -65,6 +67,200 @@ pub fn generate(home: &Path, regroup: bool) -> PathBuf {
         String::from_utf8_lossy(&out.stderr)
     );
     PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+}
+
+#[derive(serde::Deserialize)]
+struct HomeWritten {
+    home: PathBuf,
+    cicerone: PathBuf,
+    vars: PathBuf,
+}
+
+#[allow(clippy::disallowed_methods)] // the core writes the prepared home and its `cicerone` script
+fn home_written() -> &'static HomeWritten {
+    HOME.get_or_init(|| {
+        let _one_at_a_time = YARN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let out = run_dir().join("shared").join("home-fixture");
+        let run = Command::new("yarn")
+            .args(["workspace", "cicerone", "fixture:home"])
+            .arg(&out)
+            .current_dir(root)
+            .output()
+            .unwrap_or_else(|e| panic!("the app suite needs yarn and node on PATH: {e}"));
+        assert!(
+            run.status.success(),
+            "fixture:home {} failed:\n{}",
+            out.display(),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let stdout = String::from_utf8(run.stdout).unwrap();
+        serde_json::from_str(stdout.trim()).unwrap()
+    })
+}
+
+/// A test's own copy of the prepared home, run against the fakes of `scenario`.
+pub struct HomeFixture {
+    pub home: PathBuf,
+    pub log: PathBuf,
+    pub scenario: String,
+    vars: PathBuf,
+}
+
+pub fn home_fixture(name: &str, scenario: &str) -> HomeFixture {
+    let written = home_written();
+    let dir = run_dir().join(name);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    let home = dir.join("home");
+    for entry in ["guides", "cache"] {
+        copy_dir(&written.home.join(entry), &home.join(entry));
+    }
+    fs::copy(written.home.join("config.json"), home.join("config.json")).unwrap();
+    let mut vars: Value = serde_json::from_slice(&fs::read(&written.vars).unwrap()).unwrap();
+    vars["home"] = Value::from(home.to_str().unwrap());
+    let vars_path = dir.join("vars.json");
+    fs::write(&vars_path, vars.to_string()).unwrap();
+    HomeFixture {
+        home,
+        log: dir.join("calls.jsonl"),
+        scenario: scenario.to_owned(),
+        vars: vars_path,
+    }
+}
+
+impl HomeFixture {
+    pub fn launch(&self) -> Rt {
+        self.launch_with(Source::Home)
+    }
+
+    pub fn launch_with(&self, source: Source) -> Rt {
+        let env = [
+            ("FAKE_LOG", &self.log),
+            ("FAKE_VARS", &self.vars),
+            ("FAKE_SCENARIO", &PathBuf::from(&self.scenario)),
+        ];
+        let launch = Launch {
+            source,
+            home: self.home.clone(),
+            cicerone: Cicerone {
+                bin: home_written().cicerone.clone(),
+                env: env
+                    .iter()
+                    .map(|(k, v)| (k.into(), v.as_os_str().to_owned()))
+                    .collect(),
+            },
+        };
+        let mut rt = cicerone_app::app_with(launch).headless_runtime(SIZE, Env::new(true, 1.0));
+        rt.frame(0.0);
+        settle(&mut rt);
+        rt
+    }
+
+    /// The change directory of a row id, and the guide in it at the fixture head.
+    pub fn guide(&self, id: &str) -> Fixture {
+        let change_dir = self.home.join("guides").join(id);
+        let latest: Value =
+            serde_json::from_slice(&fs::read(change_dir.join("latest.json")).unwrap()).unwrap();
+        let guide_dir = change_dir.join(latest["headSha"].as_str().unwrap());
+        Fixture {
+            change_dir,
+            guide_dir,
+        }
+    }
+
+    /// Every call the fake CLIs logged, as (tool, argv, pid).
+    pub fn calls(&self) -> Vec<(String, Vec<String>, u32)> {
+        let Ok(log) = fs::read_to_string(&self.log) else {
+            return Vec::new();
+        };
+        log.lines()
+            .map(|line| {
+                let call: Value = serde_json::from_str(line).unwrap();
+                let argv = call["argv"].as_array().unwrap();
+                let argv = argv.iter().map(|a| a.as_str().unwrap().to_owned());
+                let pid = call["pid"].as_u64().unwrap() as u32;
+                (
+                    call["tool"].as_str().unwrap().to_owned(),
+                    argv.collect(),
+                    pid,
+                )
+            })
+            .collect()
+    }
+}
+
+/// The launch fetch has asked GitHub and answered, so no `prs` is left to log calls.
+pub fn fetched(home: &HomeFixture, rt: &mut Rt) -> bool {
+    let searched = home
+        .calls()
+        .iter()
+        .any(|(tool, argv, _)| tool == "gh" && argv.first().map(String::as_str) == Some("search"));
+    searched && with_state(rt, |s| matches!(s.home.fetch, Fetch::Idle))
+}
+
+/// Steps frames, with the real clock moving too, until `done`; generations take seconds.
+pub fn wait_for(rt: &mut Rt, what: &str, mut done: impl FnMut(&mut Rt) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        rt.frame(1.0 / 30.0);
+        if done(rt) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    panic!("waited 60 s for {what}; showing {:?}", every_text(rt));
+}
+
+pub fn wait_shown(rt: &mut Rt, selector: &str) {
+    wait_for(rt, selector, |rt| is_shown(rt, selector));
+}
+
+/// The row ids laid out on Home, top to bottom.
+pub fn row_ids(rt: &Rt) -> Vec<String> {
+    let mut rows: Vec<(f32, String)> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| {
+            let id = e.key.as_deref()?.strip_prefix("row-")?;
+            assert!(!id.contains('/'), "row-{id}: a key path splits on '/'");
+            Some((e.rect[1], id.replace(':', "/")))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Home's key for a row: rune splits key paths on '/', so the id's '/' is written ':'.
+pub fn row_key(id: &str) -> String {
+    format!("row-{}", id.replace('/', ":"))
+}
+
+pub fn row_state(rt: &Rt, id: &str) -> String {
+    row_text(rt, id, "state-text").unwrap_or_else(|| panic!("{id} shows no state"))
+}
+
+pub fn row_detail(rt: &Rt, id: &str) -> String {
+    row_text(rt, id, "state-detail").unwrap_or_else(|| panic!("{id} shows no detail"))
+}
+
+pub fn row_action(rt: &Rt, id: &str) -> String {
+    row_text(rt, id, "action").unwrap_or_else(|| panic!("{id} shows no action"))
+}
+
+pub fn row_state_is(rt: &Rt, id: &str, prefix: &str) -> bool {
+    row_text(rt, id, "state-text").is_some_and(|t| t.starts_with(prefix))
+}
+
+fn row_text(rt: &Rt, id: &str, key: &str) -> Option<String> {
+    let el = element_in(rt, &row_key(id), key)?;
+    el.text.or(el.label).map(|t| as_read(&t))
+}
+
+pub fn tap_action(rt: &mut Rt, id: &str) {
+    tap(rt, &format!("{}/action", row_key(id)));
 }
 
 pub fn regrouped_guide_dir() -> &'static Path {
@@ -360,9 +556,24 @@ pub fn every_text(rt: &Rt) -> Vec<String> {
 
 /// Scrolls `selector` into view and presses it; the press must land on it or its sticky-header copy.
 pub fn tap(rt: &mut Rt, selector: &str) {
+    press_at(rt, selector);
+    settle(rt);
+}
+
+/// Presses `selector` where it is drawn now, then draws one frame: for what must show at once.
+pub fn tap_now(rt: &mut Rt, selector: &str) {
+    press_here(rt, selector);
+    rt.frame(1.0 / 60.0);
+}
+
+fn press_at(rt: &mut Rt, selector: &str) {
     let target = selector.to_owned();
     rt.update(move |_, tx| tx.scroll_into_view(target));
     settle(rt);
+    press_here(rt, selector);
+}
+
+fn press_here(rt: &mut Rt, selector: &str) {
     let el = element(rt, selector).unwrap_or_else(|| panic!("nothing to tap at {selector}"));
     let (x, y) = (el.rect[0] + el.rect[2] / 2.0, el.rect[1] + el.rect[3] / 2.0);
     let hit = rt
@@ -376,12 +587,19 @@ pub fn tap(rt: &mut Rt, selector: &str) {
     );
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    settle(rt);
 }
 
 pub fn press(rt: &mut Rt, letter: char) {
     rt.key(KeyEvent {
         key: Key::Text(letter.to_string()),
+        mods: Mods::default(),
+    });
+    settle(rt);
+}
+
+pub fn press_key(rt: &mut Rt, key: Key) {
+    rt.key(KeyEvent {
+        key,
         mods: Mods::default(),
     });
     settle(rt);

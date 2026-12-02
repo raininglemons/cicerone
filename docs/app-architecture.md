@@ -300,7 +300,7 @@ The app suite reads real guides written by the built core, not hand-made ones.
    - `generate(home, repo, scenario)` runs it into a home and repo the test owns, for the test that regenerates. A copied home is never regenerated: its worktree still belongs to the shared repo.
    - `cargo test` therefore needs `yarn` and `node` on `PATH` and fails loudly without them.
 3. Tests build `cicerone_app::app(Source::Path(change_dir)).headless_runtime((1440.0, 900.0), Env::new(true, 1.0))`, drive it with `find(path)` + `pointer_down/up` and `key(..)`, step with `frame(1.0 / 60.0)`, and read `elements()` and `accessibility_json()`. No GPU, no display.
-4. One test binary: `tests/app/main.rs` declares the modules (`support`, `sections`, `overview`, `reader`, `read_state`, `read_failures`, `folds`, `keys`, `problems`), and `Cargo.toml` names it with `[[test]] name = "app", path = "tests/app/main.rs"`. One link of rune instead of one per file.
+4. One test binary: `tests/app/main.rs` declares the modules (`support`, `sections`, `overview`, `reader`, `read_state`, `read_failures`, `folds`, `keys`, `problems`, and M3b's `home`, `generation`, `setup`), and `Cargo.toml` names it with `[[test]] name = "app", path = "tests/app/main.rs"`. One link of rune instead of one per file.
 5. A fragment is picked by what it is, never by a bare index: support has `fragment_index(home, section_id, path)`, read from `fragments.json`, and tests build `df<i>/inner/read-<i>` from it.
 
 ### What the suite asserts
@@ -359,6 +359,8 @@ Three more for the continuous section scroll (amendment 33), at 1440×600 so the
 - **36. the notes scroll away with the code and the title stays:** in `connection-lifecycle`, `section-notes` starts at the top of `diff` with fragment 0 below it; after a wheel of 400 pt over the code, the notes lie wholly above the diff's top, the sticky fragment header shows, and `section-title` has the same rect and title as before.
 - **37. J opens the next section at its notes:** from `connection-lifecycle` wheeled into its code, `j` shows the `connection-manager` title, `section-notes` back at the top of `diff`, and `section-notes/why` holding that section's `why`.
 - **38. an evidence link lands on its span below the notes:** tapping `evidence-ac-2-0` (new lines 34–43 of `ConnectionManager.ts`) opens `connection-lifecycle` with new line 34 inside the diff below the sticky header, and the notes scrolled out above.
+
+Twelve more for Home and in-app generation (M3b), H1–H12 of [home-architecture §12](./home-architecture.md#12-tests), run against `home_fixture`'s prepared home and `cicerone` script: `home::no_argument_opens_home_with_the_lists` (H1), `home::a_guide_argument_still_opens_the_guide_and_all_prs_returns` (H2), `home::each_row_shows_its_state_and_one_action` (H3), `generation::generate_runs_cicerone_and_the_row_follows_it` (H4), `generation::a_finished_generation_shows_a_toast_that_opens_the_guide` (H5), `generation::two_generations_run_at_once_each_with_its_own_progress` (H6), `generation::cancel_stops_the_agent_and_writes_no_guide` (H7), `generation::pasting_a_pr_opens_its_guide_or_starts_one` (H8), `home::a_signed_out_gh_keeps_the_cached_list_and_says_why` (H9), `setup::setup_shows_first_when_not_ready` (H10), `home::the_filter_and_the_keys_choose_a_row` (H11), `home::ticks_made_in_a_guide_show_on_home` (H12). Their breaks are rows 49 onwards below.
 
 Test 24's off-head worktree is `Fixture::copy_worktree("baseSha")`: the head's files under a `HEAD` at the base, so only the `HEAD` check can hide the controls (before, an empty directory hid them whatever `at_head` said).
 
@@ -423,6 +425,34 @@ Rows 32–34 also break the writer's unit tests: 32 fails `a_failed_write_is_mad
 | 48 | `open_at` opens the section at its notes, ignoring the line | test 38: new line 34 is in view (it is 482 pt down, past the diff's bottom) | — |
 
 Rows 45–48 were run as one scratch build with each break behind an environment switch, the app suite run once per switch, then the switches removed.
+
+| 49 | `Tab::holds`: Mine holds the Review requested rows | H1: Mine's ids | H3 |
+| 50 | `Home::count` one too many | H1: Review requested's count | — |
+| 51 | `row_key` writes the raw row id, `/` and all (no `key_id`) | H1: "a key path splits on '/'" | H2–H9, H11, H12 |
+| 52 | `Source::Path` opens Home | H2: `title` | every M3 test |
+| 53 | the sidebar's `all-prs` does nothing | H2: `tab-guides` never shows | H8, H12 |
+| 54 | the read-progress worker counts nothing read | H3: "1 / 15 read" never shows | H12 |
+| 55 | `row_state` drops rule 5 (all read) | H3: `acme/tools#5` reads "Guide ready · 15 / 15 read" | — |
+| 56 | `row_state` drops rule 3 (the head moved) | H3: `acme/gone#4` reads "Guide ready · 0 / 15 read" | — |
+| 57 | Home's banner ignores `ListStatus.problem` | H9: `list-problem` never shows | — |
+| 58 | the filter ignores titles | H11: "keyboard" leaves no row | — |
+| 59 | ↑ and ↓ do nothing | H11: Enter opens `acme/tools#5`, the first row | — |
+| 60 | `Home::arrive` does not count read progress again | H12: "1 / 15 read" never shows | — |
+| 61 | `Runs::start` drops `--model` | H4: the `claude` call has no `--model` | — |
+| 62 | a run that ends `Done` does not re-join the disk (`prs --cached`) | H4: #9 never reads "Guide ready" | H6 |
+| 63 | `Toasts::push` drops Guide ready toasts | H5: no `toast-raininglemons__cicerone:pr-9` | — |
+| 64 | the toast key writes the raw row id | H5: the same | — |
+| 65 | a Guide ready toast opens Progress instead of the guide | H5: `title` | — |
+| 66 | `promote` starts one run at a time, whatever `max_running` | H6: #11 "Queued" when both should run | — |
+| 67 | `promote` ignores `max_running` | H6: #11 "Generating" under a cap of 1 | — |
+| 68 | `Runs::cancel` kills `cicerone` instead of closing its lifeline | H7: the fake `claude` is still alive, orphaned | — |
+| 69 | `parse_target` refuses `owner/repo#n` | H8: `title` (Home still shows) | — |
+| 70 | `open_pasted` stays on Home after starting the run | H8: "step 1 is current" | — |
+| 71 | Progress's subtitle names the picker's agent, not the run's (as before `Run.agent`) | H8: "the run's own agent" reads codex | — |
+| 72 | Setup never replaces Home at launch | H10: `setup-row-gh` never shows | H9 |
+| 73 | `State::open_setup` does not check again (Home's status link as P5 left it) | H10: "a fresh check" | — |
+
+Rows 49–73 (M3b) were run as one scratch build with each break behind an environment switch (`CICERONE_BREAK`), H1–H12 run once per switch (the whole suite for 52, under which all 38 M3 tests fail too), then the switches removed. "Also fails" names H tests. Row 51 first passed H1, H8, H9, H10 and H11, because a key holding `/` splits the same way on both sides of a selector; `row_ids` now refuses such a key.
 
 ### Reference PNGs
 
