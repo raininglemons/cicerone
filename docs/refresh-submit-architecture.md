@@ -189,7 +189,7 @@ The verdict is always an argument, never read from a file: what is posted is wha
 
 ### 4.2 Where a draft lands — `guide/draftTarget.ts`
 
-`draftTarget(file, lines): { path, side, line, start_side?, start_line? } | Problem`, pure. The rows are the file's diff lines the spans select, in file order: a `ctx` or `add` line whose `newNo` is in the new-side span, a `del` line whose `oldNo` is in the old-side span.
+`draftTarget(file, lines): { path, side, line, start_side?, start_line? } | { problem }`, pure. The rows are the file's diff lines the spans select, in file order: a `ctx` or `add` line whose `newNo` is in the new-side span, a `del` line whose `oldNo` is in the old-side span.
 
 - `line` and `side` are the last row's: `LEFT` and its `oldNo` for a `del` line, `RIGHT` and its `newNo` otherwise. `start_line` and `start_side` are the first row's, left out when there is one row.
 - `path` is the file's `path`.
@@ -219,12 +219,12 @@ A selection that crosses sides (deleted lines and their replacement) is one comm
 
 `guide/carryThread.ts` and `guide/carryDraft.ts`, both pure, called by `refresh` and by `generate` when it writes the first guide for a head and the change's previous latest guide has notes. `generate --force` on a head that already has a guide carries nothing: the notes are there. The old guide's files are never changed.
 
-| Note                           | Carried as                                                                                                                                                                                                |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A thread or draft on lines     | Each span through `rebaseSpan`; the spans that survive are its lines. `sectionId` becomes the section that owns the first changed line inside them at the new head, and stays when they hold only context |
-| …none of whose spans survives  | `lines` empty and `origin` set to the head and the spans it was written on (kept when already set). `sectionId` stays; a draft's `quoted` becomes false                                                   |
-| A thread on a section          | Unchanged                                                                                                                                                                                                 |
-| Any note whose section is gone | For a note with lines, the owning section as above. Otherwise not carried: a `thread-left-behind` or `draft-left-behind` warning names it, and it stays in the old guide's directory                      |
+| Note                           | Carried as                                                                                                                                                                                                             |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A thread or draft on lines     | Each span through `rebaseSpan`; the spans that survive are its lines. `sectionId` becomes the section that owns the first changed line inside them at the new head, and stays when they hold only context              |
+| …none of whose spans survives  | `lines` empty and `origin` set to the head and the spans it was written on (kept when already set). `sectionId` stays; a draft's `quoted` becomes false                                                                |
+| A thread on a section          | Unchanged                                                                                                                                                                                                              |
+| Any note whose section is gone | For a note with lines, the owning section as above. Otherwise (no lines, or only context lines) not carried: a `thread-left-behind` or `draft-left-behind` warning names it, and it stays in the old guide's directory |
 
 - A carried thread keeps its `id`, `messages`, `sessionId` and `guideSessionId`. After a refresh the guide's session is the same, so the panel's "Answered by the session that wrote this guide" stays true and a follow-up resumes as before; after a `generate` on the new head the M4 subtitle "Asked in an earlier guide's session" applies.
 - `ask` on a carried thread is passed the thread file's `sectionId` and `lines` as they now are.
