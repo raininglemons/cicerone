@@ -12,7 +12,7 @@ All (owner, 2026-12-01).
 
 | #   | Decision                                                                                                                                                                                                                      |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | A "← All PRs" link at the top of the reader's sidebar returns Home                                                                                                                                                            |
+| 1   | A "← All PRs" link in the header's leading slot returns Home                                                                                                                                                                  |
 | 2   | Several generations may run at once; each row shows its own progress; when one finishes a toast says so, and clicking it opens that guide                                                                                     |
 | 3   | Watched repos come from a small config file at first; the row's "Edit" opens it. Longer term this becomes a Settings screen that also holds custom reading orders and custom instructions for the agents' tone of voice (§15) |
 | 4   | "Mine" stays: it is how a reviewer self-reviews agent-written PRs                                                                                                                                                             |
@@ -240,13 +240,13 @@ A `base..head` target keeps today's rule (rows 1–2); Home never generates for 
 
 ## 4. App: screens and navigation
 
-| Screen   | Shows                                                                                       | Reached from                                                                   |
-| -------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Setup    | The setup check of the Start mockup: one line per tool, its hint, "Check again", "Continue" | Launch, when `doctor` is not `ready`; Home's setup status link                 |
-| Home     | The Home mockup                                                                             | Launch with no argument; Setup's "Continue"; "← All PRs"; Progress's back link |
-| Progress | The generating panel of the Start mockup for one row: six steps, elapsed time, Cancel       | A Generating row's "View progress"; starting a generation from the paste field |
-| Review   | M3's Overview and Reader, unchanged, plus "← All PRs" above the sidebar's Overview row      | A row's Continue; Enter on it; a toast; launch with a guide argument           |
-| Problem  | M3's problem screen, plus "← All PRs"                                                       | A guide that fails to load                                                     |
+| Screen   | Shows                                                                                        | Reached from                                                                   |
+| -------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Setup    | The setup check of the Start mockup: one line per tool, its hint, "Check again", "Continue"  | Launch, when `doctor` is not `ready`; Home's setup status link                 |
+| Home     | The Home mockup                                                                              | Launch with no argument; Setup's "Continue"; "← All PRs"; Progress's back link |
+| Progress | The generating panel of the Start mockup for one row: six steps, elapsed time, Cancel        | A Generating row's "View progress"; starting a generation from the paste field |
+| Review   | M3's Overview and Reader, unchanged, plus "← All PRs" under the traffic lights in the header | A row's Continue; Enter on it; a toast; launch with a guide argument           |
+| Problem  | M3's problem screen, plus "← All PRs"                                                        | A guide that fails to load                                                     |
 
 - **`cicerone-app <path>` still opens that guide** (`Source::Path`), exactly as in M3. Home's data loads in the background, so "← All PRs" has something to show.
 - **No argument opens Home.** `Source::Newest` becomes `Source::Home`; `locate`'s newest-guide search and `LoadError::NoGuide` are removed. Home's "All guides" tab is how the newest guide is found now.
@@ -272,7 +272,7 @@ A `base..head` target keeps today's rule (rows 1–2); Home never generates for 
 
 ### Setup and Progress, element by element
 
-Mockups `plans/Setup.dc.html` and `plans/Progress.dc.html` (M-3, approved). Both are full screens with the same header ("← All PRs", keyed `all-prs` as in the sidebar, then the screen's title) over a 720 pt column that scrolls.
+Mockups `plans/Setup.dc.html` and `plans/Progress.dc.html` (M-3, approved). Both are full screens with the same header (the leading slot with "← All PRs", keyed `all-prs` as in the reader, then the screen's title; app-architecture amendment 34) over a 720 pt column that scrolls.
 
 | Screen   | Element            | Behaviour                                                                                                                                                                                                                                                                                                                                          | Key                                                                                                                                       |
 | -------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

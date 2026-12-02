@@ -1,4 +1,4 @@
-use rune::{Cursor, Cx, El, Tx, col, el, row, text};
+use rune::{Cx, El, Tx, col, row, text};
 use rune_kit::{Kit, SegmentedControl, Sidebar, SidebarRow};
 
 use crate::components::ring;
@@ -21,8 +21,6 @@ pub fn sidebar(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
         .header_padding(14.0, 6.0)
         .header_gap(6.0)
         .row_gap(4.0)
-        .header(all_prs(k))
-        .header(el().w_full().h(1.0).my(4.0).fill(k.c.border_muted))
         .header(overview_row(review, k))
         .header(order(review, k))
         .footer(
@@ -45,31 +43,6 @@ pub fn sidebar(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
         .fill(k.c.layer_01)
         .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_muted)
         .child(list.build(k))
-}
-
-fn all_prs(k: &Kit) -> El {
-    let line = row()
-        .key("all-prs")
-        .w_full()
-        .center_y()
-        .gap(8.0)
-        .px(10.0)
-        .py(6.0)
-        .radius(8.0)
-        .hover_group()
-        .cursor(Cursor::Pointer)
-        .child(
-            text("← All PRs")
-                .font(k.ty.text_small)
-                .color(k.c.text_accent)
-                .group_color(k.c.info.fg),
-        )
-        .child(el().grow(1.0))
-        .child(text("⌘[").font(k.ty.text_xsmall).color(k.c.text_faint))
-        .role("link")
-        .label("All PRs")
-        .on_press_tx(|s: &mut State, tx: &mut Tx| s.go_home(tx));
-    k.interactive(line)
 }
 
 fn overview_row(review: &Review, k: &Kit) -> El {

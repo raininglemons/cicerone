@@ -1,7 +1,7 @@
-use rune::{El, TextStyle, Tx, col, el, row, text};
+use rune::{El, HelpKey, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, Checkbox, ControlSize, Kit, Progress};
 
-use crate::components::link;
+use crate::components::{back_link, link, title_bar};
 use crate::schema::{ChangeSource, DiffLineKind};
 use crate::state::{Review, Screen, State};
 
@@ -49,20 +49,23 @@ pub fn header(review: &Review, inset: f32, k: &Kit) -> El {
         .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask(tx))
         .build(k)
         .key("ask");
-    row()
-        .key("header")
-        .w_full()
+    let back = back_link(k)
+        .help("All PRs")
+        .help_keys([HelpKey::cmd(), HelpKey::text("[")]);
+    let content = row()
         .gap(20.0)
-        .pl(20.0f32.max(inset + 14.0))
-        .pr(20.0)
-        .py(12.0)
         .center_y()
-        .fill(k.c.layer_01)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
         .child(about)
         .child(progress(review, k))
-        .child(collapse)
-        .child(ask)
+        .child(
+            row()
+                .gap(20.0)
+                .center_y()
+                .no_window_drag()
+                .child(collapse)
+                .child(ask),
+        );
+    title_bar("header", inset, Some(back), content, k)
 }
 
 fn title(review: &Review) -> String {

@@ -7,7 +7,7 @@ use chrono::{DateTime, Local, Utc};
 use rune::{Align, Color, Cursor, Cx, El, GrowthSpec, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::{Kit, ScrollBar, Select, SelectAppearance, TextInput};
 
-use crate::components::{TabItem, banner, link, tabs};
+use crate::components::{TabItem, banner, link, tabs, title_bar};
 use crate::home::{Action, Fetch, Home, RowId, RowState, Tab, action, key_id, row_state};
 use crate::keys;
 use crate::schema::{
@@ -84,19 +84,13 @@ fn header(s: &State, inset: f32, k: &Kit, layer: &mut Vec<El>) -> El {
         .ml(24.0)
         .gap(8.0)
         .items_start()
+        .no_window_drag()
         .child(input)
         .child(agent_picker(home, k, layer))
         .child(open);
-    row()
-        .key("home-header")
-        .w_full()
+    let content = row()
         .gap(16.0)
-        .pl(20.0f32.max(inset + 14.0))
-        .pr(20.0)
-        .py(12.0)
         .center_y()
-        .fill(k.c.layer_01)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
         .child(
             text("Cicerone")
                 .font(TextStyle {
@@ -110,7 +104,8 @@ fn header(s: &State, inset: f32, k: &Kit, layer: &mut Vec<El>) -> El {
         )
         .child(form)
         .child(el().grow(1.0))
-        .child(setup_status(s, k))
+        .child(setup_status(s, k));
+    title_bar("home-header", inset, None, content, k)
 }
 
 fn agent_picker(home: &Home, k: &Kit, layer: &mut Vec<El>) -> El {

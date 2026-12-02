@@ -1,6 +1,7 @@
 mod ask;
 mod folds;
 mod generation;
+mod header;
 mod home;
 mod keys;
 mod overview;

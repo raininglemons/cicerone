@@ -191,7 +191,7 @@ The POC needs all 26 MUSTs; the SHOULDs can slip. Each MUST traces back to a suc
 | H3 | Start a generation from a row or from a pasted PR URL or `owner/repo#123`, with the agent and model picked in the app, without a local clone of the repo | MUST |
 | H4 | Several generations may run at once; each row shows its own progress; a run can be cancelled, which stops its agent CLI and writes no guide (owner, 2026-12-01) | MUST |
 | H5 | When a generation finishes, a toast says so; clicking it opens that guide (owner, 2026-12-01) | MUST |
-| H6 | A "← All PRs" link at the top of the reader's sidebar returns Home (owner, 2026-12-01); launching the app with a guide still opens that guide | MUST |
+| H6 | A "← All PRs" link under the traffic lights, in the header's leading slot, returns Home (owner, 2026-12-01; moved from the sidebar 2026-12-02); launching the app with a guide still opens that guide | MUST |
 | H7 | Check `git`, `gh`, `node`, `acli`, `claude` and `codex` with `cicerone doctor`; show the setup check first when a required one is missing or signed out, and from Home at any time | MUST |
 | H8 | Watched repos come from `~/.cicerone/config.json`; the list's "Edit" opens the file (owner, 2026-12-01) | SHOULD |
 | H9 | Keep the last lists on disk and show them, with the reason, when `gh` is signed out, rate limited or offline; filter the rows; ↑ ↓ Enter and ⌘L from the keyboard | SHOULD |

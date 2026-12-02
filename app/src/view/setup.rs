@@ -2,7 +2,7 @@ use rune::color::hex;
 use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Kit, ScrollBar};
 
-use crate::components::link;
+use crate::components::{back_link, title_bar};
 use crate::schema::{ToolReport, ToolReportName};
 use crate::setup::{Setup, Trouble};
 use crate::state::State;
@@ -53,18 +53,13 @@ pub fn setup(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
 
 /// The full-screen frame Setup and Progress share: a header with "← All PRs", then a 720 pt column.
 pub(super) fn screen(key: &str, title: El, body: El, k: &Kit, cx: &mut Cx<State>) -> El {
-    let back = link("← All PRs", k, |s: &mut State, tx: &mut Tx| s.go_home(tx)).key("all-prs");
-    let header = row()
-        .w_full()
-        .gap(16.0)
-        .pl(20.0f32.max(cx.titlebar_inset() + 14.0))
-        .pr(20.0)
-        .py(12.0)
-        .center_y()
-        .fill(k.c.layer_01)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
-        .child(back)
-        .child(title);
+    let header = title_bar(
+        &format!("{key}-header"),
+        cx.titlebar_inset(),
+        Some(back_link(k)),
+        row().center_y().child(title),
+        k,
+    );
     let main = col()
         .w_full()
         .grow(1.0)

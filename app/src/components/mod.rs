@@ -7,6 +7,7 @@ mod pill;
 mod ring;
 mod tabs;
 mod thread_card;
+mod title_bar;
 
 pub use banner::banner;
 pub use fold::{fold_row, tag};
@@ -17,3 +18,4 @@ pub use pill::pill;
 pub use ring::ring;
 pub use tabs::{TabItem, tabs};
 pub use thread_card::{glance, thread_card};
+pub use title_bar::{back_link, title_bar};
