@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { ChangeSet, ChangeSourceKind } from '../src/schema/ChangeSet.js';
@@ -14,6 +14,11 @@ import { FAKE_TOOLS } from './harness/runWithFakes.js';
 export const HOME_SCENARIO = 'home';
 export const MOVED_HEAD = '1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c';
 export const GENERATABLE_PRS = [9, 11];
+export const PR7_THREAD = 't-00005e1f0001';
+export const PR7_DRAFTS = { sync: 'd-00005e1f0002', auth: 'd-00005e1f0003' };
+const SYNC_WORKER = 'src/sync/SyncWorker.ts';
+const AUTH_CLIENT = 'src/auth/AuthClient.ts';
+const ORIGIN_URL = 'https://github.com/raininglemons/cicerone.git';
 
 export type HomeFixture = {
   home: string;
@@ -41,6 +46,8 @@ export async function writeHomeFixture(out: string): Promise<HomeFixture> {
   const sha = async (...args: string[]) => (await git(repoDir, args)).trim();
   await promisify(execFile)('bash', [join(e2eDir, 'fixtures', 'singleton', 'build.sh'), repoDir]);
   const headSha = await sha('rev-parse', HEAD_REF);
+  const reviewHead = await sha('--git-dir=.git/origin.git', 'rev-parse', 'refs/pull/7/review');
+  const movedOrigin = await movedCopy(repoDir, join(out, 'moved-origin.git'), reviewHead);
   for (const number of GENERATABLE_PRS) {
     await git(repoDir, [
       '--git-dir=.git/origin.git',
@@ -58,6 +65,10 @@ export async function writeHomeFixture(out: string): Promise<HomeFixture> {
     prHead: headSha,
     movedHead: MOVED_HEAD,
     widgetsUpdatedAt: '2026-11-30T12:00:00Z',
+    reviewHead,
+    rebasedHead: await sha('--git-dir=.git/origin.git', 'rev-parse', 'refs/pull/7/rebased'),
+    rebasedMain: await sha('--git-dir=.git/origin.git', 'rev-parse', 'refs/heads/rebased-main'),
+    movedOrigin,
     home
   };
   await writeFile(
@@ -71,6 +82,9 @@ export async function writeHomeFixture(out: string): Promise<HomeFixture> {
   const pr7 = join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
   await copyGuide(pr7, 'acme/tools', 5, headSha);
   await copyGuide(pr7, 'acme/gone', 4, headSha);
+  await writeNotes(join(pr7, headSha), (args, stdin) =>
+    coreRun(args, { vars, cwd: repoDir, home, stdin })
+  );
   await core(['prs', '--json'], home);
 
   const cicerone = await writeCicerone(out, home);
@@ -86,11 +100,73 @@ export async function writeHomeFixture(out: string): Promise<HomeFixture> {
   };
 }
 
+// The home/moved scenarios clone from here: the origin with #7 pushed on to reviewHead.
+async function movedCopy(repoDir: string, dir: string, reviewHead: string): Promise<string> {
+  await cp(join(repoDir, '.git', 'origin.git'), dir, { recursive: true });
+  await git(dir, ['update-ref', 'refs/pull/7/head', reviewHead]);
+  await git(dir, ['config', 'remote.origin.url', ORIGIN_URL]);
+  await git(dir, ['config', `url.${dir}.insteadOf`, ORIGIN_URL]);
+  return dir;
+}
+
+async function writeNotes(
+  guideDir: string,
+  core: (args: string[], stdin: string) => Promise<void>
+): Promise<void> {
+  await core(
+    [
+      'ask',
+      guideDir,
+      '--section',
+      'sync-worker-call-site',
+      '--lines',
+      `${SYNC_WORKER}:7-8`,
+      '--thread',
+      PR7_THREAD
+    ],
+    'Why does push() acquire the connection on every call?'
+  );
+  const at = '2026-12-02T09:00:00.000Z';
+  const drafts = {
+    changeHead: basename(guideDir),
+    verdict: null,
+    body: '',
+    comments: [
+      {
+        id: PR7_DRAFTS.sync,
+        sectionId: 'sync-worker-call-site',
+        lines: [{ path: SYNC_WORKER, side: 'new', start: 7, end: 8 }],
+        origin: null,
+        quoted: false,
+        body: 'Should push() retry when acquire() rejects?',
+        at
+      },
+      {
+        id: PR7_DRAFTS.auth,
+        sectionId: 'auth-client-call-site',
+        lines: [
+          { path: AUTH_CLIENT, side: 'old', start: 14, end: 17 },
+          { path: AUTH_CLIENT, side: 'new', start: 10, end: 10 }
+        ],
+        origin: null,
+        quoted: false,
+        body: 'The reconnect on close is gone here; is the manager the only one listening now?',
+        at
+      }
+    ]
+  };
+  await writeFile(join(guideDir, 'drafts.json'), `${JSON.stringify(drafts, null, 2)}\n`);
+}
+
 async function coreRun(
   args: string[],
-  opts: { vars: Record<string, string>; cwd: string; home: string }
+  opts: { vars: Record<string, string>; cwd: string; home: string; stdin?: string }
 ) {
-  const run = await runCicerone(args, { scenario: HOME_SCENARIO, ...opts });
+  const run = await runCicerone(args, {
+    scenario: HOME_SCENARIO,
+    ...opts,
+    stdin: opts.stdin ?? ''
+  });
   if (run.exitCode !== 0) {
     throw new Error(`cicerone ${args.join(' ')} exited ${run.exitCode}\n${run.stderr}`);
   }

@@ -1,0 +1,13 @@
+{
+  "headSha": "{{reviewHead}}",
+  "state": "open",
+  "merged": false,
+  "title": "Share one connection through ConnectionManager",
+  "author": "ada",
+  "updatedAt": "2026-11-23T09:05:00Z",
+  "url": "https://github.com/raininglemons/cicerone/pull/7",
+  "isDraft": false,
+  "files": 11,
+  "additions": 107,
+  "deletions": 58
+}

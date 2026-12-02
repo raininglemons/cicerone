@@ -1,0 +1,61 @@
+[
+  {
+    "argv": [
+      "pr",
+      "view",
+      "{{prUrl}}",
+      "--json",
+      "number,title,body,url,baseRefName,headRefName,closingIssuesReferences"
+    ],
+    "stdoutFile": "pr-view.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/comments",
+      "--paginate",
+      "--jq",
+      ".[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}"
+    ],
+    "stdoutFile": "pr-comments.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "issue",
+      "view",
+      "12",
+      "--repo",
+      "raininglemons/cicerone",
+      "--json",
+      "number,title,body,url,state"
+    ],
+    "stdoutFile": "issue-12.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "repos/raininglemons/cicerone/pulls/7", "--jq", ".head.sha"],
+    "stdoutFile": "head-sha.txt",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/reviews",
+      "--method",
+      "POST",
+      "--input",
+      "-",
+      "--jq",
+      "{id, url: .html_url}"
+    ],
+    "stdoutFile": "review.json",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

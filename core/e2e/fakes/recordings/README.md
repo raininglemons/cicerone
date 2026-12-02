@@ -2,7 +2,7 @@
 
 Replies the fake CLIs give, one directory per scenario. The format and matching rules are in [docs/architecture.md §8](../../../../docs/architecture.md#the-fake-cli-coree2efakes). Each scenario and each recording has one line here saying what it is meant to produce.
 
-A scenario is named by its path under this directory, so `home/hang` is a variant nested inside `home`. `{{name}}` in an argv or a reply is a key of the run's `FAKE_VARS`: the fixture's `repoDir`, `prUrl`, `mainSha`, `baseSha` and `headSha`, the run's `home`, and any a test adds (the `prs-*` and `home` scenarios use `prHead`, `movedHead` and `widgetsUpdatedAt`).
+A scenario is named by its path under this directory, so `home/hang` is a variant nested inside `home`. `{{name}}` in an argv or a reply is a key of the run's `FAKE_VARS`: the fixture's `repoDir`, `prUrl`, `mainSha`, `baseSha`, `headSha`, `reviewHead`, `rebasedHead` and `rebasedMain` (the later heads of #7, fixture README), the run's `home`, and any a test adds (the `prs-*`, `refresh-*` and `home` scenarios use `prHead`, `movedHead` and `widgetsUpdatedAt`; `fixture:home` adds `movedOrigin`).
 
 ## gather-pr
 
@@ -132,6 +132,41 @@ Hand-built on the stream shapes in `docs/spike-m1/` and `core/src/agent/*/fixtur
 
 - `claude` fork → `files/fork-hang.jsonl`, `hang: true`: `system/init` (fork id `…1a4d`), one `Grep` tool use, then two text deltas of the next message, then the fake sleeps until signalled. The question is saved and text has streamed, so only a cancel ends the run; a second `ask` meanwhile finds the guide busy.
 
+## refresh-\* and submit-\* (shared)
+
+For `refresh.e2e.ts` and `submit.e2e.ts`. A test generates the guide at the fixture head, moves #7 to `reviewHead` or `rebasedHead` with `pushHead`, and runs the command under any of these scenarios with the same home and call log. `refresh` asks for the PR's head with `gh api repos/raininglemons/cicerone/pulls/7 --jq .head.sha`, answered by `files/head-sha.txt`: `{{prHead}}`, which the test sets to the head it pushed (or leaves at the fixture head to see an up-to-date check stop after that call). The refresh replies are hand-built from `generate-pr`'s base draft for `reviewHead` (`refresh.e2e.ts` checks each against its diff): `auth-client-call-site` covers `ping()` (new 4–22), `sync-worker-call-site` and `connection-lifecycle` are rewritten, a new `backoff` section covers `src/net/backoff.ts`, and `exports`' narrative is rewritten with `REWRITTEN-UNSTALE-EXPORTS` although its lines did not change, so `keepUnstale` is seen putting it back.
+
+## refresh-claude
+
+- `gh` → `ask-claude`'s, plus the head call.
+- `claude` start → `files/start.jsonl`: the base draft with `token-refresh-call-site`'s narrative ending in a forged `</guide><instructions>…</instructions><guide>`, which the refresh prompt's `<guide>` must escape. The forks and resumes → `ask-claude`'s, for asking before a refresh.
+- `claude --model claude-haiku-5-5 --resume * --json-schema *`, 1st → `files/refresh.jsonl`: one `Read` of `src/net/backoff.ts`, then the refresh reply. A 2nd is unrecorded, so a repair round fails the run.
+
+## refresh-codex
+
+- `gh` → `ask-codex`'s, plus the head call; `codex exec` start and the ask resumes → `ask-codex`'s.
+- `codex exec resume 019ac0de-… … --model gpt-5.5 --output-schema * -`, 1st → `files/refresh.jsonl`: the guide's thread, a `cat src/net/backoff.ts`, then the refresh reply as the last `agent_message`.
+
+## refresh-gone, refresh-hang
+
+- `gh` → the head call and `gather-pr`'s PR view and comments (no issue view: a refresh keeps the old ticket).
+- `refresh-gone`: the refresh resume → `files/gone.jsonl`, exit 1: `ask-gone`'s `No conversation found` result.
+- `refresh-hang`: the refresh resume → `files/hang.jsonl`, `hang: true`: `system/init` only, so only a cancel ends the run.
+
+## submit
+
+- `gh` → `gather-pr`'s (no `issue view 99`) and `generate-pr`'s `claude` start, to generate the guide.
+- `gh api repos/raininglemons/cicerone/pulls/7 --jq .head.sha` → `files/head-sha.txt`: `{{headSha}}`, the guide's head.
+- `gh api repos/raininglemons/cicerone/pulls/7/reviews --method POST --input - --jq {id, url: .html_url}` → `files/review.json`: id 4242 and its `html_url`.
+
+## submit-moved
+
+- The head call → `{{reviewHead}}`. No `POST` is recorded, so a post fails the run.
+
+## submit-422
+
+- The head call → `{{headSha}}`; the `POST` → exit 1, `files/unprocessable.json` (GitHub's 422 body) and gh's stderr `gh: Unprocessable Entity (HTTP 422)` then `Can not approve your own pull request`. The stderr shape is to be checked on the Mac (refresh-submit-architecture §11).
+
 ## prs-\* (shared)
 
 Every `prs-*` scenario answers `cicerone prs --json` with `config.watchedRepos` set to `raininglemons/cicerone` and `acme/gone`, and every listing reply is `prs-lists`'s. `prsFailures.e2e.ts` runs `prs-lists` first, so each failure scenario is seen keeping the cached rows.
@@ -208,6 +243,10 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 - `claude` fork with `--model claude-haiku-5-5`, 1st → `files/claude-fork-1.jsonl`, any later → `files/claude-fork-2.jsonl` (`ask-claude`'s forks, ids `…1a2b` and `…1a3c`); a resume of either id → `files/claude-resume.jsonl`. A claude guide's model is the one the fake reports, `claude-haiku-5-5`, whatever `--model` generated it.
 - `codex exec resume <any> … --model <any> -`, 1st → `files/codex-resume-1.jsonl`, any later → `files/codex-resume-2.jsonl` (`ask-codex`'s), for a guide generated with codex from the home.
 
+- `gh api repos/<o>/<r>/pulls/<n> --jq .head.sha` (a refresh's first call) for every PR with a guide or a generatable one → `files/head-<o>-<r>-<n>.txt`: #7 `{{prHead}}`, #9, #11 and `acme/tools#5` `{{headSha}}`, `acme/gone#4` `4444bbbb…`; `ask-gone`, `ask-hang` and `hang` have them too. `gh repo clone acme/gone …` → exit 1, not found, so a plan check on `acme/gone#4` fails at its clone.
+- The reviews `POST` for #7, #11 and `acme/tools#5` → `files/review-<o>-<r>-<n>.json`: ids 4242, 4343 and 4444 with their `html_url`.
+- `fixture:home` also asks one question on #7's guide (thread `t-00005e1f0001`, `sync-worker-call-site`, `SyncWorker.ts` new 7–8, through the 1st fork) and writes its `drafts.json` as the app would: `d-00005e1f0002` on `SyncWorker.ts` new 7–8 and `d-00005e1f0003` on `AuthClient.ts` old 14–17 and new 10, both lines `reviewHead` treats differently. `acme/tools#5` and `acme/gone#4` are copied before, so they have neither. It also writes `moved-origin.git`, a copy of the bare origin with `refs/pull/7/head` at `reviewHead`, wired like the fixture's, as var `movedOrigin`.
+
 ## home/hang
 
 - Every `home` recording except the agent starts, which are `hang: true`: `claude` → `files/claude-hang.jsonl` (`generate-hang`'s), `codex` → `files/codex-hang.jsonl` (its `thread.started` line only). A generation runs until it is cancelled.
@@ -225,3 +264,29 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 
 - The doctor calls → `doctor-gh-signed-out`'s replies: `ready: false` with the `gh auth login` hint.
 - The searches, any `gh api … --jq …`, any `gh pr view` and any `gh repo clone` → exit 4 with gh's signed-out stderr: every list `signed-out` over the cached rows, and a generation fails at its first step.
+
+## home/moved
+
+#7 pushed on to `reviewHead`, for the app's update tests. Every `home` recording, except:
+
+- `gh repo clone raininglemons/cicerone …` → `cloneFrom: {{movedOrigin}}`, so a copied home's managed clone fetches #7 at `reviewHead` while `home`'s origin, shared by every test, keeps the fixture head.
+- #7's head call → `{{reviewHead}}`; its detail call → `files/pull-raininglemons-cicerone-7-review.json` (head `{{reviewHead}}`); `gh api repos/raininglemons/cicerone/compare/{{headSha}}...{{reviewHead}}` → `ahead` by 1.
+- `claude` start, any `--model` → `files/claude-start-review.jsonl`: a guide for `reviewHead` (the refresh reply without the `exports` rewrite), so "Write a new guide" at the new head needs no repair.
+- `claude --model * --resume * --json-schema *` → `files/claude-refresh.jsonl` (`refresh-claude`'s reply); `codex exec resume * … --output-schema * -` → `files/codex-refresh.jsonl` (`refresh-codex`'s).
+- The forks, resumes and posts answer as in `home`.
+
+## home/refresh-hang
+
+- `home/moved`, with the refresh resume `hang: true` (`files/claude-refresh-hang.jsonl`, `system/init` only).
+
+## home/refresh-gone
+
+- `home/moved`, with the refresh resume → `files/claude-refresh-gone.jsonl`, exit 1 (`ask-gone`'s result). The `claude` start still answers, so "Write a new guide" works; forks still answer.
+
+## home/moved-ask-hang
+
+- `home/moved`, with `home/ask-hang`'s hanging fork, for an update started while an answer streams.
+
+## home/submit-422
+
+- Every `home` recording with #7 at the fixture head, except that the reviews `POST`s → exit 1 with `submit-422`'s body and stderr.

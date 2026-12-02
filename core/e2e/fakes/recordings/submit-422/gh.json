@@ -1,0 +1,23 @@
+[
+  {
+    "argv": ["api", "repos/raininglemons/cicerone/pulls/7", "--jq", ".head.sha"],
+    "stdoutFile": "head-sha.txt",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/reviews",
+      "--method",
+      "POST",
+      "--input",
+      "-",
+      "--jq",
+      "{id, url: .html_url}"
+    ],
+    "stdoutFile": "unprocessable.json",
+    "stderr": "gh: Unprocessable Entity (HTTP 422)\nCan not approve your own pull request\n",
+    "exitCode": 1
+  }
+]

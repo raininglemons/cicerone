@@ -244,5 +244,85 @@
     "cloneFrom": "{{repoDir}}",
     "stderr": "",
     "exitCode": 0
+  },
+  {
+    "argv": ["api", "repos/raininglemons/cicerone/pulls/7", "--jq", ".head.sha"],
+    "stdoutFile": "head-raininglemons-cicerone-7.txt",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "repos/raininglemons/cicerone/pulls/9", "--jq", ".head.sha"],
+    "stdoutFile": "head-raininglemons-cicerone-9.txt",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "repos/raininglemons/cicerone/pulls/11", "--jq", ".head.sha"],
+    "stdoutFile": "head-raininglemons-cicerone-11.txt",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "repos/acme/tools/pulls/5", "--jq", ".head.sha"],
+    "stdoutFile": "head-acme-tools-5.txt",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "repos/acme/gone/pulls/4", "--jq", ".head.sha"],
+    "stdoutFile": "head-acme-gone-4.txt",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/reviews",
+      "--method",
+      "POST",
+      "--input",
+      "-",
+      "--jq",
+      "{id, url: .html_url}"
+    ],
+    "stdoutFile": "review-raininglemons-cicerone-7.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/11/reviews",
+      "--method",
+      "POST",
+      "--input",
+      "-",
+      "--jq",
+      "{id, url: .html_url}"
+    ],
+    "stdoutFile": "review-raininglemons-cicerone-11.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/5/reviews",
+      "--method",
+      "POST",
+      "--input",
+      "-",
+      "--jq",
+      "{id, url: .html_url}"
+    ],
+    "stdoutFile": "review-acme-tools-5.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["repo", "clone", "acme/gone", "*", "--", "--filter=blob:none", "--no-checkout"],
+    "stderr": "GraphQL: Could not resolve to a Repository with the name 'acme/gone'. (repository)\n",
+    "exitCode": 1
   }
 ]

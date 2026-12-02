@@ -15,10 +15,20 @@ export type FixtureVars = {
   mainSha: string;
   baseSha: string;
   headSha: string;
+  reviewHead: string;
+  rebasedHead: string;
+  rebasedMain: string;
 };
 export type Fixture = { repoDir: string; vars: FixtureVars };
 
+export enum PrHead {
+  FIXTURE = 'fixture',
+  REVIEW = 'review',
+  REBASED = 'rebased'
+}
+
 const buildScript = fileURLToPath(new URL('../fixtures/singleton/build.sh', import.meta.url));
+const ORIGIN = '--git-dir=.git/origin.git';
 
 export async function buildFixture(): Promise<Fixture> {
   const repoDir = join(await mkdtemp(join(tmpdir(), 'cicerone-fixture-')), 'repo');
@@ -29,7 +39,24 @@ export async function buildFixture(): Promise<Fixture> {
     prUrl: PR_URL,
     mainSha: await sha('rev-parse', 'main'),
     baseSha: await sha('merge-base', 'main', HEAD_REF),
-    headSha: await sha('rev-parse', HEAD_REF)
+    headSha: await sha('rev-parse', HEAD_REF),
+    reviewHead: await sha(ORIGIN, 'rev-parse', 'refs/pull/7/review'),
+    rebasedHead: await sha(ORIGIN, 'rev-parse', 'refs/pull/7/rebased'),
+    rebasedMain: await sha(ORIGIN, 'rev-parse', 'refs/heads/rebased-main')
   };
   return { repoDir, vars };
+}
+
+// As a push to the PR: the next fetch of refs/pull/7/head sees it. A rebase moves the base branch too.
+export async function pushHead(fixture: Fixture, head: PrHead): Promise<string> {
+  const { vars } = fixture;
+  const refs: Record<PrHead, [string, string]> = {
+    [PrHead.FIXTURE]: [vars.headSha, vars.mainSha],
+    [PrHead.REVIEW]: [vars.reviewHead, vars.mainSha],
+    [PrHead.REBASED]: [vars.rebasedHead, vars.rebasedMain]
+  };
+  const [prHead, main] = refs[head];
+  await git(fixture.repoDir, [ORIGIN, 'update-ref', 'refs/pull/7/head', prHead]);
+  await git(fixture.repoDir, [ORIGIN, 'update-ref', 'refs/heads/main', main]);
+  return prHead;
 }

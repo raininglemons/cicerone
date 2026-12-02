@@ -1,0 +1,8 @@
+[
+  {
+    "argv": ["api", "repos/raininglemons/cicerone/pulls/7", "--jq", ".head.sha"],
+    "stdoutFile": "head-sha.txt",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

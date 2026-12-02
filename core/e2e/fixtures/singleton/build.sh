@@ -314,7 +314,138 @@ Connections to the example API.
 EOF
 commit '2026-11-22T08:00:00Z' 'Add README'
 
+# The heads a refresh moves to; built after every ref above and reachable only from the origin, so no SHA above moves.
+git checkout -q --detach feature/HAY-318-connection-singleton
+cat > src/auth/AuthClient.ts <<'EOF'
+import { ConnectionManager } from '../net/ConnectionManager';
+
+export class AuthClient {
+  constructor(
+    private token: string,
+    private readonly connections = ConnectionManager.shared()
+  ) {}
+
+  async ping() {
+    const connection = await this.connections.acquire();
+    return connection.send('/ping', this.token);
+  }
+
+  async request(path: string) {
+    const connection = await this.connections.acquire();
+    return connection.send(path, this.token);
+  }
+
+  setToken(token: string) {
+    this.token = token;
+  }
+}
+EOF
+
+cat > src/net/ConnectionManager.ts <<'EOF'
+import { openTransport, type Connection } from './transport';
+
+export class ConnectionManager {
+  private static instance?: ConnectionManager;
+  private connection?: Connection;
+  private opening?: Promise<Connection>;
+
+  private constructor(private readonly endpoint: string) {}
+
+  static shared(endpoint = 'wss://api.example.test'): ConnectionManager {
+    ConnectionManager.instance ??= new ConnectionManager(endpoint);
+    return ConnectionManager.instance;
+  }
+
+  async acquire(): Promise<Connection> {
+    if (this.connection && !this.connection.closed) {
+      return this.connection;
+    }
+    this.opening ??= this.open();
+    return this.opening;
+  }
+
+  async reconnect(): Promise<Connection> {
+    this.connection?.close();
+    this.connection = undefined;
+    return this.acquire();
+  }
+
+  dispose() {
+    this.connection?.close();
+    ConnectionManager.instance = undefined;
+  }
+
+  private async open(): Promise<Connection> {
+    try {
+      const connection = await openTransport(this.endpoint);
+      connection.on('close', () => void this.reconnect().catch(() => undefined));
+      this.connection = connection;
+      return connection;
+    } finally {
+      this.opening = undefined;
+    }
+  }
+}
+EOF
+
+cat > src/net/backoff.ts <<'EOF'
+export async function withBackoff<T>(attempt: () => Promise<T>, tries = 5): Promise<T> {
+  for (let n = 1; ; n += 1) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (n >= tries) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2 ** n * 100));
+    }
+  }
+}
+EOF
+
+cat > src/sync/SyncWorker.ts <<'EOF'
+import { ConnectionManager } from '../net/ConnectionManager';
+
+export class SyncWorker {
+  constructor(private readonly connections = ConnectionManager.shared()) {}
+
+  async push(changes: unknown[], token: string) {
+    const live = await this.connections.acquire();
+    return live.send(`/sync/${changes.length}`, token);
+  }
+}
+EOF
+commit '2026-11-23T09:00:00Z' 'Add ping, keep a failed reconnect quiet, add withBackoff'
+review_head=$(git rev-parse HEAD)
+
+git checkout -q --detach main
+{
+  printf '%s\n' '// Auth calls against the example API.' ''
+  cat src/auth/AuthClient.ts
+} > src/auth/AuthClient.ts.new
+mv src/auth/AuthClient.ts.new src/auth/AuthClient.ts
+commit '2026-11-23T10:00:00Z' 'Describe AuthClient'
+rebased_main=$(git rev-parse HEAD)
+
+replay() {
+  git read-tree -u --reset "$1"
+  git checkout -q "$rebased_main" -- README.md
+  {
+    printf '%s\n' '// Auth calls against the example API.' ''
+    git show "$1:src/auth/AuthClient.ts"
+  } > src/auth/AuthClient.ts
+  commit "$2" "$(git log -1 --format=%B "$1")"
+}
+replayed=0
+for feature_commit in $(git rev-list --reverse main..feature/HAY-318-connection-singleton); do
+  replay "$feature_commit" "2026-11-23T1$((++replayed)):00:00Z"
+done
+rebased_head=$(git rev-parse HEAD)
+git checkout -q main
+
 git init -q --bare -b main .git/origin.git
-git push -q .git/origin.git main feature/HAY-318-connection-singleton:refs/pull/7/head
+git push -q .git/origin.git main feature/HAY-318-connection-singleton:refs/pull/7/head \
+  "$review_head:refs/pull/7/review" "$rebased_head:refs/pull/7/rebased" \
+  "$rebased_main:refs/heads/rebased-main"
 git remote add origin https://github.com/raininglemons/cicerone.git
 git config "url.$PWD/.git/origin.git.insteadOf" https://github.com/raininglemons/cicerone.git

@@ -1,0 +1,32 @@
+[
+  {
+    "argv": [
+      "pr",
+      "view",
+      "{{prUrl}}",
+      "--json",
+      "number,title,body,url,baseRefName,headRefName,closingIssuesReferences"
+    ],
+    "stdoutFile": "pr-view.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/comments",
+      "--paginate",
+      "--jq",
+      ".[] | {author: .user.login, path, side, line: (.line // .original_line), body, at: .created_at}"
+    ],
+    "stdoutFile": "pr-comments.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "repos/raininglemons/cicerone/pulls/7", "--jq", ".head.sha"],
+    "stdoutFile": "head-sha.txt",
+    "stderr": "",
+    "exitCode": 0
+  }
+]
