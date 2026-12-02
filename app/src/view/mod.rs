@@ -1,6 +1,7 @@
 pub mod header;
 pub mod home;
 pub mod overview;
+pub mod panel_edge;
 pub mod problem;
 pub mod progress;
 pub mod reader;

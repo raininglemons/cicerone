@@ -4,6 +4,7 @@ use rune_kit::Kit;
 use super::header::header;
 use super::home::home;
 use super::overview::overview;
+use super::panel_edge::{panel_edge, panel_width};
 use super::problem::problem;
 use super::progress::progress;
 use super::reader::reader;
@@ -38,7 +39,13 @@ fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El 
     let header = header(review, cx.titlebar_inset(), k);
     let body = row().w_full().grow(1.0).min_h(0.0);
     let body = if review.screen == Screen::Reader && review.panel.is_some() {
-        body.child(main).child(thread_panel(s, k, cx))
+        let window_w = cx
+            .layout_size("header")
+            .map_or(f32::INFINITY, |size| size[0]);
+        let w = panel_width(s.panel_w, window_w);
+        body.child(main)
+            .child(thread_panel(s, w, k, cx))
+            .child(panel_edge(w, window_w, k))
     } else {
         body.child(sidebar(review, k, cx)).child(main)
     };

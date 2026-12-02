@@ -39,6 +39,7 @@ pub struct State {
     pub toasts: Toasts,
     pub cicerone: Cicerone,
     pub waker: Waker,
+    pub panel_w: Option<f32>,
     ticked: f64,
 }
 
@@ -126,6 +127,7 @@ impl State {
             toasts: Toasts::default(),
             cicerone,
             waker,
+            panel_w: None,
             ticked: 0.0,
         }
     }

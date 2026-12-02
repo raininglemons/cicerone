@@ -7,9 +7,7 @@ use crate::guide::threads::{Reply, exchanges, is_saved};
 use crate::schema::{ChangeSource, ErrorCode, LineSpan, LineSpanSide, Thread};
 use crate::state::{COMPOSER, Panel, Review, State};
 
-pub const PANEL_W: f32 = 420.0;
 const PAD_X: f32 = 18.0;
-const TEXT_W: f32 = PANEL_W - 2.0 * PAD_X;
 const PLACEHOLDER: &str = "Ask about this section or the selected lines";
 
 enum Look {
@@ -18,11 +16,11 @@ enum Look {
     Plain,
 }
 
-pub fn thread_panel(s: &State, k: &Kit, _cx: &mut Cx<State>) -> El {
+pub fn thread_panel(s: &State, w: f32, k: &Kit, _cx: &mut Cx<State>) -> El {
     let review = s.review();
     let panel = col()
         .key("thread-panel")
-        .w(PANEL_W)
+        .w(w)
         .h_full()
         .min_h(0.0)
         .fill(k.c.layer_01)
@@ -37,7 +35,7 @@ pub fn thread_panel(s: &State, k: &Kit, _cx: &mut Cx<State>) -> El {
     let live = ask.is_some_and(Ask::is_live);
     panel
         .child(head(review, open, thread, ask, k))
-        .child(messages(review, open, thread, ask, k))
+        .child(messages(review, open, thread, ask, w - 2.0 * PAD_X, k))
         .child(composer(review, open, live, k))
 }
 
@@ -131,6 +129,7 @@ fn messages(
     open: &Panel,
     thread: Option<&Thread>,
     ask: Option<&Ask>,
+    text_w: f32,
     k: &Kit,
 ) -> El {
     let shown = exchanges(thread, ask);
@@ -159,7 +158,7 @@ fn messages(
         let reply = match reply {
             Reply::Answer(src) => {
                 i += 1;
-                answer(src, false, review, k).key(format!("message-{}", i - 1))
+                answer(src, false, text_w, review, k).key(format!("message-{}", i - 1))
             }
             Reply::Answering { text, activity } => {
                 let mut body = col()
@@ -168,7 +167,8 @@ fn messages(
                     .gap(6.0)
                     .child(activity_line(activity.unwrap_or("Answering…"), k));
                 if !text.is_empty() {
-                    body = body.child(answer(text, true, review, k).key("thread-streaming"));
+                    body =
+                        body.child(answer(text, true, text_w, review, k).key("thread-streaming"));
                 }
                 i += 1;
                 body
@@ -211,13 +211,13 @@ fn bubble(question: &str, k: &Kit) -> El {
 }
 
 /// Answers are untrusted: no image source, so an image shows its alt text, and only https: opens.
-fn answer(src: &str, streaming: bool, review: &Review, k: &Kit) -> El {
+fn answer(src: &str, streaming: bool, text_w: f32, review: &Review, k: &Kit) -> El {
     let style = MarkdownStyle::from_kit(k)
         .body_font(k.ty.body.lh(21.7))
         .text(k.c.text_weak)
         .strong_color(k.c.text_base)
         .paragraph_margin(0.0, 8.0)
-        .text_width(TEXT_W);
+        .text_width(text_w);
     Markdown::new(src)
         .style(style)
         .streaming(streaming)

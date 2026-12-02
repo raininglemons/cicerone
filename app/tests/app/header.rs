@@ -80,6 +80,12 @@ fn every_header_keeps_one_back_slot_and_moves_the_window() {
     rt.set_titlebar_inset(0.0);
     settle(&mut rt);
     assert_eq!(slot_x_w(&rt, "header"), slot, "full screen keeps the slot");
+    let mid = |r: [f32; 4]| r[1] + r[3] / 2.0;
+    let (header, back) = (rect(&rt, "header"), rect(&rt, "header/back-slot/all-prs"));
+    assert!(
+        (mid(back) - mid(header)).abs() <= 1.0,
+        "with no lights All PRs {back:?} is centred in the header {header:?}"
+    );
     rt.set_titlebar_inset(zoom[0] + zoom[2]);
     settle(&mut rt);
 

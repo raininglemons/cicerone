@@ -3,7 +3,7 @@ use std::fs;
 use rune::ElementInfo;
 use serde_json::json;
 
-use crate::support::{Fixture, Rt, holds, open_section, rect, settle, texts};
+use crate::support::{Fixture, Rt, SIZE, holds, open_section, rect, settle, texts};
 
 const SECTION: &str = "connection-manager";
 const LONG: &str = "+    const connection = await ConnectionManager.shared().acquire(this.endpoint, { retries: 3, onClose: reconnect });";
@@ -36,9 +36,8 @@ fn within(rt: &Rt, parent: &ElementInfo) -> String {
     inside.filter_map(|e| e.text).collect::<Vec<_>>().join(" ")
 }
 
-#[test]
-fn an_answers_table_and_diff_draw_in_the_panel_and_scroll_sideways() {
-    let fixture = Fixture::new("an_answers_table_and_diff_draw_in_the_panel");
+/// Launches on SECTION with a saved thread whose one answer is `answer` open in the panel.
+fn open_answered(fixture: &Fixture, answer: &str) -> Rt {
     let session = fixture.guide().session.session_id.as_str().to_owned();
     let threads = fixture.guide_dir.join("threads");
     fs::create_dir_all(&threads).unwrap();
@@ -49,7 +48,7 @@ fn an_answers_table_and_diff_draw_in_the_panel_and_scroll_sideways() {
         "createdAt": at,
         "messages": [
             { "role": "user", "text": "What moved where?", "at": at },
-            { "role": "agent", "text": ANSWER, "at": at }
+            { "role": "agent", "text": answer, "at": at }
         ]
     });
     fs::write(threads.join("t-md.json"), thread.to_string()).unwrap();
@@ -57,6 +56,13 @@ fn an_answers_table_and_diff_draw_in_the_panel_and_scroll_sideways() {
     open_section(&mut rt, SECTION);
     rt.update(|s, tx| s.open_thread("t-md", tx));
     settle(&mut rt);
+    rt
+}
+
+#[test]
+fn an_answers_table_and_diff_draw_in_the_panel_and_scroll_sideways() {
+    let fixture = Fixture::new("an_answers_table_and_diff_draw_in_the_panel");
+    let rt = open_answered(&fixture, ANSWER);
 
     let head = find(&rt, &["message-1", "scroll"], "th").expect("the table's header row");
     let cells = texts(&rt, "message-1").join(" ");
@@ -81,5 +87,83 @@ fn an_answers_table_and_diff_draw_in_the_panel_and_scroll_sideways() {
         added.rect[3] < 2.0 * 20.0,
         "the added line is one row, not wrapped: {:?}",
         added.rect
+    );
+}
+
+const PROSE_TABLE: &str = "| Before | After |
+| --- | --- |
+| AuthClient opened its own connection on every request, retried it three times when the socket dropped, and closed it again once the response had been read in full | ConnectionManager hands every caller one shared connection, owns the retries and the reconnects itself, and closes the connection only when the whole process shuts down |
+";
+
+/// Presses the panel's edge, moves it `dx` points and lets go.
+fn drag_edge(rt: &mut Rt, dx: f32) {
+    let edge = rect(rt, "panel-edge");
+    let (x, y) = (edge[0] + edge[2] / 2.0, edge[1] + edge[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + dx / 2.0, y);
+    rt.pointer_move(x + dx, y);
+    rt.pointer_up(x + dx, y);
+    settle(rt);
+}
+
+fn table_w(rt: &Rt) -> f32 {
+    find(rt, &["message-1"], "th")
+        .expect("the table's header row")
+        .rect[2]
+}
+
+#[test]
+fn dragging_the_panels_edge_resizes_it_and_its_answers() {
+    let fixture = Fixture::new("dragging_the_panels_edge_resizes_it");
+    let mut rt = open_answered(&fixture, PROSE_TABLE);
+    let panel = rect(&rt, "thread-panel");
+    assert_eq!(panel[2], 420.0, "the panel opens 420 pt wide");
+    let table = table_w(&rt);
+
+    drag_edge(&mut rt, -100.0);
+    let wider = rect(&rt, "thread-panel");
+    assert_eq!(
+        wider[2], 520.0,
+        "dragged 100 pt left, the panel widens by 100"
+    );
+    assert_eq!(
+        wider[0] + wider[2],
+        panel[0] + panel[2],
+        "its right edge stays"
+    );
+    assert_eq!(
+        table_w(&rt),
+        table + 100.0,
+        "the answer's table widens with it"
+    );
+
+    drag_edge(&mut rt, -2000.0);
+    let max = SIZE.0 - 480.0;
+    assert_eq!(rect(&rt, "thread-panel")[2], max, "the reader keeps 480 pt");
+    assert_eq!(
+        table_w(&rt),
+        table + max - 420.0,
+        "the table follows to the max"
+    );
+
+    drag_edge(&mut rt, 2000.0);
+    assert_eq!(
+        rect(&rt, "thread-panel")[2],
+        320.0,
+        "never narrower than 320 pt"
+    );
+
+    let edge = rect(&rt, "panel-edge");
+    let (x, y) = (edge[0] + edge[2] / 2.0, edge[1] + edge[3] / 2.0);
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    }
+    settle(&mut rt);
+    assert_eq!(
+        rect(&rt, "thread-panel")[2],
+        420.0,
+        "a double-click resets it"
     );
 }

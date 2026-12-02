@@ -29,10 +29,15 @@ pub fn title_bar(key: &str, inset: f32, back: Option<El>, content: El, k: &Kit) 
         .w(slot_width(inset))
         .min_h(LIGHTS_BOTTOM + 6.0 - PAD_Y + LINE)
         .self_stretch()
-        .justify_end()
         .items_start()
         .pl(LEAD)
         .children(back);
+    // With no lights drawn (full screen, or none on this platform) the link needn't clear them.
+    let slot = if inset > 0.0 {
+        slot.justify_end()
+    } else {
+        slot.justify_center()
+    };
     row()
         .key(key)
         .w_full()
