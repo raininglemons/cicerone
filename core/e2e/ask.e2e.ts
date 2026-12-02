@@ -160,8 +160,7 @@ async function until(ready: () => boolean | Promise<boolean>): Promise<void> {
   }
 }
 
-// TODO(QK4): unskip when commands/ask.ts lands, and see each test fail under a deliberate break.
-describe.skip('ask', () => {
+describe('ask', () => {
   it('the first question forks the session that wrote the guide', async () => {
     const guide = await generateGuide();
     const asked = await ask('t-1', ON_LINES, QUESTION);
@@ -440,7 +439,7 @@ describe.skip('ask', () => {
     const section = onlyBlock(stdin, 'section');
     expect(section.attrs).toEqual({ id: 'unexplained' });
     expect(section.inner.split('\n')).toEqual(['src/sync/reconnectLoop.ts']);
-    expect(stdin).not.toContain('<selected-lines');
+    expect(blocks(stdin, 'selected-lines')).toEqual([]);
     expect((await readThread('t-1')).sectionId).toBe('unexplained');
   });
 });

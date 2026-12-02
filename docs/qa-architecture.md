@@ -32,10 +32,10 @@ cicerone ask <guide> --section ID [--lines PATH:A-B[:old]]… --thread ID [--eve
 ### Steps (`commands/ask.ts`)
 
 1. Parse the flags; `readQuestion()` (`runners/lifeline.ts`). Under `--lifeline`, `cli.ts` calls `watchLifeline(onClosed, { hasFirstLine: true })`, which holds stdin referenced until the first line arrives and keeps it for `readQuestion`; a lifeline closed before that line is `cancelled`.
-2. `resolveGuideDir`; read `guide.json`, `change.json`, `threads/<id>.json` (may be absent), and `fragments.json` only for a tool section.
-3. Validate. The section exists. Each span names a file of the `ChangeSet` (`findFile`, architecture §5.3) with `start ≤ end`; an old-side span must also be valid by §5.3 (deleted lines are always inside a hunk); a new-side span may run outside the hunks, because the reader can select context it expanded.
+2. `resolveGuideDir`; read `guide.json`, `change.json`, and `fragments.json` only for a tool section.
+3. Validate. The section exists. Each span names a file of the `ChangeSet` (`findFile`, architecture §5.3) with `start ≤ end`; an old-side span must also be valid by §5.3 (deleted lines are always inside a hunk); a new-side span may run outside the hunks, because the reader can select context it expanded. Both spans name one file, and that file is one the section covers (a path of its ranges, or of its fragments for a tool section).
 4. `git -C <worktree> rev-parse HEAD` must equal `guide.changeHead`, else `stale-guide`. A missing worktree is `session-gone`: a session cannot be resumed without its directory.
-5. Take the guide's lock (§2.4), else `busy`.
+5. Take the guide's lock (§2.4), else `busy`. Then read `threads/<id>.json` (may be absent), under the lock because it is read, extended and rewritten; a thread whose `provider` is no longer the guide's is `session-gone` ("ask again in a new thread").
 6. No thread file → `adapter.fork({ sessionId: guide.session.sessionId, … })`. Thread file → `adapter.resume({ sessionId: thread.sessionId, …, schema: null })`. Both take `worktree`, `model` and `effort` from `guide.session`; the prompt is `askPrompt` (§2.1), on stdin.
 7. When the run reports its session id (before any reply), append the question and `writeJson` the thread. For a new thread this is where `sessionId` is recorded: the fork's for claude, the guide's for codex (whose `fork` is a resume).
 8. Forward `text` and `activity` events as they arrive, keeping the text.

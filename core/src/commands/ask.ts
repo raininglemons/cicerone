@@ -1,6 +1,283 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { z } from 'zod';
+import type { AgentRun } from '../agent/AgentAdapter.js';
+import { pickAdapter } from '../agent/pickAdapter.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
-import { ErrorCode } from '../schema/Event.js';
+import type { Emit } from '../events/eventSink.js';
+import { findFile, isValidSpan } from '../guide/hunkSpans.js';
+import { askPrompt } from '../prompts/askPrompt.js';
+import type { AskSection } from '../prompts/askPrompt.js';
+import { readQuestion } from '../runners/lifeline.js';
+import { runGit } from '../runners/runGit.js';
+import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
+import type { ChangeSource } from '../schema/ChangeSet.js';
+import type { ChangedFile } from '../schema/ChangedFile.js';
+import { ErrorCode, EventKind } from '../schema/Event.js';
+import { ToolSection } from '../schema/Fragment.js';
+import { FragmentSet } from '../schema/FragmentSet.js';
+import { Guide } from '../schema/Guide.js';
+import { Side } from '../schema/LineSpan.js';
+import type { LineSpan } from '../schema/LineSpan.js';
+import { Thread, ThreadRole } from '../schema/Thread.js';
+import { lockGuide } from '../storage/guideLock.js';
+import { resolveGuideDir } from '../storage/guidePaths.js';
+import { readJson } from '../storage/readJson.js';
+import { writeJson } from '../storage/writeJson.js';
 
-export async function run(): Promise<void> {
-  throw new CiceroneError(ErrorCode.USAGE, 'cicerone ask is not implemented yet');
+const LINES = /^(.+):(\d+)-(\d+)(:old)?$/;
+
+type AskArgs = { guide: string; sectionId: string; lines: LineSpan[]; threadId: string };
+
+export async function run(argv: string[], emit: Emit): Promise<void> {
+  const args = parseAskArgs(argv);
+  const question = await readQuestion();
+  const dir = await resolveGuideDir(args.guide);
+  const guide = await readRequired(join(dir, 'guide.json'), Guide);
+  const changeSet = await readRequired(join(dir, 'change.json'), ChangeSet);
+  const section = await askSection(dir, guide, args.sectionId);
+  checkLines(args.lines, section, changeSet);
+  await checkWorktree(guide, changeSet.source);
+
+  const lock = await lockGuide(dir);
+  try {
+    const threadPath = join(dir, 'threads', `${args.threadId}.json`);
+    // Read under the lock: the thread file is read, extended and rewritten.
+    const existing = await readJson(threadPath, Thread);
+    if (existing !== null) {
+      checkSameThread(existing, args, guide);
+    }
+    const { provider, worktree, model, effort, sessionId: guideSessionId } = guide.session;
+    const adapter = pickAdapter(provider);
+    const prompt = askPrompt(section, args.lines, changeSet, args.threadId, question);
+    const resumedId = existing?.sessionId ?? guideSessionId;
+    const reword = rewordSessionGone(resumedId === guideSessionId, changeSet.source);
+    const agent = await (
+      existing === null
+        ? adapter.fork({ sessionId: guideSessionId, worktree, model, effort, prompt })
+        : adapter.resume({ sessionId: resumedId, worktree, model, effort, prompt, schema: null })
+    ).catch(reword);
+
+    const asked: Thread = {
+      ...(existing ?? {
+        id: args.threadId,
+        sectionId: args.sectionId,
+        lines: args.lines,
+        provider,
+        guideSessionId,
+        sessionId: agent.sessionId,
+        createdAt: now()
+      }),
+      messages: [
+        ...(existing?.messages ?? []),
+        { role: ThreadRole.USER, text: question, at: now() }
+      ]
+    };
+    await writeJson(threadPath, Thread, asked);
+
+    const text = await streamAnswer(agent, emit, reword);
+    await writeJson(threadPath, Thread, {
+      ...asked,
+      messages: [...asked.messages, { role: ThreadRole.AGENT, text, at: now() }]
+    });
+    emit({
+      kind: EventKind.DONE,
+      guideDir: dir,
+      headSha: guide.changeHead,
+      threadId: args.threadId,
+      reviewUrl: null
+    });
+  } finally {
+    await lock.release();
+  }
+}
+
+async function streamAnswer(
+  agent: AgentRun,
+  emit: Emit,
+  reword: (error: unknown) => never
+): Promise<string> {
+  let text = '';
+  for await (const event of agent.events) {
+    if (event.kind === EventKind.TEXT) {
+      text += event.text;
+    }
+    emit(event);
+  }
+  const result = await agent.result.catch(reword);
+  if (text === '' && typeof result === 'string') {
+    text = result;
+    emit({ kind: EventKind.TEXT, text });
+  }
+  if (text.trim() === '') {
+    throw new CiceroneError(ErrorCode.AGENT, `${agent.model} answered nothing; ask again`);
+  }
+  return text;
+}
+
+async function askSection(dir: string, guide: Guide, id: string): Promise<AskSection> {
+  const section = guide.sections.find((candidate) => candidate.id === id);
+  if (section) {
+    return section;
+  }
+  const tool = z.enum(ToolSection).safeParse(id);
+  const fragments = tool.success
+    ? await readRequired(join(dir, 'fragments.json'), FragmentSet)
+    : null;
+  const paths = [
+    ...new Set(
+      (fragments?.fragments ?? [])
+        .filter((fragment) => fragment.sectionId === id)
+        .map((fragment) => fragment.path)
+    )
+  ];
+  if (!tool.success || paths.length === 0) {
+    throw new CiceroneError(ErrorCode.USAGE, `the guide has no section ${id}`);
+  }
+  return { id: tool.data, paths };
+}
+
+function checkLines(lines: LineSpan[], section: AskSection, changeSet: ChangeSet): void {
+  const sectionPaths = new Set(
+    'paths' in section ? section.paths : section.ranges.map((range) => range.path)
+  );
+  let spanFile: ChangedFile | null = null;
+  for (const span of lines) {
+    const file = findFile(changeSet, span);
+    const shown = `${span.path}:${span.start}-${span.end}${span.side === Side.OLD ? ':old' : ''}`;
+    if (!file) {
+      throw new CiceroneError(ErrorCode.USAGE, `--lines ${shown}: not a file of this change`);
+    }
+    if (span.start > span.end || (span.side === Side.OLD && !isValidSpan(changeSet, span))) {
+      throw new CiceroneError(
+        ErrorCode.USAGE,
+        `--lines ${shown}: not a span of the file's ${span.side === Side.OLD ? 'deleted lines' : 'lines'}`
+      );
+    }
+    if (spanFile !== null && spanFile !== file) {
+      throw new CiceroneError(ErrorCode.USAGE, 'both --lines must be in one file');
+    }
+    if (!sectionPaths.has(file.path) && !(file.oldPath && sectionPaths.has(file.oldPath))) {
+      throw new CiceroneError(ErrorCode.USAGE, `--lines ${shown}: not in section ${section.id}`);
+    }
+    spanFile = file;
+  }
+}
+
+async function checkWorktree(guide: Guide, source: ChangeSource): Promise<void> {
+  const { worktree } = guide.session;
+  if (!existsSync(worktree)) {
+    throw guideSessionGone(source);
+  }
+  const head = (await runGit(['rev-parse', 'HEAD'], { cwd: worktree })).trim();
+  if (head !== guide.changeHead) {
+    throw new CiceroneError(
+      ErrorCode.STALE_GUIDE,
+      `the worktree is at ${head.slice(0, 7)}, not this guide's head ${guide.changeHead.slice(0, 7)}; open the guide for the current head`
+    );
+  }
+}
+
+function checkSameThread(thread: Thread, args: AskArgs, guide: Guide): void {
+  if (thread.sectionId !== args.sectionId || !sameSpans(thread.lines, args.lines)) {
+    throw new CiceroneError(
+      ErrorCode.USAGE,
+      `thread ${thread.id} is on other lines; pass its --section and --lines, or start a new thread`
+    );
+  }
+  if (thread.provider !== guide.session.provider) {
+    throw threadSessionGone();
+  }
+}
+
+function sameSpans(a: LineSpan[], b: LineSpan[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function rewordSessionGone(isGuideSession: boolean, source: ChangeSource) {
+  return (error: unknown): never => {
+    if (error instanceof CiceroneError && error.code === ErrorCode.SESSION_GONE) {
+      throw isGuideSession ? guideSessionGone(source) : threadSessionGone();
+    }
+    throw error;
+  };
+}
+
+function guideSessionGone(source: ChangeSource): CiceroneError {
+  const target =
+    source.kind === ChangeSourceKind.PR ? source.url : `${source.base}..${source.head}`;
+  return new CiceroneError(
+    ErrorCode.SESSION_GONE,
+    `the session that wrote this guide is gone; regenerate the guide: cicerone generate ${target} --force`
+  );
+}
+
+function threadSessionGone(): CiceroneError {
+  return new CiceroneError(
+    ErrorCode.SESSION_GONE,
+    "this thread's session is gone; ask again in a new thread"
+  );
+}
+
+async function readRequired<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S>> {
+  const value = await readJson(path, schema);
+  if (value === null) {
+    throw new CiceroneError(ErrorCode.USAGE, `${path} is missing; run cicerone generate --force`);
+  }
+  return value;
+}
+
+const now = () => new Date().toISOString();
+
+function parseAskArgs(argv: string[]): AskArgs {
+  const { values, positionals } = parseFlags(argv);
+  const [guide, ...extra] = positionals;
+  if (guide === undefined || extra.length > 0) {
+    throw new CiceroneError(ErrorCode.USAGE, 'cicerone ask takes exactly one <guide>');
+  }
+  if (values.section === undefined || values.thread === undefined) {
+    throw new CiceroneError(ErrorCode.USAGE, 'cicerone ask needs --section and --thread');
+  }
+  if (!Thread.shape.id.safeParse(values.thread).success) {
+    throw new CiceroneError(ErrorCode.USAGE, '--thread must be 1 to 64 of A-Z, a-z, 0-9, _ and -');
+  }
+  const lines = (values.lines ?? []).map(parseSpan);
+  const [first, second, ...more] = lines;
+  if (more.length > 0 || (first && second && first.side === second.side)) {
+    throw new CiceroneError(ErrorCode.USAGE, '--lines takes at most one span per side');
+  }
+  return {
+    guide,
+    sectionId: values.section,
+    lines: lines.toSorted((a, b) => (a.side === b.side ? 0 : a.side === Side.NEW ? -1 : 1)),
+    threadId: values.thread
+  };
+}
+
+function parseSpan(text: string): LineSpan {
+  const match = LINES.exec(text);
+  const [, path, start, end, old] = match ?? [];
+  if (path === undefined || Number(start) < 1 || Number(end) < 1) {
+    throw new CiceroneError(ErrorCode.USAGE, `--lines ${text}: expected PATH:A-B or PATH:A-B:old`);
+  }
+  return { path, side: old ? Side.OLD : Side.NEW, start: Number(start), end: Number(end) };
+}
+
+function parseFlags(argv: string[]) {
+  try {
+    return parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        section: { type: 'string' },
+        lines: { type: 'string', multiple: true },
+        thread: { type: 'string' },
+        events: { type: 'boolean', default: false }
+      }
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new CiceroneError(ErrorCode.USAGE, `${reason}; see cicerone --help`, { cause: error });
+  }
 }
