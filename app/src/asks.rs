@@ -99,12 +99,12 @@ pub fn request_line(question: &str) -> String {
     serde_json::json!({ "question": question }).to_string()
 }
 
+/// `--flag=value`, because the core's parseArgs refuses a separate value that starts with `-`.
 fn args<P>(ask: &Ask<P>) -> Vec<String> {
     let mut args = vec![
         "ask".to_owned(),
         ask.key.guide_dir.to_string_lossy().into_owned(),
-        "--section".to_owned(),
-        ask.section.clone(),
+        format!("--section={}", ask.section),
     ];
     for span in &ask.lines {
         let side = match span.side {
@@ -112,10 +112,9 @@ fn args<P>(ask: &Ask<P>) -> Vec<String> {
             LineSpanSide::Old => ":old",
         };
         let path = span.path.as_str();
-        args.push("--lines".to_owned());
-        args.push(format!("{path}:{}-{}{side}", span.start, span.end));
+        args.push(format!("--lines={path}:{}-{}{side}", span.start, span.end));
     }
-    args.extend(["--thread".to_owned(), ask.key.id.clone()]);
+    args.push(format!("--thread={}", ask.key.id));
     args.extend(["--events".to_owned(), "--lifeline".to_owned()]);
     args
 }
@@ -407,8 +406,8 @@ mod tests {
 
     fn thread_of(n: usize) -> String {
         let args = spawned(n).borrow().args.clone();
-        let at = args.iter().position(|a| a == "--thread").unwrap();
-        args[at + 1].clone()
+        let thread = args.iter().find_map(|a| a.strip_prefix("--thread="));
+        thread.unwrap().to_owned()
     }
 
     fn send(n: usize, json: &str) {
@@ -477,7 +476,7 @@ mod tests {
         ];
         let first = Ask::new(
             key("a", "t1"),
-            "call-site".into(),
+            "-call-site".into(),
             lines,
             "what \"stopped\"?".into(),
         );
@@ -499,14 +498,10 @@ mod tests {
             [
                 "ask",
                 "/g/a",
-                "--section",
-                "call-site",
-                "--lines",
-                "src/auth/AuthClient.ts:22-22",
-                "--lines",
-                "src/auth/AuthClient.ts:23-26:old",
-                "--thread",
-                "t1",
+                "--section=-call-site",
+                "--lines=src/auth/AuthClient.ts:22-22",
+                "--lines=src/auth/AuthClient.ts:23-26:old",
+                "--thread=t1",
                 "--events",
                 "--lifeline"
             ]

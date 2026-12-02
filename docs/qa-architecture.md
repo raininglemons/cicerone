@@ -236,7 +236,7 @@ impl State {
 }
 ```
 
-- **Arguments:** `ask <guide_dir> --section <id> [--lines <path>:<a>-<b>[:old]]… --thread <id> --events --lifeline`, with the `AskRequest` line as `first_line`.
+- **Arguments:** `ask <guide_dir> --section=<id> [--lines=<path>:<a>-<b>[:old]]… --thread=<id> --events --lifeline`, with the `AskRequest` line as `first_line`. Values are joined with `=` because `parseArgs` refuses a separate value starting with `-`, and section ids are the model's.
 - **The first line** is written by `spawn` before it returns. It is at most 16 000 bytes, under the smallest pipe buffer (16 KiB on macOS), so the write cannot block the UI thread on a child that has not read yet.
 - **Queue.** At most one ask runs per guide directory; the others are `Queued` in the order asked. A queued ask is cancelled with no process. An `error` `busy` (another window or a terminal holds the guide's lock) puts the ask back to `Queued`, still first in its guide, and the guide waits `busy_retry` (2 s) before it is tried again, since the app cannot see the other process end; a wake after that wait brings the retry. The card reads "Queued" meanwhile, and nothing is in `AskDrain`.
 - **Events** (`Asks::drain`): `text` appends to `Ask.text`; `activity` replaces `Ask.activity`. The ask ends on `Exit`, as a run does, so the next queued ask never starts while the core still holds the lock: after a `done` its key goes in `AskDrain.done` and the ask is removed; after an `error` it is `Failed`, or `Cancelled` for code `cancelled` (or `busy` once stopped). `Exit` with neither is `Cancelled` when stopped, else `Failed` with the stderr tail as its message. An unparsable line fails the ask and closes its lifeline, as for a run.
