@@ -1,8 +1,10 @@
 mod marks;
 mod writer;
 
+pub(crate) use marks::aside;
 pub use marks::{Marks, read_marks};
 pub use writer::Writer;
+pub(crate) use writer::replace;
 
 #[cfg(test)]
 fn scratch(name: &str) -> std::path::PathBuf {

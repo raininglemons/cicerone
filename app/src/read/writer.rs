@@ -192,7 +192,7 @@ fn save(path: &Path, marks: &Lines) -> Result<Option<PathBuf>, String> {
 
 static TEMPS: AtomicU64 = AtomicU64::new(0);
 
-fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut temp = path.as_os_str().to_owned();
     temp.push(format!(
         ".{}.{}.tmp",

@@ -61,7 +61,7 @@ pub(super) fn load(path: &Path) -> Result<(Lines, Option<PathBuf>), String> {
     Ok((Lines::new(), Some(bad)))
 }
 
-fn aside(path: &Path) -> PathBuf {
+pub(crate) fn aside(path: &Path) -> PathBuf {
     (1u32..)
         .map(|n| {
             let mut bad = path.as_os_str().to_owned();

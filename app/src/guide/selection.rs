@@ -86,15 +86,31 @@ pub fn anchor(diff: &FileDiff, lines: &[LineSpan]) -> Option<LineRef> {
 }
 
 /// Every row of `range` in `shown` is a row of the fragment's own `patch`, all in one of its hunks.
-pub fn one_hunk(_patch: &FileDiff, _shown: &FileDiff, _range: LineRange) -> bool {
-    true
+pub fn one_hunk(patch: &FileDiff, shown: &FileDiff, range: LineRange) -> bool {
+    let rows = rows(shown);
+    let find = |r: LineRef| rows.iter().position(|l| l.number(r.side) == Some(r.line));
+    let (Some(a), Some(b)) = (find(range.start), find(range.end)) else {
+        return false;
+    };
+    let hunk = |row: &Line| {
+        patch.hunks.iter().position(|h| {
+            h.lines
+                .iter()
+                .any(|l| l.kind == row.kind && l.old == row.old && l.new == row.new)
+        })
+    };
+    let mut hunks = rows[a.min(b)..=a.max(b)].iter().map(|row| hunk(row));
+    let Some(Some(first)) = hunks.next() else {
+        return false;
+    };
+    hunks.all(|h| h == Some(first))
 }
 
 #[cfg(test)]
 mod tests {
     use rune_kit::diff::{FileDiff, LineRange, LineRef, Side, parse};
 
-    use super::{anchor, picked, range};
+    use super::{anchor, one_hunk, picked, range};
     use crate::schema::{LineSpan, LineSpanSide};
 
     /// `src/old.ts` renamed to `src/new.ts`: old 22-25 replaced by new 22-23 between context.
@@ -196,5 +212,41 @@ mod tests {
                 end
             })
         );
+    }
+
+    /// Two hunks of `src/a.ts`; `shown` is the same file with new 5-8 between them revealed.
+    fn two_hunks() -> (FileDiff, FileDiff) {
+        let head = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n";
+        let patch = format!(
+            "{head}@@ -2,3 +2,3 @@\n x2\n-o3\n+n3\n x4\n@@ -9,3 +9,3 @@\n x9\n-o10\n+n10\n x11\n"
+        );
+        let shown = format!(
+            "{head}@@ -2,10 +2,10 @@\n x2\n-o3\n+n3\n x4\n x5\n x6\n x7\n x8\n x9\n-o10\n+n10\n x11\n"
+        );
+        (parse(&patch).remove(0), parse(&shown).remove(0))
+    }
+
+    #[test]
+    fn a_selection_is_one_hunk_only_when_its_rows_are_the_patchs_and_in_one_of_its_hunks() {
+        let (patch, shown) = two_hunks();
+        let holds = |shown: &FileDiff, start: LineRef, end: LineRef| {
+            one_hunk(
+                &patch,
+                shown,
+                LineRange {
+                    file: 0,
+                    start,
+                    end,
+                },
+            )
+        };
+        let (old, new) = (Side::Old, Side::New);
+
+        assert!(holds(&shown, LineRef::new(old, 3), LineRef::new(new, 4)));
+        assert!(holds(&shown, LineRef::new(new, 10), LineRef::new(new, 9)));
+        assert!(!holds(&patch, LineRef::new(new, 3), LineRef::new(new, 10)));
+        assert!(!holds(&shown, LineRef::new(new, 4), LineRef::new(new, 5)));
+        assert!(!holds(&shown, LineRef::new(new, 6), LineRef::new(new, 6)));
+        assert!(!holds(&shown, LineRef::new(new, 40), LineRef::new(new, 40)));
     }
 }

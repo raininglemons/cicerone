@@ -461,24 +461,27 @@ pub struct Drafts { pub draft: ReviewDraft, pub posted: Vec<PostedReview>, /* a 
 pub fn load_drafts(guide_dir: &Path, head: &str) -> (Drafts, Option<String>);   // absent → empty; unreadable → moved to a free .bad name and named in the notice; drafts already in reviews.json dropped
 impl Drafts {
     pub fn set_waker(&mut self, waker: Waker);         // as Writer's
-    pub fn reconcile(&mut self, carried: ReviewDraft);  // §9.8: this window's drafts against the file the core carried
+    pub fn reconcile(&mut self, carried: ReviewDraft);  // §9.8: this window's drafts against the file the core carried; from then on it writes the new head's file
     pub fn get(&self, id: &str) -> Option<&DraftComment>;
     pub fn quote_unquoted(&mut self) -> String;         // §9.5: the summary with each unquoted lineless draft's block added; marks them quoted and saves
     pub fn with_lines(&self) -> impl Iterator<Item = &DraftComment>;
     pub fn save(&mut self, comment: DraftComment);      // adds or replaces by id, then queues a write of the whole file
     pub fn delete(&mut self, id: &str);
     pub fn set_review(&mut self, verdict: Option<ReviewVerdict>, body: &str);
-    pub fn posted(&mut self, review: PostedReview);     // drops its drafts, clears body and verdict
+    pub fn posted(&mut self, review: PostedReview);     // drops its drafts and the lineless ones the posted summary holds, clears body and verdict
     pub fn drain(&mut self, notice: &mut Option<String>) -> bool;   // "Draft comments not saved: <why>"
     pub fn is_idle(&self) -> bool;
     pub fn flush(&mut self, timeout: Duration) -> Result<(), String>;
 }
+pub fn quote_block(draft: &DraftComment) -> Option<String>;        // §9.5's block; None without an `origin`
+pub fn with_block(summary: &str, draft: &DraftComment) -> String;   // "Add to the summary": the block after one blank line
+pub fn in_summary(summary: &str, draft: &DraftComment) -> bool;     // the summary holds the block's first line
 
 // submit.rs
 pub enum Posting<P = Job> { Idle, Saving, Running(P), Failed { code: ErrorCode, message: String }, Done { url: String } }
 impl<P: Process> Posting<P> {
     pub fn start(guide_dir: &Path, verdict: ReviewVerdict, cicerone: &Cicerone, waker: &Waker) -> Posting<P>;   // Running, or Failed when it cannot start
-    pub fn drain(&mut self) -> bool;   // Running → Done or Failed when the job ends
+    pub fn drain(&mut self) -> bool;   // Running → Done or Failed at the job's `done` or `error`, or its exit without either
     pub fn is_live(&self) -> bool;     // Saving or Running
 }
 pub fn last_review(guide_dir: &Path) -> Option<PostedReview>;   // reviews.json's last entry, read after Done
@@ -553,7 +556,7 @@ pub fn draft_card(s: &State, id: &str, k: &Kit) -> El;                          
 | Where the reader is | —                                                                                                                                                                                    | —                                               | The same screen, strategy and auto-collapse; the same section when the new guide has its id, at its top, else the Overview. The panel's width is `State`'s already                                                                          |
 
 - **Who writes what.** The core writes the new head's `guide.json`, `fragments.json`, carried `threads/` and `drafts.json`, and `latest.json`. The app writes `readstate.json` throughout and, from the reconcile on, the new head's `drafts.json`. Nobody writes the old head's files after the switch.
-- **`Drafts::reconcile`** runs when the run's `done` arrives, before the banner offers the new guide. It closes the gap between the core reading the old `drafts.json` and the app learning of it. It loads the new head's `drafts.json` and, against this window's drafts: one the carried file lacks is added without lines, with `origin` the old head and its spans (it was saved too late to be moved, or the core left it behind with its section); one whose `at` here is later takes this window's body; one deleted here since the run started is removed. The result is saved to the new head's file. With nothing saved in that gap, it changes nothing.
+- **`Drafts::reconcile`** runs when the run's `done` arrives, before the banner offers the new guide. It closes the gap between the core reading the old `drafts.json` and the app learning of it. It loads the new head's `drafts.json` and, against this window's drafts: one the carried file lacks is added without lines, with `origin` the old head and its spans (it was saved too late to be moved, or the core left it behind with its section); one whose `at` here is later takes this window's body; one deleted here since the run started is removed. The summary and verdict are this window's, since the core copied them from the same file. The result is saved to the new head's file. With nothing saved in that gap, it changes nothing.
 - **No automatic switch.** The alternatives were to switch when the run ends, or at the next section change. Both replace the diff under a reader who did not ask, and the second makes J behave differently once. A banner and a button is the least surprising; the changed sections it names are links that open the new guide at that section.
 - A reviewer who leaves by "← All PRs" and comes back opens the latest guide, as from any row; leaving flushed the drafts, and with no Review open when the `done` arrives there is nothing to reconcile.
 - **Cancelling** is on Progress, as for a generation. A cancelled or failed update leaves the old guide the latest and the reader as it was.
