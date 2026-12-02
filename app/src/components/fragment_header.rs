@@ -1,10 +1,11 @@
 use rune::{Color, Cursor, El, Tx, row, text};
-use rune_kit::diff::{DiffState, FileDiff, Side};
-use rune_kit::{Checkbox, Kit, SegmentedControl};
+use rune_kit::diff::{DiffState, FileDiff, LineKind, Side};
+use rune_kit::{Button, ButtonVariant, Checkbox, Kit, SegmentedControl};
 
 use super::link;
 use crate::guide::context::WHOLE_FILE_LIMIT;
-use crate::schema::ChangedFileStatus;
+use crate::guide::selection::picked;
+use crate::schema::{ChangedFileStatus, LineSpan, LineSpanSide};
 use crate::state::{Review, State};
 use crate::view::reader::numbered;
 
@@ -34,6 +35,11 @@ pub fn fragment_header(review: &Review, file: usize, k: &Kit) -> El {
         .child(path(review, file, k))
         .child(small(place, k.c.text_muted, k))
         .child(row().grow(1.0));
+    let selection = selected(review, file, k);
+    let selecting = selection.is_some();
+    if let Some(selection) = selection {
+        header = header.children(selection);
+    }
     if let Some((_, context)) = review.expandable(file)
         && context.lines.len() <= WHOLE_FILE_LIMIT
     {
@@ -53,7 +59,7 @@ pub fn fragment_header(review: &Review, file: usize, k: &Kit) -> El {
             .key(format!("scope-{file}"));
         header = header.child(scope);
     }
-    if !also.is_empty() {
+    if !also.is_empty() && !selecting {
         header = header.child(small("also relevant to".into(), k.c.text_muted, k));
         header = header.children(also);
     }
@@ -70,6 +76,53 @@ pub fn fragment_header(review: &Review, file: usize, k: &Kit) -> El {
         .build(k)
         .key(format!("read-{file}"));
     header.child(tick)
+}
+
+/// The selection's count and its Ask, when the selection is in this fragment.
+fn selected(review: &Review, file: usize, k: &Kit) -> Option<[El; 3]> {
+    let diff = &review.reader.diff;
+    let range = diff.selection().filter(|r| r.file == file)?;
+    let shown = diff.files().get(file)?;
+    let picked = picked(shown, range)?;
+    let noun = if picked.rows == 1 { "line" } else { "lines" };
+    let mut label = format!("{} {noun} selected", picked.rows);
+    let mut spans: Vec<&LineSpan> = picked.lines.iter().collect();
+    spans.sort_by_key(|s| s.side == LineSpanSide::New);
+    let spans: Vec<String> = spans.into_iter().map(|s| span_words(shown, s)).collect();
+    if !spans.is_empty() {
+        label = format!("{label} · {}", spans.join(", "));
+    }
+    let count = small(label, k.c.info.fg, k).key("selected");
+    let ask = Button::new("Ask about these lines")
+        .variant(ButtonVariant::Submit)
+        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask(tx))
+        .build(k)
+        .key("ask-lines");
+    let clear = Button::new("Clear")
+        .on_press(|s: &mut State| s.review_mut().reader.diff.set_selection(None))
+        .build(k)
+        .key("clear-selection");
+    Some([count, ask, clear])
+}
+
+fn span_words(diff: &FileDiff, span: &LineSpan) -> String {
+    let (a, b) = (span.start.get(), span.end.get());
+    let range = if a == b {
+        a.to_string()
+    } else {
+        format!("{a}–{b}")
+    };
+    if span.side == LineSpanSide::Old {
+        return format!("{range} removed");
+    }
+    let unchanged = diff.hunks.iter().flat_map(|h| &h.lines).any(|l| {
+        l.kind == LineKind::Context && l.new.is_some_and(|n| (a..=b).contains(&u64::from(n)))
+    });
+    if unchanged {
+        format!("new {range}")
+    } else {
+        format!("{range} added")
+    }
 }
 
 /// The status comes from change.json: rune parses a header-only patch as modified.

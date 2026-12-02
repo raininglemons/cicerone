@@ -1,16 +1,19 @@
-use rune::{El, TextStyle, Tx, col, memo, row, text};
+use rune::{Cursor, El, TextStyle, Tx, col, memo, row, text};
 use rune_kit::diff::DiffView;
-use rune_kit::{Kit, Markdown, MarkdownStyle};
+use rune_kit::{Button, Kit, Markdown, MarkdownStyle};
 
-use crate::components::{fold_row, fragment_header, link, markdown_text, pill, tag};
+use crate::components::{
+    fold_row, fragment_header, glance, link, markdown_text, pill, tag, thread_card,
+};
 use crate::guide::SectionRef;
+use crate::guide::threads::Reply;
 use crate::schema::{Section, SectionRole, ToolSection};
-use crate::state::{NOTES, Review, State};
+use crate::state::{COMPOSER, NOTES, Panel, Review, State};
 
 /// Takes the whole state: `DiffView` reads and writes `reader.diff` through it.
 pub fn reader(s: &State, k: &Kit) -> El {
     let review = s.review();
-    let (kit, fold_kit, tag_kit, notes_kit) = (k.clone(), k.clone(), k.clone(), k.clone());
+    let (kit, fold_kit, note_kit, notes_kit) = (k.clone(), k.clone(), k.clone(), k.clone());
     let diff = DiffView::new(
         |s: &State| &s.review().reader.diff,
         |s: &mut State| &mut s.review_mut().reader.diff,
@@ -18,8 +21,11 @@ pub fn reader(s: &State, k: &Kit) -> El {
     .file_header(move |s: &State, file, _| fragment_header(s.review(), file, &kit))
     .fold_content(move |s: &State, file, gap, _| fold_row(s.review(), file, gap, &fold_kit))
     .line_style(|s: &State, file, at| s.review().line_style(file, at))
-    .annotation(move |s: &State, a| tag(s.review(), a, &tag_kit))
-    .leading(move |s: &State| notes(s.review(), &notes_kit))
+    .annotation(move |s: &State, a| match a.id.strip_prefix("thread-") {
+        Some(id) => thread_card(s, id, &note_kit),
+        None => tag(s.review(), a, &note_kit),
+    })
+    .leading(move |s: &State| notes(s, &notes_kit))
     .scroll_bar(true)
     .build(s, k);
     col()
@@ -73,21 +79,114 @@ fn section_header(review: &Review, k: &Kit) -> El {
 }
 
 /// The diff's leading content: it scrolls away with the code.
-fn notes(review: &Review, k: &Kit) -> El {
+fn notes(s: &State, k: &Kit) -> El {
+    let review = s.review();
     let at = review.reader.at;
-    memo(NOTES, at, || {
+    let threads = section_threads(s);
+    memo(NOTES, (at, &threads), || {
         let body = match at {
             SectionRef::Guide(i) => guide_body(&review.guide.guide.sections[i], k),
             SectionRef::Tool(tool) => prose(explanation(tool), k).key("explanation"),
         };
+        let questions = (!threads.is_empty()).then(|| questions(&threads, k));
         col()
             .key(NOTES)
             .w_full()
             .px(20.0)
             .pt(18.0)
             .pb(22.0)
+            .gap(18.0)
             .child(body)
+            .children(questions)
     })
+}
+
+/// Each thread with no card in the diff: its id, latest question and how it stands.
+fn section_threads(s: &State) -> Vec<(String, String, String)> {
+    let ids = s.review().section_threads();
+    let rows = ids.into_iter().filter_map(|id| {
+        let at = glance(s, id)?;
+        let status = match at.reply {
+            Reply::Answer(_) => format!("{} messages", at.messages),
+            Reply::Queued => "queued".to_owned(),
+            Reply::Answering { .. } => "answering…".to_owned(),
+            Reply::Unanswered => "no answer".to_owned(),
+            Reply::Failed(_) => "failed".to_owned(),
+        };
+        Some((id.to_owned(), at.question.to_owned(), status))
+    });
+    rows.collect()
+}
+
+fn questions(threads: &[(String, String, String)], k: &Kit) -> El {
+    let noun = if threads.len() == 1 {
+        "thread"
+    } else {
+        "threads"
+    };
+    let ask = Button::new("Ask about this section")
+        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+            let review = s.review_mut();
+            let section = review.guide.id(review.reader.at).to_owned();
+            let lines = Vec::new();
+            review.panel = Some(Panel::New { section, lines });
+            tx.focus(COMPOSER, false);
+        })
+        .build(k)
+        .key("ask-section");
+    let title = TextStyle {
+        weight: 600.0,
+        ..k.ty.body
+    };
+    let head = row()
+        .w_full()
+        .gap(10.0)
+        .items_center()
+        .child(
+            text("Questions on this section")
+                .font(title)
+                .color(k.c.text_base),
+        )
+        .child(muted(format!("{} {noun}", threads.len()), k))
+        .child(row().grow(1.0))
+        .child(ask);
+    let rows = threads.iter().map(|(id, question, status)| {
+        let open = id.clone();
+        let line = row()
+            .key(format!("thread-{id}"))
+            .w_full()
+            .gap(10.0)
+            .px(10.0)
+            .py(8.0)
+            .radius(8.0)
+            .fill(k.c.layer_02)
+            .items_center()
+            .cursor(Cursor::Pointer)
+            .role("link")
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| s.open_thread(&open, tx))
+            .child(
+                text(question.clone())
+                    .key("question")
+                    .font(k.ty.body)
+                    .color(k.c.text_weak)
+                    .truncate()
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
+            .child(muted(status.clone(), k).key("status"));
+        k.interactive(line)
+    });
+    col()
+        .key("section-threads")
+        .w_full()
+        .gap(10.0)
+        .px(16.0)
+        .py(14.0)
+        .radius(10.0)
+        .border(1.0, k.c.border_muted)
+        .fill(k.c.layer_01)
+        .child(head)
+        .children(rows)
 }
 
 fn position(review: &Review, k: &Kit) -> El {

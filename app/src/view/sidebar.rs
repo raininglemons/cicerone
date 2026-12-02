@@ -26,7 +26,7 @@ pub fn sidebar(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
         .header(overview_row(review, k))
         .header(order(review, k))
         .footer(
-            text("J / K next / previous section · X mark fragment read")
+            text("J / K next / previous section · X mark fragment read · A ask")
                 .key("hint")
                 .font(k.ty.text_xsmall.lh(19.0))
                 .color(k.c.text_muted)

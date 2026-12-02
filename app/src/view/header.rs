@@ -1,9 +1,9 @@
 use rune::{El, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Checkbox, Kit, Progress};
+use rune_kit::{Button, Checkbox, ControlSize, Kit, Progress};
 
 use crate::components::link;
 use crate::schema::{ChangeSource, DiffLineKind};
-use crate::state::{Review, State};
+use crate::state::{Review, Screen, State};
 
 /// `inset` is what the macOS traffic lights take of the window's top-left corner.
 pub fn header(review: &Review, inset: f32, k: &Kit) -> El {
@@ -43,6 +43,12 @@ pub fn header(review: &Review, inset: f32, k: &Kit) -> El {
         })
         .build(k)
         .key("auto-collapse");
+    let ask = Button::new("Ask")
+        .control_size(ControlSize::Large)
+        .disabled(review.screen != Screen::Reader)
+        .on_press_tx(|s: &mut State, tx: &mut Tx| s.ask(tx))
+        .build(k)
+        .key("ask");
     row()
         .key("header")
         .w_full()
@@ -56,6 +62,7 @@ pub fn header(review: &Review, inset: f32, k: &Kit) -> El {
         .child(about)
         .child(progress(review, k))
         .child(collapse)
+        .child(ask)
 }
 
 fn title(review: &Review) -> String {

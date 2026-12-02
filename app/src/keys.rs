@@ -2,14 +2,15 @@ use rune::{Key, KeyEvent, Tx};
 
 use crate::guide::SectionRef;
 use crate::home::{Home, RowId};
-use crate::state::{Phase, Review, Screen, State};
+use crate::state::{Panel, Phase, Review, Screen, State};
 use crate::view::home::row_key;
 
 enum Command {
     Section { forward: bool },
     Fragment { forward: bool },
     ToggleRead,
-    Overview,
+    Ask,
+    Overview { escape: bool },
 }
 
 // No focus check: a text field takes letters, arrows, Return and Escape before on_key.
@@ -105,10 +106,15 @@ fn next_row(at: Option<usize>, len: usize, forward: bool) -> Option<usize> {
 }
 
 fn review_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Phase::Ready(review) = &mut s.phase else {
+    if ev.is_command('.') {
+        let open = matches!(&s.phase, Phase::Ready(r) if matches!(r.panel, Some(Panel::Thread(_))));
+        s.stop();
+        return open;
+    }
+    let Some(command) = command(ev) else {
         return false;
     };
-    let Some(command) = command(ev) else {
+    let Phase::Ready(review) = &mut s.phase else {
         return false;
     };
     let reading = review.screen == Screen::Reader;
@@ -123,11 +129,19 @@ fn review_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Command::Fragment { forward } => reading && review.reader.diff.next_file(forward, tx),
         Command::ToggleRead => reading && toggle_read(review, tx),
-        Command::Overview if reading && review.reader.diff.selection().is_some() => {
+        Command::Ask => {
+            s.ask(tx);
+            reading
+        }
+        Command::Overview { escape: true } if reading && review.panel.is_some() => {
+            review.panel = None;
+            true
+        }
+        Command::Overview { .. } if reading && review.reader.diff.selection().is_some() => {
             review.reader.diff.set_selection(None);
             true
         }
-        Command::Overview => {
+        Command::Overview { .. } => {
             review.screen = Screen::Overview;
             reading
         }
@@ -139,7 +153,7 @@ fn command(ev: &KeyEvent) -> Option<Command> {
         return None;
     }
     let text = match &ev.key {
-        Key::Escape => return Some(Command::Overview),
+        Key::Escape => return Some(Command::Overview { escape: true }),
         Key::Text(text) => text.as_str(),
         _ => return None,
     };
@@ -149,7 +163,8 @@ fn command(ev: &KeyEvent) -> Option<Command> {
         "]" => Some(Command::Fragment { forward: true }),
         "[" => Some(Command::Fragment { forward: false }),
         "x" | "X" => Some(Command::ToggleRead),
-        "o" | "O" => Some(Command::Overview),
+        "a" | "A" => Some(Command::Ask),
+        "o" | "O" => Some(Command::Overview { escape: false }),
         _ => None,
     }
 }

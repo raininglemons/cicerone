@@ -16,4 +16,4 @@ pub use markdown_text::markdown_text;
 pub use pill::pill;
 pub use ring::ring;
 pub use tabs::{TabItem, tabs};
-pub use thread_card::thread_card;
+pub use thread_card::{glance, thread_card};
