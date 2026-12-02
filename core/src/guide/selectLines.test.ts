@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDiff } from '../change/parseDiff.js';
 import { FileStatus } from '../schema/ChangedFile.js';
 import { Side } from '../schema/LineSpan.js';
+import { lineKeys } from './lineKeys.js';
 import { selectLines } from './selectLines.js';
 
 const patch = `diff --git a/src/pool.ts b/src/pool.ts
@@ -33,8 +34,10 @@ const span = (side: Side, start: number, end: number) => ({
   end
 });
 
+const keys = lineKeys(file!);
+
 const selected = (...spans: ReturnType<typeof span>[]) =>
-  selectLines(file!, spans).map((line) => line.text);
+  selectLines(file!, spans, new Set(keys)).map((line) => line.text);
 
 describe('selectLines', () => {
   it('takes deleted lines by old number and the rest by new number, in file order', () => {
@@ -43,6 +46,15 @@ describe('selectLines', () => {
 
   it('leaves out a deleted line whose old number is outside the old span', () => {
     expect(selected(span(Side.NEW, 31, 33))).toEqual(['x', 'Y', 'z']);
+  });
+
+  it("leaves out changed lines the section doesn't own, keeping context", () => {
+    const [, B, , , Y] = keys;
+    const owned = new Set(keys.filter((key) => key !== B && key !== Y));
+    const texts = selectLines(file!, [span(Side.NEW, 8, 33), span(Side.OLD, 8, 31)], owned).map(
+      (line) => line.text
+    );
+    expect(texts).toEqual(['a', 'b', 'B2', 'c', 'd', 'x', 'y', 'z']);
   });
 
   it('selects nothing for a span outside every hunk', () => {

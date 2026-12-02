@@ -32,12 +32,12 @@ cicerone ask <guide> --section ID [--lines PATH:A-B[:old]]… --thread ID [--eve
 ### Steps (`commands/ask.ts`)
 
 1. Parse the flags; `readQuestion()` (`runners/lifeline.ts`). Under `--lifeline`, `cli.ts` calls `watchLifeline(onClosed, { hasFirstLine: true })`, which holds stdin referenced until the first line arrives and keeps it for `readQuestion`; a lifeline closed before that line is `cancelled`.
-2. `resolveGuideDir`; read `guide.json`, `change.json`, and `fragments.json` only for a tool section.
+2. `resolveGuideDir`; read `guide.json`, `change.json` and `fragments.json`.
 3. Validate. The section exists. Each span names a file of the `ChangeSet` (`findFile`, architecture §5.3) with `start ≤ end`; an old-side span must also be valid by §5.3 (deleted lines are always inside a hunk); a new-side span may run outside the hunks, because the reader can select context it expanded. Both spans name one file, and that file is one the section covers (a path of its ranges, or of its fragments for a tool section).
 4. `git -C <worktree> rev-parse HEAD` must equal `guide.changeHead`, else `stale-guide`. A missing worktree is `session-gone`: a session cannot be resumed without its directory.
 5. Take the guide's lock (§2.4), else `busy`. Then read `threads/<id>.json` (may be absent), under the lock because it is read, extended and rewritten; a thread whose `provider` is no longer the guide's is `session-gone` ("ask again in a new thread").
 6. No thread file → `adapter.fork({ sessionId: guide.session.sessionId, … })`. Thread file → `adapter.resume({ sessionId: thread.sessionId, …, schema: null })`. Both take `worktree`, `model` and `effort` from `guide.session`; the prompt is `askPrompt` (§2.1), on stdin.
-7. When the run reports its session id (before any reply), append the question and `writeJson` the thread. For a new thread this is where `sessionId` is recorded: the fork's for claude, the guide's for codex (whose `fork` is a resume).
+7. When the run reports its session id (before any reply), append the question and `writeJson` the thread with `sessionId` set to the reported id: the fork's for claude's first question, the id claude reports on a follow-up (normally the one resumed), the guide's for codex (whose `fork` is a resume). A codex run that reports any id but the one resumed started a fresh thread without the guide: its process is terminated and the ask fails `session-gone`, with nothing written.
 8. Forward `text` and `activity` events as they arrive, keeping the text.
 9. Await `result`. The answer is the concatenated `text` events; when none was streamed, the result string is emitted as one `text` event and is the answer. An empty answer is `agent`.
 10. Append the answer; `writeJson` the thread; emit `done` with `threadId`; release the lock.
@@ -46,7 +46,7 @@ A failure after step 7 leaves the thread file with its question unanswered (deci
 
 ### 2.1 Prompt — `prompts/askPrompt.ts`
 
-`askPrompt(section, lines, changeSet, threadId, question)`, the same for a first question and a follow-up, for both agents. `section` is an `AskSection`: the guide's `Section`, or `{ id, paths }` for a tool section, the paths of its fragments in `fragments.json`. The `path` attribute of `<selected-lines>` is the file's head path, also for an old-side span of a renamed file:
+`askPrompt(section, lines, owned, changeSet, threadId, question)`, the same for a first question and a follow-up, for both agents. `section` is an `AskSection`: the guide's `Section`, or `{ id, paths }` for a tool section, the paths of its fragments in `fragments.json`. The `path` attribute of `<selected-lines>` is the file's head path, also for an old-side span of a renamed file:
 
 | Block                                           | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Built by                                |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
@@ -57,7 +57,7 @@ A failure after step 7 leaves the thread file with its question unanswered (deci
 
 - **Risk 4.** The section id, its ranges and the selected lines go into every question, follow-ups included: a compacted context still knows what is being asked about. The ticket, summary and diff are never pasted: they are what the session already holds (criterion 7).
 - **Thread id in the prompt.** codex answers every thread on one session, so a follow-up must say which earlier questions it continues.
-- `selectLines(file, spans)` (`guide/selectLines.ts`, pure): a line is selected when it is an `add` or `ctx` whose `newNo` is in the new-side span, or a `del` whose `oldNo` is in the old-side span. A span outside every hunk selects nothing; the block then carries only its attributes and the agent reads the file.
+- `selectLines(file, spans, owned)` (`guide/selectLines.ts`, pure): a line is selected when it is a `ctx` or an owned `add` whose `newNo` is in the new-side span, or an owned `del` whose `oldNo` is in the old-side span. `owned` is the line keys of the asked section's fragments: a section's fragment is sliced to the lines it owns, so a span selected across a gap would otherwise send lines of the section that owns the gap, which the reviewer never saw here. A span outside every hunk selects nothing; the block then carries only its attributes and the agent reads the file.
 - `Tag` in `quoteData.ts` gains `section`, `selected-lines` and `question`, so data can close none of them.
 - No schema, so answers stream. `PROMPT_VERSION` is not bumped by an edit to `askPrompt`: it keys guides, not answers.
 
@@ -79,7 +79,7 @@ The adapters already do this (architecture §6); M4 changes one thing in them.
 
 Events are architecture §4's, unchanged: `text`, `activity`, then `done` (`threadId` set) or `error`, each one JSON line with `--events`. Without it, the answer text goes to stdout.
 
-**Cancel.** `cli.ts` accepts `--lifeline` for `ask` as for `generate`: end-of-file on stdin terminates the agent CLI's process group (SIGTERM, SIGKILL after 1 s), emits `error`/`cancelled` and exits 9. The lock is left behind and is stale (§2.4).
+**Cancel.** `cli.ts` accepts `--lifeline` for `ask` as for `generate`: end-of-file on stdin terminates the agent CLI's process group (SIGTERM, SIGKILL after 1 s), emits `error`/`cancelled` and exits 9. The lock is removed as the process exits (§2.4).
 
 | Failure                                                                                     | Code                  | Message says                                                                                          |
 | ------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -120,7 +120,7 @@ export const AskRequest = z.strictObject({ question: z.string().min(1).max(16000
 - A `user` message followed by an `agent` message is an exchange. A `user` message with no `agent` message after it is an unanswered question. Activity lines and partial text are not stored.
 - `guideSessionId` lets the app say truthfully whether a thread is on the session that wrote the guide as it is now (a `generate --force` gives the guide a new one).
 - `Thread`, `ThreadMessage`, `AskRequest` and `LineSpan` are registered in `SHARED`, so the app's types are generated.
-- **The lock** (`storage/guideLock.ts`): `<guideDir>/threads/.ask.lock`, created exclusively, holding the pid. Held by a live pid → `busy`. Held by a dead pid (a cancelled or killed `ask`) → replaced. Removed when `ask` ends. It guards the session transcript and the thread file's read-modify-write against a second window or a terminal.
+- **The lock** (`storage/guideLock.ts`): `<guideDir>/threads/.ask.lock`, created exclusively, holding the pid and a random token. The holder renews its mtime every 2 s. Held by a live pid with an mtime under 10 s old → `busy`. Otherwise (a killed `ask`, or its pid reused by an unrelated process) → replaced. Removed when `ask` ends, also on cancel and on a signal (an `exit` handler removes it if it still holds the holder's token). It guards the session transcript and the thread file's read-modify-write against a second window or a terminal.
 - Threads sit under one head. On a new head they stay with the old guide; whether `refresh` carries them is M5's.
 
 ### 2.5 Contract changes
@@ -292,10 +292,14 @@ The harness's `stdin` gains a form that writes a first line and holds the pipe o
 | codex resumes the guide's session for every question              | Both calls are `exec resume <guide id>` with `sandbox_mode="read-only"` and no `--ephemeral`; `thread.sessionId` is the guide's; one `text` event per `agent_message`                                                                    |
 | a vanished session exits 7 and says to regenerate                 | `ask-gone`: the message names `generate` and `--force`; no thread file                                                                                                                                                                   |
 | a worktree moved off the head exits 8 with no agent call          | As architecture §9                                                                                                                                                                                                                       |
-| closing the lifeline stops the agent and keeps the question       | `ask-hang` with `--lifeline`: last event `error`/`cancelled`, exit 9, the fake's process gone, the thread file holds the question and no answer                                                                                          |
+| closing the lifeline stops the agent and keeps the question       | `ask-hang` with `--lifeline`: last event `error`/`cancelled`, exit 9, the fake's process gone, the thread file holds the question and no answer, the lock is gone and a new ask runs                                                     |
 | the question arrives on the lifeline's first line                 | With `--lifeline` and `{"question":…}` then an open pipe: the claude stdin holds the question; the run completes without stdin closing                                                                                                   |
 | a second ask on the guide is refused while one runs               | `ask-hang` held open, a second `ask`: exit 10, `busy`, one agent call in the log; after the first is cancelled, a third runs (the stale lock is replaced)                                                                                |
 | a tool section can be asked about                                 | With `generate-unexplained`'s guide: `--section unexplained` lists `src/sync/reconnectLoop.ts`                                                                                                                                           |
+| selected lines leave out another section's lines inside the span  | With `generate-interleaved`'s guide: a span across the gap in `connection-manager`'s fragment sends only its own changed lines                                                                                                           |
+| a lock whose pid now belongs to another process is replaced       | A lock holding a live pid with an mtime a minute old: the ask runs                                                                                                                                                                       |
+| a codex resume that reports another thread is a gone session      | `ask-codex-fresh`: exit 7, no `text` event, no thread file                                                                                                                                                                               |
+| a follow-up keeps the session id claude reports                   | `ask-resume-moved`: the thread's `sessionId` is the reported id, and the next follow-up resumes it                                                                                                                                       |
 
 Unit tests: `selectLines` (both sides, a deleted line outside the old span, a span outside the hunks), `readClaudeEvents` (the paragraph break between text blocks, none inside one).
 

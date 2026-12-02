@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +18,7 @@ import type { FakeCall, RunOptions } from './harness/runWithFakes.js';
 const recordingsDir = fileURLToPath(new URL('./fakes/recordings/', import.meta.url));
 
 const AUTH_CLIENT = 'src/auth/AuthClient.ts';
+const MANAGER = 'src/net/ConnectionManager.ts';
 const SECTION = 'auth-client-call-site';
 const ON_LINES = [
   '--section',
@@ -42,6 +43,7 @@ const SELECTED_ROWS = [
 ];
 const FORK_A = 'f04c1a2e-3b4d-4e5f-8a6b-7c8d9e0f1a2b';
 const FORK_B = 'f04c1a2e-3b4d-4e5f-8a6b-7c8d9e0f1a3c';
+const MOVED = 'f04c1a2e-3b4d-4e5f-8a6b-7c8d9e0f1a5e';
 const QUESTION = 'What did AuthClient stop doing?';
 const FOLLOW_UP = 'Does anything still retry a closed connection?';
 const PR_BODY_MARKER = 'PR-BODY-MARKER-5f1c';
@@ -68,6 +70,7 @@ const guideDir = () =>
   join(home, 'guides', 'raininglemons__cicerone', 'pr-7', fixture.vars.headSha);
 const worktreeDir = () => join(home, 'worktrees', 'raininglemons__cicerone', 'pr-7');
 const threadPath = (id: string) => join(guideDir(), 'threads', `${id}.json`);
+const lockPath = () => join(guideDir(), 'threads', '.ask.lock');
 const request = (question: string) => JSON.stringify({ question });
 
 function cicerone(args: string[], scenario: string, stdin: RunOptions['stdin'] = '') {
@@ -236,6 +239,27 @@ describe('ask', () => {
     }
   });
 
+  it("selected lines leave out another section's lines inside the span", async () => {
+    await generateGuide('generate-interleaved');
+    const asked = await ask(
+      't-1',
+      ['--section', 'connection-manager', '--lines', `${MANAGER}:20-30`],
+      QUESTION
+    );
+    expectExit(asked, 0);
+
+    const selected = onlyBlock(onlyCall(asked).stdin, 'selected-lines');
+    expect(selected.attrs).toEqual({ path: MANAGER, new: '20-30' });
+    expect(diffRows(selected.inner).map(([, newNo, sign]) => `${sign}${newNo}`)).toEqual([
+      '+20',
+      '+21',
+      '+22',
+      '+28',
+      '+29',
+      '+30'
+    ]);
+  });
+
   it('the question reaches the agent only as data', async () => {
     await generateGuide();
     const marker = 'QUESTION-MARKER-3b7a';
@@ -336,6 +360,38 @@ describe('ask', () => {
     ]);
   });
 
+  it('a codex resume that reports another thread is a gone session', async () => {
+    const guide = await generateGuide('ask-codex', ['--provider', 'codex', '--model', 'gpt-5.5']);
+    const fresh = await ask('t-1', ON_LINES, QUESTION, 'ask-codex-fresh');
+
+    expectExit(fresh, 7);
+    expect(onlyCall(fresh, 'codex').argv.slice(0, 3)).toEqual([
+      'exec',
+      'resume',
+      guide.session.sessionId
+    ]);
+    const last = fresh.events.at(-1);
+    expect(last).toMatchObject({ kind: EventKind.ERROR, code: ErrorCode.SESSION_GONE });
+    expect(last?.kind === EventKind.ERROR ? last.message : '').toMatch(
+      /cicerone generate .*--force/
+    );
+    expect(texts(fresh)).toEqual([]);
+    expect(existsSync(threadPath('t-1'))).toBe(false);
+  });
+
+  it('a follow-up keeps the session id claude reports', async () => {
+    await generateGuide();
+    expectExit(await ask('t-1', ON_LINES, QUESTION), 0);
+    const moved = await ask('t-1', ON_LINES, FOLLOW_UP, 'ask-resume-moved');
+    const next = await ask('t-1', ON_LINES, FOLLOW_UP, 'ask-resume-moved');
+    expectExit(moved, 0);
+    expectExit(next, 0);
+
+    expect(flag(onlyCall(moved), '--resume')).toBe(FORK_A);
+    expect(flag(onlyCall(next), '--resume')).toBe(MOVED);
+    expect((await readThread('t-1')).sessionId).toBe(MOVED);
+  });
+
   it('a vanished session exits 7 and says to regenerate', async () => {
     const guide = await generateGuide();
     const gone = await ask('t-1', ON_LINES, QUESTION, 'ask-gone');
@@ -384,6 +440,23 @@ describe('ask', () => {
     expect((await readThread('t-1')).messages).toEqual([
       { role: ThreadRole.USER, text: QUESTION, at: expect.any(String) }
     ]);
+    expect(existsSync(lockPath())).toBe(false);
+    const after = await ask('t-2', ['--section', SECTION], FOLLOW_UP);
+    expectExit(after, 0);
+    expect(after.events.at(-1)).toMatchObject({ kind: EventKind.DONE, threadId: 't-2' });
+  });
+
+  it('a lock whose pid now belongs to another process is replaced', async () => {
+    await generateGuide();
+    await mkdir(dirname(lockPath()), { recursive: true });
+    await writeFile(lockPath(), `${process.pid} 0e1d`);
+    const minuteAgo = new Date(Date.now() - 60_000);
+    await utimes(lockPath(), minuteAgo, minuteAgo);
+    const asked = await ask('t-1', ['--section', SECTION], QUESTION);
+
+    expectExit(asked, 0);
+    expect(asked.events.at(-1)).toMatchObject({ kind: EventKind.DONE, threadId: 't-1' });
+    expect(existsSync(lockPath())).toBe(false);
   });
 
   it("the question arrives on the lifeline's first line", async () => {

@@ -9,13 +9,16 @@ import type { Emit } from '../events/eventSink.js';
 import { findFile, isValidSpan } from '../guide/hunkSpans.js';
 import { askPrompt } from '../prompts/askPrompt.js';
 import type { AskSection } from '../prompts/askPrompt.js';
+import { terminateAll } from '../runners/children.js';
 import { readQuestion } from '../runners/lifeline.js';
 import { runGit } from '../runners/runGit.js';
+import { AgentProvider } from '../schema/AgentSession.js';
 import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import type { ChangedFile } from '../schema/ChangedFile.js';
 import { ErrorCode, EventKind } from '../schema/Event.js';
 import { ToolSection } from '../schema/Fragment.js';
+import type { Fragment } from '../schema/Fragment.js';
 import { FragmentSet } from '../schema/FragmentSet.js';
 import { Guide } from '../schema/Guide.js';
 import { Side } from '../schema/LineSpan.js';
@@ -36,7 +39,11 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const dir = await resolveGuideDir(args.guide);
   const guide = await readRequired(join(dir, 'guide.json'), Guide);
   const changeSet = await readRequired(join(dir, 'change.json'), ChangeSet);
-  const section = await askSection(dir, guide, args.sectionId);
+  const { fragments } = await readRequired(join(dir, 'fragments.json'), FragmentSet);
+  const section = askSection(guide, fragments, args.sectionId);
+  const owned = new Set(
+    fragments.filter((fragment) => fragment.sectionId === section.id).flatMap((f) => f.lineKeys)
+  );
   checkLines(args.lines, section, changeSet);
   await checkWorktree(guide, changeSet.source);
 
@@ -50,7 +57,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     }
     const { provider, worktree, model, effort, sessionId: guideSessionId } = guide.session;
     const adapter = pickAdapter(provider);
-    const prompt = askPrompt(section, args.lines, changeSet, args.threadId, question);
+    const prompt = askPrompt(section, args.lines, owned, changeSet, args.threadId, question);
     const resumedId = existing?.sessionId ?? guideSessionId;
     const reword = rewordSessionGone(resumedId === guideSessionId, changeSet.source);
     const agent = await (
@@ -58,6 +65,16 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
         ? adapter.fork({ sessionId: guideSessionId, worktree, model, effort, prompt })
         : adapter.resume({ sessionId: resumedId, worktree, model, effort, prompt, schema: null })
     ).catch(reword);
+    // codex cannot fork: another thread id is a fresh session that never saw the guide.
+    if (provider === AgentProvider.CODEX && agent.sessionId !== resumedId) {
+      await terminateAll();
+      return reword(
+        new CiceroneError(
+          ErrorCode.SESSION_GONE,
+          `codex started ${agent.sessionId}, not ${resumedId}`
+        )
+      );
+    }
 
     const asked: Thread = {
       ...(existing ?? {
@@ -66,9 +83,9 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
         lines: args.lines,
         provider,
         guideSessionId,
-        sessionId: agent.sessionId,
         createdAt: now()
       }),
+      sessionId: agent.sessionId,
       messages: [
         ...(existing?.messages ?? []),
         { role: ThreadRole.USER, text: question, at: now() }
@@ -89,7 +106,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
       reviewUrl: null
     });
   } finally {
-    await lock.release();
+    lock.release();
   }
 }
 
@@ -116,20 +133,15 @@ async function streamAnswer(
   return text;
 }
 
-async function askSection(dir: string, guide: Guide, id: string): Promise<AskSection> {
+function askSection(guide: Guide, fragments: Fragment[], id: string): AskSection {
   const section = guide.sections.find((candidate) => candidate.id === id);
   if (section) {
     return section;
   }
   const tool = z.enum(ToolSection).safeParse(id);
-  const fragments = tool.success
-    ? await readRequired(join(dir, 'fragments.json'), FragmentSet)
-    : null;
   const paths = [
     ...new Set(
-      (fragments?.fragments ?? [])
-        .filter((fragment) => fragment.sectionId === id)
-        .map((fragment) => fragment.path)
+      fragments.filter((fragment) => fragment.sectionId === id).map((fragment) => fragment.path)
     )
   ];
   if (!tool.success || paths.length === 0) {

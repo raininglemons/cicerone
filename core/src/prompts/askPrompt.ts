@@ -30,7 +30,11 @@ function sectionTag(section: AskSection): string {
   return quoteData(Tag.SECTION, entries.join('\n'), { id: section.id });
 }
 
-function selectedTag(lines: LineSpan[], changeSet: ChangeSet): string[] {
+function selectedTag(
+  lines: LineSpan[],
+  owned: ReadonlySet<string>,
+  changeSet: ChangeSet
+): string[] {
   const [first] = lines;
   if (!first) {
     return [];
@@ -39,7 +43,7 @@ function selectedTag(lines: LineSpan[], changeSet: ChangeSet): string[] {
   if (!file) {
     throw new CiceroneError(ErrorCode.USAGE, `${first.path} is not a file of this change`);
   }
-  const selected = selectLines(file, lines);
+  const selected = selectLines(file, lines, owned);
   const numbers = selected.flatMap((line) => [line.oldNo ?? 0, line.newNo ?? 0]);
   const width = String(Math.max(0, ...numbers)).length;
   const sides = [Side.NEW, Side.OLD].flatMap((side) => {
@@ -53,13 +57,14 @@ function selectedTag(lines: LineSpan[], changeSet: ChangeSet): string[] {
 export function askPrompt(
   section: AskSection,
   lines: LineSpan[],
+  owned: ReadonlySet<string>,
   changeSet: ChangeSet,
   threadId: string,
   question: string
 ): string {
   return [
     sectionTag(section),
-    ...selectedTag(lines, changeSet),
+    ...selectedTag(lines, owned, changeSet),
     quoteData(Tag.QUESTION, question, { thread: threadId }),
     CLOSING
   ].join('\n\n');

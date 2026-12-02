@@ -713,6 +713,7 @@ describe('generate recordings', () => {
       'generate-cycle/repair-2.jsonl',
       'generate-cycle/repair-3.jsonl',
       'generate-cycle/start.jsonl',
+      'generate-interleaved/start.jsonl',
       'generate-pr/start.jsonl',
       'generate-regroup/start.jsonl',
       'generate-repair/repair.jsonl',

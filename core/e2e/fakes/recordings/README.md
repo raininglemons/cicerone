@@ -42,6 +42,10 @@ The GuideDraft replies are hand-built for the singleton fixture on the stream sh
 
 - `claude` start → `files/start.jsonl`: the base draft regrouped into five sections (`call-sites` merging the three call sites, `connection-manager` merging `connection-lifecycle`, then `transport-rename`, `exports`, `connection-manager-tests`), covering every line with no repair; `fixture:guide --regroup` writes it so the app can check ticks follow line keys across a regeneration.
 
+## generate-interleaved
+
+- `claude` start → `files/start.jsonl`: the base draft with `connection-lifecycle`'s `ConnectionManager.ts` range narrowed to a critical `new 23-27`, so `connection-manager`'s fragment of that file has a gap where `connection-lifecycle` owns lines; `ask.e2e.ts` selects across it.
+
 ## generate-clamp
 
 - `claude` start → `files/start.jsonl`: the base draft with `connection-lifecycle`'s `ConnectionManager.ts` range overrunning to `new 23-50`; clamped to `23-44` with no repair call.
@@ -111,6 +115,14 @@ Hand-built on the stream shapes in `docs/spike-m1/` and `core/src/agent/*/fixtur
 
 - `gh` and the `codex exec` start → `generate-codex`'s (thread `019ac0de-5b6e-7c41-9a3f-2d1e0c9b8a76`).
 - `codex exec resume 019ac0de-… --json -c sandbox_mode="read-only" … --model gpt-5.5 -`, 1st → `files/resume-1.jsonl`, 2nd → `files/resume-2.jsonl`: the guide's thread id, a progress `agent_message`, one `command_execution`, then the answer as a second `agent_message`; the two answers differ, so a follow-up's stored answer is told from the first.
+
+## ask-codex-fresh
+
+- `codex exec resume 019ac0de-… … --model gpt-5.5 -` → `files/resume-fresh.jsonl`: `ask-codex`'s first answer under another thread id (`…8b87`), as if codex had started a fresh thread instead of resuming; ask exits 7 and saves nothing.
+
+## ask-resume-moved
+
+- `claude` resume of `…1a2b` → `files/resume-moved.jsonl`: `ask-claude`'s resume reporting the session id `…1a5e` instead of echoing `--resume`; a resume of `…1a5e` → `files/resume.jsonl` (`ask-claude`'s), so the next follow-up is seen resuming the reported id.
 
 ## ask-gone
 

@@ -1,0 +1,23 @@
+[
+  {
+    "argv": [
+      "exec",
+      "resume",
+      "019ac0de-5b6e-7c41-9a3f-2d1e0c9b8a76",
+      "--json",
+      "-c",
+      "sandbox_mode=\"read-only\"",
+      "-c",
+      "approval_policy=\"never\"",
+      "--ignore-user-config",
+      "-c",
+      "project_doc_max_bytes=0",
+      "--model",
+      "gpt-5.5",
+      "-"
+    ],
+    "stdoutFile": "resume-fresh.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  }
+]
