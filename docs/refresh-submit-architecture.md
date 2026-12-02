@@ -357,7 +357,8 @@ impl<P: Process> Plans<P> {
 pub fn check_interval(config: Option<&Config>) -> Option<Duration>;   // None until the config arrives: 5 minutes
 ```
 
-- On `done`: `headSha` equal to the guide's head is `UpToDate`; otherwise the app reads `<change>/<headSha>/plan.json`, which is `Pending` when its `fromHead` is the guide's head.
+- On `done`: `headSha` equal to the guide's head is `UpToDate`; otherwise the app reads `<change>/<headSha>/plan.json`, which is `Pending` when its `fromHead` is the guide's head, and `Failed` when it is another's.
+- While a check runs, `get` keeps answering with the change's previous result, so a banner does not blink off at every check; `Checking` shows only before the first answer. A check of another guide of the same change waits for the running one.
 - **In a Review:** a check runs when a latest guide is opened, then every `config.newCommitCheckMinutes` minutes while it stays open (5 until the config has arrived; never again when it is `null`), on the frame clock as Home's fetch (home-architecture §8). No check runs while an update of the change is running.
 - **What bounds it** (spec risk 20). The app holds one guide in one window, so at the one-minute floor the reader makes 60 calls an hour. Each is the single REST call of §3.1 step 2, against the 5 000 an hour of the core API; it is never a search call, whose limit is the 30 a minute that risk 20 is about. Only a head that moved costs more: one `gh pr view`, one comments call and one fetch, once per new head. A branch guide costs no network. Home's own checks are not on this timer: one per row whose head `prs` already saw move, once per head, two at a time.
 - **On Home:** for each row in the "New commits" state (§9.6) that has no `plan.json` from its guide's head to the PR's head, in the order shown. When one arrives the read-progress worker counts again.
