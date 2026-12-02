@@ -511,6 +511,13 @@ Rows 95–100 (amendment 34) were one scratch build with `CICERONE_BREAK` switch
 
 Rows 107–112 (amendment 50) were one scratch build with `CICERONE_BREAK` switches, `header::` and `thread_panel::` run once per switch; each failed only the test named. P2 is `thread_panel::dragging_the_panels_edge_resizes_it_and_its_answers`.
 
+| 113 | `Tab::counts` is `Tab::holds` (merged and closed guides counted and shown) | unit `all_guides_counts_and_shows…`: the ids hold pr-2 and pr-3; H15: All guides' ids hold `acme/tools#5` and `acme/gone#4` | — |
+| 114 | `Home::count` counts `Tab::holds` | unit: count 6 against 4; H15: All guides' count "4" against "2" | — |
+| 115 | `Home::unfiltered` ignores `show_completed` | unit: 4 rows with the toggle on; H15: the ticked toggle shows only #7 and the branch | — |
+| 116 | the toggle's `on_toggle` does nothing | H15: the same | — |
+
+Rows 113–116 (All guides' toggle, owner 2026-12-02) were one scratch build with `CICERONE_BREAK` switches, the lib's `home` tests and the app suite's `home::` tests once per switch, then the switches removed; each failed only the tests named.
+
 ### Reference PNGs
 
 Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), from the repo root after `cargo build --bin cicerone-app` in `app/`:

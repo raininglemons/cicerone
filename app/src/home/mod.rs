@@ -14,6 +14,7 @@ pub use target::parse_target;
 use crate::process::{Answer, Cicerone, Job};
 use crate::schema::{
     AgentChoice, ChangeSource, Config, ConfigReport, HomeData, HomeRow, HomeRowListsItem,
+    HomeRowState,
 };
 use progress::{Progress, read_progress};
 
@@ -48,6 +49,15 @@ impl Tab {
         };
         row.lists.contains(&list)
     }
+
+    /// The rows the tab's count takes in: All guides leaves out merged and closed PRs.
+    pub fn counts(self, row: &HomeRow) -> bool {
+        self.holds(row) && !(self == Tab::Guides && is_completed(row))
+    }
+}
+
+fn is_completed(row: &HomeRow) -> bool {
+    matches!(row.state, HomeRowState::Merged | HomeRowState::Closed)
 }
 
 /// Both `prs` runs, `--cached` and the fetch, share this one slot so they never overlap.
@@ -79,6 +89,7 @@ pub struct Home {
     pub paste_error: bool,
     pub config: Option<ConfigReport>,
     pub show_config_path: bool,
+    pub show_completed: bool,
     answer: Answer<HomeData>,
     config_job: Option<Job>,
     config_answer: Answer<ConfigReport>,
@@ -92,19 +103,35 @@ pub struct Home {
 impl Home {
     pub fn visible(&self) -> Vec<&HomeRow> {
         let needle = self.filter.text.trim().to_lowercase();
+        let mut rows = self.unfiltered();
+        rows.retain(|row| matches(row, &needle));
+        rows
+    }
+
+    pub fn unfiltered(&self) -> Vec<&HomeRow> {
         let Some(data) = &self.data else {
             return Vec::new();
         };
-        data.rows
-            .iter()
-            .filter(|row| self.tab.holds(row) && matches(row, &needle))
-            .collect()
+        let shows =
+            |row: &HomeRow| self.tab.holds(row) && (self.show_completed || self.tab.counts(row));
+        data.rows.iter().filter(|row| shows(row)).collect()
     }
 
     pub fn count(&self, tab: Tab) -> usize {
         self.data
             .as_ref()
-            .map_or(0, |data| data.rows.iter().filter(|r| tab.holds(r)).count())
+            .map_or(0, |data| data.rows.iter().filter(|r| tab.counts(r)).count())
+    }
+
+    pub fn hidden(&self) -> usize {
+        let Some(data) = &self.data else {
+            return 0;
+        };
+        if self.show_completed {
+            return 0;
+        }
+        let hides = |row: &HomeRow| self.tab.holds(row) && !self.tab.counts(row);
+        data.rows.iter().filter(|row| hides(row)).count()
     }
 
     pub fn row(&self, id: &RowId) -> Option<&HomeRow> {
@@ -278,4 +305,74 @@ fn preselect(config: &Config) -> usize {
         .iter()
         .position(|c| c.provider == agent.provider && c.model.as_ref().map(|m| m.as_str()) == model)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{Home, Tab};
+    use crate::schema::HomeData;
+
+    fn guide_row(id: &str, state: &str, source: Value) -> Value {
+        json!({
+            "id": id, "source": source, "title": id, "author": null, "updatedAt": null,
+            "isDraft": false, "state": state, "headSha": null, "files": null,
+            "additions": null, "deletions": null, "ticketKey": null, "lists": [],
+            "guide": {
+                "dir": format!("/guides/{id}/{}", "a".repeat(40)), "headSha": "a".repeat(40),
+                "generatedAt": "2026-12-01T09:00:00Z", "provider": "claude", "model": "opus",
+                "sectionCount": 1, "criteriaMet": 0, "criteriaTotal": 0, "commitsBehind": null
+            }
+        })
+    }
+
+    fn pr(number: u64, state: &str) -> Value {
+        let url = format!("https://github.com/acme/tools/pull/{number}");
+        let source = json!({ "kind": "pr", "host": "github", "repo": "acme/tools", "number": number, "url": url });
+        guide_row(&format!("github/acme__tools/pr-{number}"), state, source)
+    }
+
+    fn home() -> Home {
+        let branch =
+            json!({ "kind": "branch", "repo": "acme/tools", "base": "main", "head": "topic" });
+        let status = json!({ "fetchedAt": null, "problem": null });
+        let data = json!({
+            "rows": [
+                pr(1, "open"), pr(2, "merged"), pr(3, "closed"), pr(4, "unknown"), pr(5, "unchecked"),
+                guide_row("local/acme__tools/range-topic", "unchecked", branch)
+            ],
+            "lists": { "review-requested": status, "mine": status, "watched": status },
+            "watchedRepos": []
+        });
+        let data: HomeData = serde_json::from_value(data).unwrap();
+        Home {
+            data: Some(data),
+            tab: Tab::Guides,
+            ..Home::default()
+        }
+    }
+
+    fn ids(home: &Home) -> Vec<&str> {
+        home.visible().iter().map(|r| r.id.as_str()).collect()
+    }
+
+    #[test]
+    fn all_guides_counts_and_shows_only_rows_not_merged_or_closed_until_the_toggle() {
+        let mut home = home();
+        let open = [
+            "github/acme__tools/pr-1",
+            "github/acme__tools/pr-4",
+            "github/acme__tools/pr-5",
+            "local/acme__tools/range-topic",
+        ];
+        assert_eq!(ids(&home), open);
+        assert_eq!(home.count(Tab::Guides), 4);
+        assert_eq!(home.hidden(), 2);
+
+        home.show_completed = true;
+        assert_eq!(ids(&home).len(), 6);
+        assert_eq!(home.count(Tab::Guides), 4, "the count ignores the toggle");
+        assert_eq!(home.hidden(), 0);
+    }
 }

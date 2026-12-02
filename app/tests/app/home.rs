@@ -6,9 +6,9 @@ use cicerone_app::schema::{ReadMark, ReadState};
 use rune::Key;
 
 use crate::support::{
-    Fixture, Rt, fetched, home_fixture, is_shown, open_section, press, press_key, row_action,
-    row_detail, row_ids, row_state, row_state_is, sorted, tap, tap_action, text, tick_fragment,
-    wait_for, wait_shown,
+    Fixture, Rt, Tick, fetched, home_fixture, is_shown, open_section, press, press_key, row_action,
+    row_detail, row_ids, row_state, row_state_is, sorted, tap, tap_action, text, tick,
+    tick_fragment, wait_for, wait_shown,
 };
 
 pub const PR7: &str = "github/raininglemons__cicerone/pr-7";
@@ -141,6 +141,41 @@ fn a_signed_out_gh_keeps_the_cached_list_and_says_why() {
     );
     tap(&mut rt, "tab-guides");
     assert!(!is_shown(&rt, "list-problem"), "All guides needs no gh");
+}
+
+#[test]
+fn all_guides_hides_merged_and_closed_prs_until_the_toggle_shows_them() {
+    let home = home_fixture("all_guides_hides_merged_and_closed_prs", "home/signed-out");
+    let cache = home.home.join("cache").join("home.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+    for row in data["rows"].as_array_mut().unwrap() {
+        match row["id"].as_str().unwrap() {
+            TOOLS => row["state"] = "merged".into(),
+            GONE => row["state"] = "closed".into(),
+            _ => {}
+        }
+    }
+    fs::write(&cache, data.to_string()).unwrap();
+    let mut rt = home.launch();
+    wait_shown(&mut rt, "continue");
+    tap(&mut rt, "continue");
+    wait_for_rows(&mut rt);
+    tap(&mut rt, "tab-guides");
+
+    assert_eq!(tick(&rt, "show-completed"), Tick::Unchecked);
+    assert_eq!(sorted(row_ids(&rt)), ids(&[PR7, BRANCH]));
+    assert_eq!(text(&rt, "tab-guides/count"), "2");
+
+    tap(&mut rt, "show-completed");
+    assert_eq!(sorted(row_ids(&rt)), ids(&[TOOLS, PR7, GONE, BRANCH]));
+    assert_eq!(
+        text(&rt, "tab-guides/count"),
+        "2",
+        "the count leaves merged and closed out"
+    );
+
+    tap(&mut rt, "show-completed");
+    assert_eq!(sorted(row_ids(&rt)), ids(&[PR7, BRANCH]));
 }
 
 #[test]

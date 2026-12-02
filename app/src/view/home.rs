@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
 use rune::{Align, Color, Cursor, Cx, El, GrowthSpec, ScrollSpec, TextStyle, col, el, row, text};
-use rune_kit::{Kit, ScrollBar, Select, SelectAppearance, TextInput};
+use rune_kit::{Checkbox, Kit, ScrollBar, Select, SelectAppearance, TextInput};
 
 use crate::components::{TabItem, banner, link, tabs, title_bar};
 use crate::home::{Action, Fetch, Home, RowId, RowState, Tab, action, key_id, row_state};
@@ -235,7 +235,20 @@ fn toolbar(s: &State, k: &Kit) -> El {
         .child(el().grow(1.0))
         .child(filter)
         .children(fetched(home, k))
+        .children(show_completed(home, k))
         .child(refresh)
+}
+
+fn show_completed(home: &Home, k: &Kit) -> Option<El> {
+    if home.tab != Tab::Guides {
+        return None;
+    }
+    let toggle = Checkbox::new(home.show_completed)
+        .label("Show merged and closed")
+        .on_toggle(|s: &mut State| s.home.show_completed = !s.home.show_completed)
+        .build(k)
+        .key("show-completed");
+    Some(toggle)
 }
 
 fn tab_key(tab: Tab) -> &'static str {
@@ -652,13 +665,22 @@ fn empty(s: &State, k: &Kit) -> El {
     );
     let first_fetch = matches!(home.fetch, Fetch::Running(_))
         && list_status(home).is_some_and(|s| s.fetched_at.is_none());
-    let mut edit = None;
+    let mut action = None;
     let (title, body) = match home.tab {
         _ if home.data.is_none() && !matches!(home.fetch, Fetch::Failed(_)) => loading,
-        _ if home.count(home.tab) > 0 => (
+        _ if !home.unfiltered().is_empty() => (
             format!("Nothing matches “{}”", home.filter.text.trim()),
             "The filter looks at the number, title, repo and author.".to_owned(),
         ),
+        Tab::Guides if home.hidden() > 0 => {
+            action = Some(
+                link("Show merged and closed", k, |s: &mut State, _| {
+                    s.home.show_completed = true;
+                })
+                .key("empty-show-completed"),
+            );
+            ("No open PR guides".to_owned(), String::new())
+        }
         Tab::Guides => (
             "No guides yet".to_owned(),
             format!(
@@ -677,7 +699,7 @@ fn empty(s: &State, k: &Kit) -> El {
         ),
         Tab::Watched if watched_repos(home).is_empty() => {
             let config = config_path(s);
-            edit = Some(
+            action = Some(
                 button("Edit config", false, k)
                     .key("empty-edit")
                     .mt(6.0)
@@ -722,15 +744,15 @@ fn empty(s: &State, k: &Kit) -> El {
                 .color(k.c.text_base)
                 .align(Align::Center),
         )
-        .child(
+        .children((!body.is_empty()).then(|| {
             text(body)
                 .font(k.ty.body)
                 .color(k.c.text_muted)
                 .align(Align::Center)
                 .wrap()
-                .max_w(460.0),
-        )
-        .children(edit)
+                .max_w(460.0)
+        }))
+        .children(action)
 }
 
 fn about(s: &State, k: &Kit) -> El {
@@ -781,7 +803,7 @@ fn about(s: &State, k: &Kit) -> El {
         .child(watched)
         .child(
             note(
-                "All guides lists every guide on this Mac, including closed PRs and local branches."
+                "All guides lists every guide on this Mac, including local branches, and merged and closed PRs when Show merged and closed is ticked."
                     .to_owned(),
             )
             .wrap()
