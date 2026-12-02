@@ -10,3 +10,4 @@ mod reader;
 mod sections;
 mod setup;
 mod support;
+mod thread_panel;

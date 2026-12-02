@@ -10,7 +10,7 @@ use rune::{TextEdit, Tx, Waker};
 use rune_kit::diff::{Annotation, DiffState, FileDiff, LineRef, LineStyle, Side, parse};
 
 use crate::Launch;
-use crate::asks::{Ask, AskDrain, Asks, MAX_REQUEST, ThreadKey, request_line};
+use crate::asks::{Ask, AskDrain, AskStatus, Asks, MAX_REQUEST, ThreadKey, request_line};
 use crate::guide::context::{Expansion, FileContext, Step};
 use crate::guide::selection::{anchor, picked, range};
 use crate::guide::threads::{load_thread, load_threads};
@@ -333,7 +333,21 @@ impl State {
         let Some(Panel::Thread(id)) = &review.panel else {
             return;
         };
-        self.asks.cancel(&review.key(id));
+        let key = review.key(id);
+        let unsent = self
+            .asks
+            .get(&key)
+            .filter(|a| matches!(a.status, AskStatus::Queued) && !review.threads.contains_key(id))
+            .map(|a| (a.section.clone(), a.lines.clone(), a.question.clone()));
+        self.asks.cancel(&key);
+        // A queued first question leaves nothing to show, so the panel goes back to asking it.
+        if let Some((section, lines, question)) = unsent {
+            let review = self.review_mut();
+            review.panel = Some(Panel::New { section, lines });
+            if review.composer.text.is_empty() {
+                review.composer.replace_text(question);
+            }
+        }
         self.sync_asked(false);
     }
 
