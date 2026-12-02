@@ -322,7 +322,8 @@ mod tests {
             "guide": {
                 "dir": format!("/guides/{id}/{}", "a".repeat(40)), "headSha": "a".repeat(40),
                 "generatedAt": "2026-12-01T09:00:00Z", "provider": "claude", "model": "opus",
-                "sectionCount": 1, "criteriaMet": 0, "criteriaTotal": 0, "commitsBehind": null
+                "sectionCount": 1, "criteriaMet": 0, "criteriaTotal": 0, "commitsBehind": null,
+                "review": null
             }
         })
     }
