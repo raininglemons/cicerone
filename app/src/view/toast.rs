@@ -3,6 +3,7 @@ use rune_kit::{IconButton, IconButtonVariant, Kit};
 
 use crate::home::{RowId, key_id};
 use crate::state::{Phase, State};
+use crate::theme;
 use crate::toasts::{Toast, ToastKind};
 
 /// Laid over the screen, so it must place itself (bottom right).
@@ -79,7 +80,7 @@ fn toast(toast: &Toast, k: &Kit) -> El {
         .radius(10.0)
         .fill(k.c.layer_02.mix(tone.bg, 0.2))
         .border(1.0, tone.bg.mix(tone.icon, 0.05))
-        .shadow(8.0, 24.0, Color::BLACK.alpha(0.35))
+        .shadow(8.0, 24.0, Color::BLACK.alpha(theme::extra(k).shadow))
         .cursor(Cursor::Pointer)
         .child(el().size(10.0, 10.0).mt(4.0).radius(5.0).fill(tone.icon))
         .child(what)

@@ -4,6 +4,7 @@ use rune_kit::{Kit, TextArea};
 use super::thread_panel::{Look, PAD_X, button, panel_column, panel_head, press, subject, waits};
 use crate::schema::{DraftComment, NoteOrigin};
 use crate::state::{DRAFT_TEXT, Panel, Review, State};
+use crate::theme;
 
 /// In the thread panel's place, for `Panel::Draft` and `Panel::NewDraft`.
 pub fn draft_panel(s: &State, w: f32, k: &Kit, _cx: &mut Cx<State>) -> El {
@@ -50,7 +51,7 @@ fn editor(
         .label("Comment")
         .on_edit(|s: &mut State| &mut s.review_mut().draft_text)
         .on_submit(|s: &mut State, _: &mut Tx| s.save_draft())
-        .build(k)
+        .build(&theme::controls(k))
         .key(DRAFT_TEXT);
     let can = waiting.is_none();
     let mut foot = row().w_full().gap(10.0).items_center().pt(4.0);
@@ -116,7 +117,7 @@ fn lost(
         .label("Comment")
         .read_only(true)
         .on_edit(|s: &mut State| &mut s.review_mut().draft_text)
-        .build(k)
+        .build(&theme::controls(k))
         .key(DRAFT_TEXT);
     let note =
         waiting.unwrap_or("Not a line comment any more: its text goes into the review’s summary.");

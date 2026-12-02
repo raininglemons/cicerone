@@ -5,6 +5,7 @@ use crate::components::{pill, ring};
 use crate::guide::SectionRef;
 use crate::schema::{SectionRole, Strategy, TicketCheckVerdict};
 use crate::state::{Review, Screen, State};
+use crate::theme;
 
 const STRATEGIES: [Strategy; 2] = [Strategy::ConsumersFirst, Strategy::DefinitionsFirst];
 
@@ -76,7 +77,7 @@ fn order(review: &Review, k: &Kit) -> El {
         .label("Reading order")
         .width(None)
         .on_pick(|s: &mut State, i, _: &mut Tx| s.review_mut().set_strategy(STRATEGIES[i]))
-        .build(k)
+        .build(&theme::controls(k))
         .key("order");
     col()
         .w_full()

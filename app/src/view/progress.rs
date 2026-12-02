@@ -5,15 +5,13 @@ use chrono::{Local, TimeDelta};
 use rune::{Color, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::Kit;
 
-use super::setup::{GREEN, GREY, Press, button, c, note, screen, title_font};
+use super::setup::{Press, button, note, screen, title_font};
 use crate::home::RowId;
 use crate::runs::{Run, RunKind, RunStatus, StepState, WAITING};
 use crate::schema::{AgentChoice, ChangeSource, ErrorCode};
 use crate::state::State;
+use crate::theme::{self, c};
 
-const RED: &str = "#ff7a7a";
-const RED_TEXT: &str = "#ffb3b3";
-const UNREACHED: &str = "#6d7076";
 const REFRESHED: [&str; 6] = [
     "Fetched the new commits",
     "Kept the ticket",
@@ -334,46 +332,51 @@ fn card(run: &Run, mode: Mode, k: &Kit) -> El {
         .border(1.0, k.c.border_muted)
         .radius(10.0);
     let labels = run.labels();
+    let x = theme::extra(k);
     for (i, step) in run.steps.iter().enumerate() {
         let n = i + 1;
         let (state, ring, fill, color, label) = match (step.state, mode) {
             (StepState::Skipped, _) => (
                 "skipped",
-                c(GREY),
+                c(x.idle),
                 Color::TRANSPARENT,
-                c(UNREACHED),
+                c(x.unreached),
                 labels[i].to_owned(),
             ),
-            (StepState::Done, _) => ("done", c(GREEN), c(GREEN), k.c.text_base, past(i, run)),
+            (StepState::Done, _) => ("done", c(x.done), c(x.done), k.c.text_base, past(i, run)),
             (StepState::Now, Mode::Running) => (
                 "now",
                 k.c.border_active,
                 Color::TRANSPARENT,
-                Color::WHITE,
+                c(x.now),
                 labels[i].to_owned(),
             ),
-            (StepState::Now, Mode::Failed) => {
-                ("failed", c(RED), c(RED), c(RED_TEXT), labels[i].to_owned())
-            }
+            (StepState::Now, Mode::Failed) => (
+                "failed",
+                c(x.failed),
+                c(x.failed),
+                c(x.failed_text),
+                labels[i].to_owned(),
+            ),
             (StepState::Now, Mode::Stopped) => (
                 "stopped",
-                c(GREY),
+                c(x.idle),
                 Color::TRANSPARENT,
                 k.c.text_muted,
                 labels[i].to_owned(),
             ),
             (StepState::Pending, Mode::Running) => (
                 "pending",
-                c(GREY),
+                c(x.idle),
                 Color::TRANSPARENT,
                 k.c.text_muted,
                 labels[i].to_owned(),
             ),
             (StepState::Pending, _) => (
                 "pending",
-                c(GREY),
+                c(x.idle),
                 Color::TRANSPARENT,
-                c(UNREACHED),
+                c(x.unreached),
                 labels[i].to_owned(),
             ),
         };
@@ -451,6 +454,7 @@ fn past(step: usize, run: &Run) -> String {
 }
 
 fn alert(message: &str, code: ErrorCode, stderr_tail: &str, k: &Kit) -> El {
+    let x = theme::extra(k);
     let mut alert = col()
         .key("progress-error")
         .role("alert")
@@ -458,8 +462,8 @@ fn alert(message: &str, code: ErrorCode, stderr_tail: &str, k: &Kit) -> El {
         .gap(8.0)
         .px(16.0)
         .py(14.0)
-        .fill(c("#221819"))
-        .border(1.0, c("#5a2a2a"))
+        .fill(c(x.alert))
+        .border(1.0, c(x.alert_border))
         .radius(10.0)
         .child(
             text(message)
@@ -468,7 +472,7 @@ fn alert(message: &str, code: ErrorCode, stderr_tail: &str, k: &Kit) -> El {
                     weight: 600.0,
                     ..k.ty.body
                 })
-                .color(c(RED_TEXT))
+                .color(c(x.failed_text))
                 .wrap()
                 .w_full()
                 .selectable(true),

@@ -1,5 +1,5 @@
 use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
-use rune_kit::{IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, TextArea};
+use rune_kit::{IconButton, IconButtonVariant, Kit, Markdown, TextArea};
 
 use super::header::{NO_SESSION, WAITS};
 use super::reader::numbered;
@@ -8,6 +8,7 @@ use crate::asks::{Ask, AskStatus, MAX_REQUEST, request_line};
 use crate::guide::threads::{Reply, exchanges, is_saved};
 use crate::schema::{ChangeSource, ErrorCode, LineSpan, LineSpanSide, Thread};
 use crate::state::{COMPOSER, Panel, Review, State};
+use crate::theme;
 
 pub(super) const PAD_X: f32 = 18.0;
 const PLACEHOLDER: &str = "Ask about this section or the selected lines";
@@ -216,7 +217,7 @@ fn bubble(question: &str, k: &Kit) -> El {
 
 /// Answers are untrusted: no image source, so an image shows its alt text, and only https: opens.
 fn answer(src: &str, streaming: bool, text_w: f32, review: &Review, k: &Kit) -> El {
-    let style = MarkdownStyle::from_kit(k)
+    let style = theme::markdown(k)
         .body_font(k.ty.body.lh(21.7))
         .text(k.c.text_weak)
         .strong_color(k.c.text_base)
@@ -387,7 +388,7 @@ fn composer(s: &State, review: &Review, open: &Panel, live: bool, k: &Kit) -> El
         .label(label)
         .on_edit(|s: &mut State| &mut s.review_mut().composer)
         .on_submit(|s: &mut State, tx: &mut Tx| s.send(tx))
-        .build(k)
+        .build(&theme::controls(k))
         .key(COMPOSER);
     let too_long = request_line(review.composer.text.trim()).len() > MAX_REQUEST;
     let hint = match (too_long, waiting) {
@@ -458,7 +459,7 @@ pub(super) fn button(label: &str, look: Look, small: bool, k: &Kit, on: Option<P
             danger.fg,
         ),
         Look::Plain => (
-            k.c.surface_base.mix(k.c.layer_02, 0.6),
+            theme::secondary(k, k.c.surface_base.mix(k.c.layer_02, 0.6)),
             k.c.border_strong,
             k.c.text_base,
         ),

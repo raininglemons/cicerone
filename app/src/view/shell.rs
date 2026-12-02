@@ -19,7 +19,7 @@ use crate::state::{Panel, Phase, Review, Screen, State};
 use crate::theme;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let k = theme::kit();
+    let k = theme::kit(cx.system_dark());
     let screen = match &s.phase {
         Phase::Setup => setup(s, &k, cx),
         Phase::Home => home(s, &k, cx),

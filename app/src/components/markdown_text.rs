@@ -1,9 +1,11 @@
 use rune::{Color, El, TextStyle};
-use rune_kit::{Kit, Markdown, MarkdownStyle};
+use rune_kit::{Kit, Markdown};
+
+use crate::theme;
 
 /// Agent or ticket text, which carries inline code and emphasis as the Why does.
 pub fn markdown_text(src: &str, font: TextStyle, color: Color, k: &Kit) -> El {
-    let style = MarkdownStyle::from_kit(k)
+    let style = theme::markdown(k)
         .body_font(font)
         .text(color)
         .strong_color(k.c.text_base)

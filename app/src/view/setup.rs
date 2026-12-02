@@ -1,4 +1,3 @@
-use rune::color::hex;
 use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Kit, ScrollBar};
 
@@ -6,10 +5,7 @@ use crate::components::{back_link, title_bar};
 use crate::schema::{ToolReport, ToolReportName};
 use crate::setup::{Setup, Trouble};
 use crate::state::State;
-
-pub(super) const GREEN: &str = "#3fb96a";
-pub(super) const GREY: &str = "#4a4d53";
-const AMBER: &str = "#e3a33b";
+use crate::theme::{self, c};
 
 pub fn setup(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
     let title = text("Setup check").font(title_font(k)).color(k.c.text_base);
@@ -81,10 +77,11 @@ pub(super) type Press = Box<dyn Fn(&mut State, &mut Tx)>;
 
 /// The mockups' 34 pt buttons: blue for the main action, outlined grey for the rest; None disables.
 pub(super) fn button(label: &str, primary: bool, k: &Kit, on_press: Option<Press>) -> El {
+    let x = theme::extra(k);
     let (fill, hover, ink) = if primary {
-        (k.c.border_active, c("#6a9fff"), c("#0b1220"))
+        (k.c.border_active, c(x.primary_hover), c(x.on_primary))
     } else {
-        (c("#1f2124"), k.c.layer_03, k.c.text_base)
+        (theme::control(k), k.c.layer_03, k.c.text_base)
     };
     let font = if primary {
         k.ty.text_small_medium
@@ -134,10 +131,6 @@ fn dot(color: Color, size: f32) -> El {
     el().w(size).h(size).radius(size / 2.0).fill(color)
 }
 
-pub(super) fn c(s: &str) -> Color {
-    hex(s).expect("a #rrggbb colour")
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
     Ready,
@@ -169,10 +162,11 @@ fn tools(s: &State, k: &Kit) -> El {
 }
 
 fn tool_row(line: ToolLine, k: &Kit) -> El {
+    let x = theme::extra(k);
     let (dot_color, hint_color) = match line.look {
-        Look::Ready => (c(GREEN), k.c.text_muted),
-        Look::Attention => (c(AMBER), k.c.warning.fg),
-        Look::Absent => (c(GREY), k.c.text_muted),
+        Look::Ready => (c(x.done), k.c.text_muted),
+        Look::Attention => (c(x.attention), k.c.warning.fg),
+        Look::Absent => (c(x.idle), k.c.text_muted),
     };
     let hint_font = TextStyle {
         size: 13.0,

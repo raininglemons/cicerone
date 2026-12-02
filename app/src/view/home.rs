@@ -15,6 +15,7 @@ use crate::schema::{
     ListStatusProblemCode, ReviewVerdict, ToolReportName,
 };
 use crate::state::State;
+use crate::theme;
 
 const TABS: [Tab; 4] = [Tab::ReviewRequested, Tab::Mine, Tab::Watched, Tab::Guides];
 const ROW_HEIGHT: f32 = 72.0;
@@ -110,7 +111,7 @@ fn header(s: &State, inset: f32, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_edit(|s: &mut State| &mut s.home.paste)
         .on_change(|s: &mut State, _| s.home.paste_error = false)
         .on_submit(|s: &mut State, tx| s.open_pasted(tx))
-        .build(k)
+        .build(&theme::controls(k))
         .key("pr-input");
     let mut input = col().grow(1.0).min_w(0.0).gap(4.0).child(field);
     if home.paste_error {
@@ -263,7 +264,7 @@ fn toolbar(s: &State, k: &Kit) -> El {
         .on_submit(|s: &mut State, tx| {
             keys::act_chosen(s, tx);
         })
-        .build(k)
+        .build(&theme::controls(k))
         .key("filter");
     let running = matches!(home.fetch, Fetch::Running(_));
     let refresh = button("Refresh", false, k)
@@ -1039,7 +1040,7 @@ fn button(label: &str, primary: bool, k: &Kit) -> El {
     let (fill, ink, weight) = if primary {
         (k.c.bg_accent, k.c.bg_base, 600.0)
     } else {
-        (k.c.layer_02, k.c.text_base, 400.0)
+        (theme::secondary(k, k.c.layer_02), k.c.text_base, 400.0)
     };
     let b = row()
         .h(30.0)

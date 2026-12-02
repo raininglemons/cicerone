@@ -10,6 +10,7 @@ use crate::plans::PlanState;
 use crate::schema::{DraftComment, ErrorCode, LineSpan, LineSpanSide, ReviewVerdict};
 use crate::state::{Review, State, SubmitDialog};
 use crate::submit::Posting;
+use crate::theme;
 
 /// The kit's dialog header padding, so the body lines up with the title.
 const PAD: f32 = 16.0;
@@ -55,7 +56,7 @@ pub fn submit_dialog(s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>) {
         .label("Summary")
         .disabled(live)
         .on_edit(summary_edit)
-        .build(k)
+        .build(&theme::controls(k))
         .key("summary");
     body = body
         .child(verdicts(s, review, dialog, live, k))
@@ -209,7 +210,7 @@ fn tone_button(label: &str, tone: StateColors, k: &Kit) -> El {
         .px(12.0)
         .center()
         .radius(7.0)
-        .fill(tone.icon)
+        .fill(tone.fg)
         .child(
             text(label)
                 .font(strong(k.ty.text_xsmall))

@@ -7,6 +7,7 @@ use crate::guide::context::WHOLE_FILE_LIMIT;
 use crate::guide::selection::{one_hunk, picked};
 use crate::schema::{ChangedFileStatus, LineSpan, LineSpanSide};
 use crate::state::{Review, State};
+use crate::theme;
 use crate::view::header::{NO_SESSION, WAITS};
 use crate::view::reader::numbered;
 
@@ -58,7 +59,7 @@ pub fn fragment_header(review: &Review, file: usize, k: &Kit) -> El {
             .on_pick(move |s: &mut State, i, tx: &mut Tx| {
                 s.review_mut().set_whole_file(file, i == 1, tx)
             })
-            .build(k)
+            .build(&theme::controls(k))
             .key(format!("scope-{file}"));
         header = header.child(scope);
     }

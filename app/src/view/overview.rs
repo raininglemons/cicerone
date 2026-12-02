@@ -1,5 +1,5 @@
 use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Button, Card, ControlSize, Kit, Markdown, MarkdownStyle, ScrollBar};
+use rune_kit::{Button, Card, ControlSize, Kit, Markdown, ScrollBar};
 
 use super::reader::numbered;
 use crate::components::{link, markdown_text, pill};
@@ -29,7 +29,7 @@ pub fn overview(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
 }
 
 fn summary(review: &Review, k: &Kit) -> El {
-    let style = MarkdownStyle::from_kit(k)
+    let style = theme::markdown(k)
         .text(k.c.text_weak)
         .strong_color(k.c.text_base);
     col()

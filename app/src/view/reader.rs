@@ -1,6 +1,6 @@
 use rune::{Cursor, El, TextStyle, Tx, col, el, memo, row, text};
 use rune_kit::diff::DiffView;
-use rune_kit::{Button, Kit, Markdown, MarkdownStyle};
+use rune_kit::{Button, Kit, Markdown};
 
 use crate::components::{
     banner, draft_card, fold_row, fragment_header, glance, link, markdown_text, pill, tag,
@@ -10,6 +10,7 @@ use crate::guide::SectionRef;
 use crate::guide::threads::Reply;
 use crate::schema::{LineSpan, LineSpanSide, Section, SectionRole, ToolSection};
 use crate::state::{COMPOSER, NOTES, Panel, Review, State};
+use crate::theme;
 
 /// Takes the whole state: `DiffView` reads and writes `reader.diff` through it.
 pub fn reader(s: &State, k: &Kit) -> El {
@@ -32,6 +33,7 @@ pub fn reader(s: &State, k: &Kit) -> El {
         }
     })
     .leading(move |s: &State| notes(s, &notes_kit))
+    .syntax_theme(theme::syntax(k))
     .scroll_bar(true)
     .build(s, k);
     col()
@@ -325,7 +327,7 @@ fn position(review: &Review, k: &Kit) -> El {
 }
 
 fn guide_body(section: &Section, k: &Kit) -> El {
-    let style = MarkdownStyle::from_kit(k)
+    let style = theme::markdown(k)
         .text(k.c.text_weak)
         .strong_color(k.c.text_base);
     let why = col()

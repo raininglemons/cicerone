@@ -39,7 +39,7 @@ Run in the Linux sandbox (2 CPUs, no GPU, rustc 1.97.0) on 2026-12-01. The spike
 | `src/main.rs`               | `rune::tooling::extra_args()` → `guide::Source`; `app(source).run()`                                            |
 | `src/lib.rs`                | The module list and `pub fn app(source: guide::Source) -> App<State>`: the one constructor `main` and tests use |
 | `src/state.rs`              | `State`, `Phase`, `Review`, `Screen`, `Reader`, and the methods handlers call                                   |
-| `src/theme.rs`              | The `Kit` from the mockups' palette                                                                             |
+| `src/theme.rs`              | The dark and light `Kit`s, and the colours the kit has no token for                                             |
 | `src/guide/`                | Model loading: `locate.rs`, `load.rs`, `loaded.rs` (queries over the loaded guide), `context.rs` (§6, R5)       |
 | `src/read/`                 | The read-state store: `marks.rs` (in memory, derived ticks), `writer.rs` (the serial writer)                    |
 | `src/view/`                 | One file per screen region: `shell.rs`, `header.rs`, `sidebar.rs`, `overview.rs`, `reader.rs`, `problem.rs`     |
@@ -193,7 +193,16 @@ What re-reading before each write buys:
 
 ## 6. Screens
 
-Window 1440×900, minimum 960×600, dark only (the mockups define no light theme). `theme.rs` builds `Kit::from_palette` from the mockups' `#141517` / `#e6e7e9` / `#4c8dff`, then overrides the few tokens that differ (`#17181b` chrome, `#2a2c30` borders, `#9a9da3` muted text). Fonts: rune's bundled Inter and the system mono (`families: ("Inter", "ui-monospace, Inter")`). The mockups' JetBrains Mono is not bundled: `AppSpec.fonts` replaces Inter rather than adding to it, and nothing asserts on pixels.
+Window 1440×900, minimum 960×600. The app follows the OS light or dark setting (owner, 2026-12-02): `view::shell` builds `theme::kit(cx.system_dark())` on every view, and rune re-runs the view when the setting changes. No memo needs the theme in its key: rune mixes `system_dark` into every `memo` version, Markdown's cache is keyed on its style, and `DiffView`'s rows on a look whose version hashes the kit's colours.
+
+- **Dark** is the mockups' palette, unchanged: `Kit::from_palette` from `#141517` / `#e6e7e9` / `#4c8dff`, then the few tokens that differ (`#17181b` chrome, `#2a2c30` borders, `#9a9da3` muted text).
+- **Light** is the approved token sheet (`LightTokens`, with the `LightReader` and `LightHome` mockups): seed `#f9fafb` / `#1e2025` / `#2668dc`, a darker accent so `bg_base` ink on a primary button stays at 4.9:1; cards (`layer_02`) a step greyer than the page, as rune-kit's light layers are. A unit test holds its text tokens to 4.5:1 on `bg_base` (3:1 for `text_faint`).
+- **Colours the kit has no token for** (Setup's dots, Progress's rings and alert, the 34 pt buttons' hover and ink, the toast's shadow) are `theme::Extra`, one set per theme.
+- **Secondary controls** are white in light with a `border_strong` outline: the app's own secondary buttons (`theme::control`, `theme::secondary`), rune-kit's neutral buttons (`bg_button_neutral`), and its text fields and segmented controls, built with `theme::controls(k)`, a kit whose `bg_base` is the control fill. Dark keeps every control's fill.
+- **Code** in light takes keyword, string, number, type, function and property at OKLCH L 0.47, C 0.12, on `from_kit`'s hues, and variable `#33363c`: `from_kit`'s light lightness left strings and types under 4.5:1 on added and deleted rows. `theme::syntax` goes to every `DiffView` and, through `theme::markdown`, to every Markdown code fence; dark is `SyntaxTheme::from_kit` as before.
+- **Banner actions** fill with their tone's `fg` and take `bg_base` ink. rune-kit's `Submit` buttons keep the kit's contrast fill (`text_base`) in both themes, as dark always has, although the light mockup draws them in the accent.
+
+Fonts: rune's bundled Inter and the system mono (`families: ("Inter", "ui-monospace, Inter")`). The mockups' JetBrains Mono is not bundled: `AppSpec.fonts` replaces Inter rather than adding to it, and nothing asserts on pixels.
 
 ### Shell (both screens)
 
