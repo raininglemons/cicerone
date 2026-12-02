@@ -30,7 +30,7 @@ fn ids(list: &[&str]) -> Vec<String> {
     sorted(list.iter().map(|id| id.to_string()).collect())
 }
 
-fn mark_read(guide: &Fixture, fragments: &[(&str, &str)]) {
+pub fn mark_read(guide: &Fixture, fragments: &[(&str, &str)]) {
     let mark = ReadMark {
         read: true,
         at: Utc::now(),

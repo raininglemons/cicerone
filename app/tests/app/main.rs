@@ -1,4 +1,5 @@
 mod ask;
+mod drafts;
 mod folds;
 mod generation;
 mod header;
@@ -11,6 +12,8 @@ mod read_state;
 mod reader;
 mod sections;
 mod setup;
+mod submit;
 mod support;
 mod theme;
 mod thread_panel;
+mod update;

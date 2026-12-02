@@ -527,6 +527,42 @@ Rows 107–112 (amendment 50) were one scratch build with `CICERONE_BREAK` switc
 
 Rows 113–116 (All guides' toggle, owner 2026-12-02) were one scratch build with `CICERONE_BREAK` switches, the lib's `home` tests and the app suite's `home::` tests once per switch, then the switches removed; each failed only the tests named.
 
+Twenty-nine more for updates, drafts and submit (M5), U1–U15, D1–D5 and S1–S9 of [refresh-submit-architecture §10](./refresh-submit-architecture.md#10-tests), in `tests/app/{update,drafts,submit}.rs`: `update::new_commits_show_a_banner_naming_the_changed_sections` (U1), `update::update_guide_runs_in_the_background_and_offers_the_new_guide` (U2), `update::ticks_stay_on_the_lines_they_were_made_on` (U3), `update::home_says_how_many_read_lines_changed_and_updates_from_the_row` (U4), `update::questions_are_in_the_updated_guide` (U5), `update::changed_sections_are_marked_until_read` (U6), `update::an_older_heads_guide_is_read_only` (U7), `update::a_gone_session_offers_a_new_guide_first_and_an_update_without_the_agent` (U8), `update::an_update_waits_for_a_running_answer` (U9), `update::a_tick_made_during_the_update_is_in_the_new_guide` (U10), `update::a_draft_saved_during_the_update_is_in_the_new_guide` (U11), `update::questions_and_the_review_wait_for_the_updated_guide` (U12), `update::the_check_interval_is_the_configs` (U13), `update::a_guide_updated_without_the_agent_says_so_and_offers_a_new_guide` (U14), `update::the_reader_keeps_its_place_when_the_banner_appears` (U15), `drafts::draft_comment_on_selected_lines_saves_a_draft` (D1), `drafts::a_draft_is_there_after_a_relaunch_and_can_be_edited_and_deleted` (D2), `drafts::a_draft_card_is_as_tall_as_a_thread_card` (D3), `drafts::a_selection_outside_one_hunk_cannot_be_commented_on` (D4), `drafts::a_draft_that_lost_its_lines_is_listed_not_anchored` (D5), `submit::post_review_sends_the_verdict_summary_and_comments` (S1), `submit::the_dialog_names_what_is_unread` (S2), `submit::new_commits_block_the_post` (S3), `submit::homes_submit_review_opens_the_dialog` (S4), `submit::a_posted_review_shows_on_home` (S5), `submit::a_failed_post_keeps_the_drafts_and_says_why` (S6), `submit::the_reviewers_own_pr_cannot_be_approved` (S7), `submit::closing_the_dialog_keeps_the_summary` (S8), `submit::a_draft_whose_lines_changed_is_quoted_in_the_summary_once` (S9). Not repeated, since the builders' tests hold them: H3 (the "Read · review not submitted" row with Submit review, and "· 2 draft comments"), `header::submit_review_counts_the_draft_comments_that_will_post_on_lines`, `thread_panel::a_line_comment_in_the_submit_dialog_opens_its_draft_in_its_section` and `reader::a_guide_written_again_shows_its_own_notes_in_the_same_section`. The recorded searches give #7 its cached `updatedAt`, so a test that needs Home to see the push first makes the cached row older; a test that retries a hanging update switches `FAKE_SCENARIO` in `State.cicerone` to `home/moved`.
+
+| 117 | the new-commits banner counts every dropped key, read or not | U1: the banner says "3 of the lines you read changed", every dropped key | — |
+| 118 | `update_guide` leaves for Progress | U2: `new-head` shows no text | every test that waits for `open-updated` (U3, U5–U7, U10, U11, D5, S9); U8 and U14 wait on Progress |
+| 119 | the core gives every line a fresh key (scratch, `core/src/guide/assignLineKeys.ts`) | U3: "0 of 31 keys kept" | U1 (`stale-connection-manager` shown), U2, U6 (`exports` pill), U10 (unticked), U14 (every section lost its lines) |
+| 120 | Home's worker ignores `plan.json` | U4: "of your read lines changed" never shows | — |
+| 121 | `open_updated` keeps the old directory's threads | U5: the card at y 85 is not under new 15 | — |
+| 122 | the Changed pill drawn from `staleSectionIds` | U6: no pill on `connection-lifecycle` | — |
+| 123 | `is_latest` always true | U7: no `newer-guide` | — |
+| 124 | the gone banner's Write a new guide runs the refresh again | U8: the run is `Refresh { agent: true }`, not `Generate { force: true }` | — |
+| 125 | `busy` fails the run | U9: the run never waits ("Couldn't update the guide: a question is being answered") | — |
+| 126 | `readstate.json` kept per head | U10: the tick is unchecked in the new guide | U1, U3, S2, H12 |
+| 127 | `written` skips `Drafts::reconcile` | U11: no `section-drafts` row for the late draft | — |
+| 128 | `can_send` ignores a running update | U12: `send` enabled while the update hangs | — |
+| 129 | `check_interval` ignores the config (a fixed 5 minutes) | U13: no check 61 s on | — |
+| 130 | the next check keeps the interval of an opening check made before the config arrived (the code before the fix) | U13: the same | — |
+| 131 | `has_session` always true | U14: no `no-agent-guide` | — |
+| 132 | the review screen's body row unkeyed (the code before the fix) | U15: scroll 0 against 554 after the banner appears | — |
+| 133 | `State::draft` keeps the first span only | D1: `drafts.json` holds new 10 alone | — |
+| 134 | `load_drafts` returns empty | D2: no card after the relaunch | D5, U11, S1, S5, S6, S9 |
+| 135 | the draft card without a fixed height, its body wrapped | D3: 103 against 106 | — |
+| 136 | `one_hunk` always true | D4: `draft-lines` enabled | — |
+| 137 | `load_drafts` drops drafts without lines | D5: no `section-drafts` row | U11, S9 |
+| 138 | `submit` always gets `--verdict=comment` | S1: event `COMMENT` | S5 ("Reviewed · commented") |
+| 139 | the unread warning counts lines | S2: "Imports and exports follow the move (8)" for (3) | — |
+| 140 | Post enabled while the plan is `Pending` | S3: `post` enabled | — |
+| 141 | `Action::SubmitReview` opens the guide alone | S4: no `submit-dialog` | S5, S7 |
+| 142 | `row_state` without rule 5a | S5: #7 never reads "Reviewed" | — |
+| 143 | no `prs --cached` after a post (the code before the fix) | S5: the same | — |
+| 144 | a failed post clears the drafts | S6: the card is gone | — |
+| 145 | the Mine check dropped | S7: `verdict/approve` enabled | — |
+| 146 | `close_submit` discards the summary | S8: the summary is empty on reopening | S9 |
+| 147 | `quote_unquoted` ignores `quoted` | S9: the removed block is back on reopening | — |
+
+Rows 117–147 (M5) were one scratch build with `CICERONE_BREAK` switches (row 119's in the core, which the fixture home rebuilds), the app suite's `update::`, `drafts::`, `submit::`, `home::`, `header::`, `thread_panel::` and `generation::` tests once per switch, then the switches removed; each failed the tests named and no other. The doc's U10 break ("the new Review reading marks before the flush") cannot be made to fail: the writer has written the tick long before the new guide has loaded, so row 126 breaks what U10 protects, that both heads read one file. Rows 130, 132 and 143 are the three bugs the tests found, fixed in `state.rs` and `view/shell.rs`: with `newCommitCheckMinutes` 1 the first check after opening came 5 minutes later, because the opening check ran before `config --json` answered; a review screen whose banner appeared or went (a check finding new commits, an update ending) mounted its body again, so the diff jumped to the top and a press landing in that frame found nothing (the cause of runs where `ticks_stay_on_the_lines_they_were_made_on` and the U10 tick could not press a Read tick); and Home kept "Read · review not submitted" after a post until its next fetch. Two flaky M4 tests were racy waits: `ask::the_answer_streams_into_the_panel_and_is_saved` now waits for the answer's text in `message-1`, not for the element, and `ask::a_question_stopped_before_its_session_is_back_in_the_composer` waits for the first ask to end after its answer is saved, since a follow-up sent while the core is still exiting is refused.
+
 ### Reference PNGs
 
 Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), from the repo root after `cargo build --bin cicerone-app` in `app/`:

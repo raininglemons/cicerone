@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
@@ -184,6 +184,23 @@ impl HomeFixture {
         }
     }
 
+    /// A value of the fakes' `FAKE_VARS`, such as `reviewHead`.
+    pub fn var(&self, name: &str) -> String {
+        let vars: Value = serde_json::from_slice(&fs::read(&self.vars).unwrap()).unwrap();
+        let value = vars[name].as_str();
+        value
+            .unwrap_or_else(|| panic!("vars.json has no {name}"))
+            .to_owned()
+    }
+
+    /// Rewrites `config.json` through its JSON, before a launch reads it.
+    pub fn edit_config(&self, edit: impl FnOnce(&mut Value)) {
+        let path = self.home.join("config.json");
+        let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        edit(&mut config);
+        fs::write(&path, config.to_string()).unwrap();
+    }
+
     /// Every call the fake CLIs logged, as (tool, argv, pid).
     pub fn calls(&self) -> Vec<(String, Vec<String>, u32)> {
         let calls = self.call_log().into_iter();
@@ -271,6 +288,12 @@ pub fn idle(rt: &mut Rt, wall: Duration) {
 
 pub fn wait_shown(rt: &mut Rt, selector: &str) {
     wait_for(rt, selector, |rt| is_shown(rt, selector));
+}
+
+/// Waits for the words, not only the element: an element can show before its text does.
+pub fn wait_text(rt: &mut Rt, selector: &str, words: &str) {
+    let what = format!("{words:?} in {selector}");
+    wait_for(rt, &what, |rt| holds(&texts(rt, selector).join(" "), words));
 }
 
 /// The row ids laid out on Home, top to bottom.
@@ -443,8 +466,16 @@ impl Fixture {
         copy
     }
 
-    fn json(&self, file: &str) -> Value {
+    pub fn json(&self, file: &str) -> Value {
         serde_json::from_slice(&fs::read(self.guide_dir.join(file)).unwrap()).unwrap()
+    }
+
+    /// Every line key of the head's `change.json`.
+    pub fn change_keys(&self) -> BTreeSet<String> {
+        let change = self.json("change.json");
+        let files = change["files"].as_array().unwrap().iter();
+        let keys = files.flat_map(|f| f["lineKeys"].as_array().unwrap().iter());
+        keys.map(|k| k.as_str().unwrap().to_owned()).collect()
     }
 
     pub fn take_guide_from(&self, guide_dir: &Path) {
@@ -718,8 +749,8 @@ pub enum Tick {
     Mixed,
 }
 
-/// Checked state lives only in the accessibility tree: take the node drawn where `selector` is.
-pub fn tick(rt: &Rt, selector: &str) -> Tick {
+/// Toggle and disabled states live only in the accessibility tree: take the node drawn where `selector` is.
+fn a11y_states(rt: &Rt, selector: &str) -> Vec<Value> {
     let el = element(rt, selector).unwrap_or_else(|| panic!("{selector} is not shown"));
     let key = selector.rsplit('/').next().unwrap();
     let tree = rt.accessibility_json();
@@ -739,7 +770,11 @@ pub fn tick(rt: &Rt, selector: &str) -> Tick {
         .min_by(|a, b| distance(a).total_cmp(&distance(b)))
         .filter(|n| distance(n) < 4.0)
         .unwrap_or_else(|| panic!("no accessibility node keyed {key} where {selector} is drawn"));
-    let states = node["states"].as_array().cloned().unwrap_or_default();
+    node["states"].as_array().cloned().unwrap_or_default()
+}
+
+pub fn tick(rt: &Rt, selector: &str) -> Tick {
+    let states = a11y_states(rt, selector);
     let has = |s: &str| states.iter().any(|v| v == s);
     match (has("checked"), has("unchecked"), has("mixed")) {
         (true, false, false) => Tick::Checked,
@@ -747,6 +782,10 @@ pub fn tick(rt: &Rt, selector: &str) -> Tick {
         (false, false, true) => Tick::Mixed,
         _ => panic!("{selector} has no single toggle state: {states:?}"),
     }
+}
+
+pub fn is_disabled(rt: &Rt, selector: &str) -> bool {
+    a11y_states(rt, selector).iter().any(|v| v == "disabled")
 }
 
 fn keyed_nodes<'a>(node: &'a Value, key: &str, out: &mut Vec<&'a Value>) {

@@ -247,9 +247,9 @@ fn the_answer_streams_into_the_panel_and_is_saved() {
     let id = ask_on_lines(&mut rt, file, REQUEST, QUESTION);
     wait_answered(&mut rt, &guide, &id);
     let answer = message(&guide, &id, 1);
-    wait_shown(&mut rt, "message-1");
-    let shown = text(&rt, "message-1");
-    assert!(holds(&plain(&shown), &plain(&answer)), "{shown:?}");
+    wait_for(&mut rt, "the saved answer in message-1", |rt| {
+        holds(&plain(&texts(rt, "message-1").join(" ")), &plain(&answer))
+    });
 
     let first_line = plain(answer.lines().next().unwrap());
     let on_card = plain(&text(&rt, &format!("{}/answer", card(&id))));
@@ -310,6 +310,8 @@ fn a_question_stopped_before_its_session_is_back_in_the_composer() {
     tap(&mut rt, "send");
     assert_eq!(panel_thread(&mut rt), id, "asked again on the same thread");
     wait_answered(&mut rt, &guide, &id);
+    // The thread file is written before the core exits; a follow-up sent before then is refused.
+    wait_for(&mut rt, "the ask to end", |rt| !is_live(rt, &id));
     let follow_up = "Does anything still reconnect?";
     stop_before_the_session(&mut rt, follow_up);
     assert_eq!(roles(&guide, &id), ["user", "agent"]);
