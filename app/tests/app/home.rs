@@ -6,9 +6,9 @@ use cicerone_app::schema::{ReadMark, ReadState};
 use rune::Key;
 
 use crate::support::{
-    Fixture, Rt, Tick, fetched, home_fixture, is_shown, open_section, press, press_key, row_action,
-    row_detail, row_ids, row_state, row_state_is, sorted, tap, tap_action, text, tick,
-    tick_fragment, wait_for, wait_shown,
+    Fixture, Rt, Tick, element_in, fetched, home_fixture, is_shown, open_section, press, press_key,
+    row_action, row_detail, row_ids, row_key, row_state, row_state_is, sorted, tap, tap_action,
+    text, tick, tick_fragment, wait_for, wait_shown, with_state,
 };
 
 pub const PR7: &str = "github/raininglemons__cicerone/pr-7";
@@ -99,6 +99,11 @@ fn each_row_shows_its_state_and_one_action() {
     });
 
     assert_eq!(row_state(&rt, PR7), "Guide ready · 1 / 15 read");
+    let detail = row_detail(&rt, PR7);
+    assert!(
+        detail.ends_with(" · 2 draft comments"),
+        "#7's detail reads {detail:?}"
+    );
     assert_eq!(row_action(&rt, PR7), "Continue");
     assert_eq!(row_state(&rt, WIDGETS), "No guide yet");
     assert_eq!(row_action(&rt, WIDGETS), "Generate");
@@ -106,7 +111,7 @@ fn each_row_shows_its_state_and_one_action() {
     tap(&mut rt, "tab-mine");
     assert_eq!(row_state(&rt, TOOLS), "Read · review not submitted");
     assert_eq!(row_detail(&rt, TOOLS), "15 / 15 read");
-    assert_eq!(row_action(&rt, TOOLS), "Continue");
+    assert_eq!(row_action(&rt, TOOLS), "Submit review");
 
     tap(&mut rt, "tab-watched");
     assert_eq!(row_state(&rt, GONE), "New commits since your guide");
@@ -213,12 +218,88 @@ fn the_filter_and_the_keys_choose_a_row() {
     }
     press_key(&mut rt, Key::Escape);
     tap(&mut rt, "tab-guides");
-    assert_eq!(row_ids(&rt)[1], PR7, "#7 is the second row of All guides");
+    wait_for(&mut rt, "a good fetch", |rt| fetched(&home, rt));
+    let shown = row_ids(&rt);
+    assert_eq!(shown[0], PR7, "#7 is mergeable, so first in All guides");
+    let selected = |rt: &mut Rt| with_state(rt, |s| s.home.selected.clone().map(|id| id.0));
     press_key(&mut rt, Key::Down);
     press_key(&mut rt, Key::Down);
+    assert_eq!(
+        selected(&mut rt),
+        Some(shown[1].clone()),
+        "↓ leaves Mergeable for Open"
+    );
+    press_key(&mut rt, Key::Up);
     press_key(&mut rt, Key::Enter);
 
     assert_eq!(text(&rt, "title"), PR7_TITLE);
+}
+
+/// Group headers and rows as laid out, top to bottom.
+fn list_lines(rt: &Rt) -> Vec<String> {
+    let mut lines: Vec<(f32, String)> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| {
+            let key = e.key.as_deref()?;
+            let line = match key.strip_prefix("row-") {
+                Some(id) => id.replace(':', "/"),
+                None if key.starts_with("group-") => key.to_owned(),
+                None => return None,
+            };
+            Some((e.rect[1], line))
+        })
+        .collect();
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    lines.into_iter().map(|(_, line)| line).collect()
+}
+
+fn checks(rt: &Rt, id: &str) -> Option<String> {
+    element_in(rt, &row_key(id), "checks").and_then(|e| e.label)
+}
+
+#[test]
+fn each_tab_groups_its_rows_and_marks_their_checks() {
+    let home = home_fixture("each_tab_groups_its_rows_and_marks_their_checks", "home");
+    let mut rt = home.launch();
+    wait_for_rows(&mut rt);
+    wait_for(&mut rt, "a good fetch", |rt| fetched(&home, rt));
+
+    tap(&mut rt, "tab-watched");
+    let lines = list_lines(&rt);
+    let open = &lines[3..5];
+    assert_eq!(&lines[..3], ["group-mergeable", PR7, "group-open"]);
+    assert_eq!(sorted(open.to_vec()), ids(&[PR11, GONE]));
+    assert_eq!(&lines[5..], ["group-draft", PR9]);
+    assert_eq!(text(&rt, "group-open/label"), "OPEN");
+    assert_eq!(text(&rt, "group-open/count"), "2");
+    assert_eq!(
+        text(&rt, "tab-watched/count"),
+        "4",
+        "grouping leaves the count alone"
+    );
+    assert_eq!(checks(&rt, PR7).as_deref(), Some("Checks passed"));
+    assert_eq!(checks(&rt, PR11).as_deref(), Some("Checks passed"));
+    assert_eq!(checks(&rt, GONE).as_deref(), Some("Checks failing"));
+    assert_eq!(checks(&rt, PR9), None, "a draft with no checks has no mark");
+    assert!(element_in(&rt, &row_key(PR11), "conflicts").is_some());
+    assert!(element_in(&rt, &row_key(PR7), "conflicts").is_none());
+
+    tap(&mut rt, "tab-review-requested");
+    assert_eq!(
+        list_lines(&rt),
+        ["group-mergeable", PR7, "group-open", WIDGETS]
+    );
+    assert_eq!(checks(&rt, WIDGETS).as_deref(), Some("Checks pending"));
+
+    tap(&mut rt, "tab-mine");
+    assert_eq!(list_lines(&rt), ["group-open", TOOLS, PR11]);
+    assert_eq!(checks(&rt, TOOLS).as_deref(), Some("Checks failing"));
+
+    tap(&mut rt, "tab-guides");
+    assert!(!is_shown(&rt, "group-draft"), "an empty group is left out");
+    assert_eq!(checks(&rt, BRANCH), None, "a branch has no checks");
 }
 
 #[test]

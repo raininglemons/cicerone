@@ -1,9 +1,11 @@
 use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
+
 use super::ReadProgress;
-use crate::runs::{Run, RunStatus, STEP_LABELS, StepState};
-use crate::schema::{HomeRow, HomeRowState};
+use crate::runs::{Run, RunStatus, StepState, WAITING};
+use crate::schema::{ChangeSource, ErrorCode, HomeRow, HomeRowState, ReviewVerdict};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowState {
@@ -15,17 +17,29 @@ pub enum RowState {
         label: &'static str,
         elapsed: Duration,
         queued: bool,
+        update: bool,
+        waiting: bool,
     },
     NewCommits {
         commits: Option<u64>,
+        changed_read: Option<usize>,
         failed: Option<String>,
+        gone: bool,
     },
     NotOnGitHub,
+    Reviewed {
+        total: usize,
+        verdict: ReviewVerdict,
+        at: DateTime<Utc>,
+    },
     AllRead {
         total: usize,
+        drafts: usize,
+        submit: bool,
     },
     Ready {
         progress: Option<ReadProgress>,
+        reviewed: bool,
     },
 }
 
@@ -47,15 +61,20 @@ pub fn row_state(
     run: Option<&Run>,
     now: Instant,
 ) -> RowState {
-    let failed = match run {
+    let (failed, gone) = match run {
         Some(run) if matches!(run.status, RunStatus::Queued | RunStatus::Running(_)) => {
             return generating(run, now);
         }
-        Some(Run {
-            status: RunStatus::Failed { message, .. },
-            ..
-        }) => Some(message.clone()),
-        _ => None,
+        Some(
+            run @ Run {
+                status: RunStatus::Failed { code, message },
+                ..
+            },
+        ) => (
+            Some(message.clone()),
+            run.is_update() && *code == ErrorCode::SessionGone,
+        ),
+        _ => (None, false),
     };
     let Some(guide) = &row.guide else {
         return RowState::NoGuide { failed };
@@ -67,16 +86,29 @@ pub fn row_state(
     {
         return RowState::NewCommits {
             commits: guide.commits_behind.map(NonZeroU64::get),
+            changed_read: progress.and_then(|p| p.changed_read),
             failed,
+            gone,
         };
     }
     if row.state == HomeRowState::Unknown {
         return RowState::NotOnGitHub;
     }
-    match progress {
-        Some(p) if p.read == p.total => RowState::AllRead { total: p.total },
-        progress => RowState::Ready {
+    let review = guide.review.as_ref();
+    match (progress, review) {
+        (Some(p), Some(review)) if p.read == p.total => RowState::Reviewed {
+            total: p.total,
+            verdict: review.verdict,
+            at: review.at,
+        },
+        (Some(p), None) if p.read == p.total => RowState::AllRead {
+            total: p.total,
+            drafts: p.drafts,
+            submit: matches!(row.source, ChangeSource::Pr { .. }),
+        },
+        (progress, review) => RowState::Ready {
             progress: progress.copied(),
+            reviewed: review.is_some(),
         },
     }
 }
@@ -89,15 +121,22 @@ fn generating(run: &Run, now: Instant) -> RowState {
         .unwrap_or(0);
     RowState::Generating {
         step: at + 1,
-        label: STEP_LABELS[at],
+        label: if run.waiting {
+            WAITING
+        } else {
+            run.labels()[at]
+        },
         elapsed: now.saturating_duration_since(run.started),
         queued: matches!(run.status, RunStatus::Queued),
+        update: run.is_update(),
+        waiting: run.waiting,
     }
 }
 
 pub fn action(state: &RowState) -> Action {
     match state {
         RowState::NoGuide { failed: None } => Action::Generate,
+        RowState::NewCommits { gone: true, .. } => Action::WriteNewGuide,
         RowState::NoGuide { failed: Some(_) }
         | RowState::NewCommits {
             failed: Some(_), ..
@@ -105,9 +144,11 @@ pub fn action(state: &RowState) -> Action {
         RowState::Generating { queued: true, .. } => Action::Cancel,
         RowState::Generating { .. } => Action::ViewProgress,
         RowState::NewCommits { .. } => Action::UpdateGuide,
-        RowState::NotOnGitHub | RowState::AllRead { .. } | RowState::Ready { .. } => {
-            Action::Continue
-        }
+        RowState::AllRead { submit: true, .. } => Action::SubmitReview,
+        RowState::NotOnGitHub
+        | RowState::Reviewed { .. }
+        | RowState::AllRead { .. }
+        | RowState::Ready { .. } => Action::Continue,
     }
 }
 
@@ -117,9 +158,11 @@ mod tests {
 
     use serde_json::{Value, json};
 
+    use std::path::PathBuf;
+
     use super::{Action, ReadProgress, RowState, action, row_state};
-    use crate::runs::{Run, RunStatus, StepState};
-    use crate::schema::{ErrorCode, HomeRow};
+    use crate::runs::{Run, RunKind, RunStatus, StepState, WAITING};
+    use crate::schema::{ErrorCode, HomeRow, ReviewVerdict};
 
     const GUIDE_HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const MOVED_HEAD: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -188,21 +231,64 @@ mod tests {
         run
     }
 
+    fn update(status: RunStatus, started: Instant) -> Run {
+        let mut run = run(status, started);
+        run.kind = RunKind::Refresh {
+            guide_dir: PathBuf::from("/guides/github/acme__widgets/pr-7").join(GUIDE_HEAD),
+            agent: true,
+        };
+        run
+    }
+
     fn failed() -> RunStatus {
+        failed_with(ErrorCode::Agent, "agent stopped after 40 turns")
+    }
+
+    fn failed_with(code: ErrorCode, message: &str) -> RunStatus {
         RunStatus::Failed {
-            code: ErrorCode::Agent,
-            message: "agent stopped after 40 turns".into(),
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn gone() -> RunStatus {
+        failed_with(
+            ErrorCode::SessionGone,
+            "the session that wrote this guide is gone",
+        )
+    }
+
+    fn progress(read: usize, total: usize) -> ReadProgress {
+        ReadProgress {
+            read,
+            total,
+            drafts: 0,
+            changed_read: None,
         }
     }
 
     const HALF: ReadProgress = ReadProgress {
         read: 12,
         total: 34,
+        drafts: 0,
+        changed_read: None,
     };
     const ALL: ReadProgress = ReadProgress {
         read: 22,
         total: 22,
+        drafts: 3,
+        changed_read: None,
     };
+
+    fn reviewed(row: &mut HomeRow) {
+        let mut guide = serde_json::to_value(row.guide.take().unwrap()).unwrap();
+        guide["review"] = json!({
+            "verdict": "approve",
+            "at": "2026-12-01T21:40:00Z",
+            "url": "https://github.com/acme/widgets/pull/7#pullrequestreview-1"
+        });
+        row.guide = Some(serde_json::from_value(guide).unwrap());
+    }
 
     #[test]
     fn a_queued_run_wins_over_a_guide_whose_head_moved() {
@@ -217,10 +303,42 @@ mod tests {
                 step: 4,
                 label: "Writing the guide",
                 elapsed: Duration::from_secs(80),
-                queued: true
+                queued: true,
+                update: false,
+                waiting: false,
             }
         );
         assert_eq!(action(&state), Action::Cancel);
+    }
+
+    #[test]
+    fn an_update_reads_its_own_step_and_waits_out_a_question() {
+        let now = Instant::now();
+        let queued = update(RunStatus::Queued, now);
+        let mut waiting = update(RunStatus::Queued, now);
+        waiting.waiting = true;
+
+        let rewriting = row_state(&moved(json!(2)), None, Some(&queued), now);
+        let behind = row_state(&moved(json!(2)), None, Some(&waiting), now);
+
+        assert!(matches!(
+            rewriting,
+            RowState::Generating {
+                label: "Rewriting the sections that changed",
+                update: true,
+                waiting: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            behind,
+            RowState::Generating {
+                label: WAITING,
+                waiting: true,
+                ..
+            }
+        ));
+        assert_eq!(action(&behind), Action::Cancel);
     }
 
     #[test]
@@ -247,16 +365,22 @@ mod tests {
     #[test]
     fn a_moved_head_wins_over_a_guide_read_to_the_end() {
         let now = Instant::now();
+        let planned = ReadProgress {
+            changed_read: Some(9),
+            ..ALL
+        };
 
-        let counted = row_state(&moved(json!(2)), Some(&ALL), None, now);
-        let rebased = row_state(&moved(Value::Null), Some(&ALL), None, now);
-        let retry = row_state(&moved(json!(2)), None, Some(&run(failed(), now)), now);
+        let counted = row_state(&moved(json!(2)), Some(&planned), None, now);
+        let rebased = row_state(&moved(Value::Null), Some(&HALF), None, now);
+        let retry = row_state(&moved(json!(2)), None, Some(&update(failed(), now)), now);
 
         assert_eq!(
             counted,
             RowState::NewCommits {
                 commits: Some(2),
-                failed: None
+                changed_read: Some(9),
+                failed: None,
+                gone: false,
             }
         );
         assert_eq!(action(&counted), Action::UpdateGuide);
@@ -264,10 +388,28 @@ mod tests {
             rebased,
             RowState::NewCommits {
                 commits: None,
-                failed: None
+                changed_read: None,
+                failed: None,
+                gone: false,
             }
         );
         assert_eq!(action(&retry), Action::TryAgain);
+    }
+
+    #[test]
+    fn only_an_update_that_lost_its_session_offers_a_new_guide() {
+        let now = Instant::now();
+
+        let lost = row_state(&moved(json!(2)), None, Some(&update(gone(), now)), now);
+        let generation = row_state(&moved(json!(2)), None, Some(&run(gone(), now)), now);
+
+        assert!(matches!(lost, RowState::NewCommits { gone: true, .. }));
+        assert_eq!(action(&lost), Action::WriteNewGuide);
+        assert!(matches!(
+            generation,
+            RowState::NewCommits { gone: false, .. }
+        ));
+        assert_eq!(action(&generation), Action::TryAgain);
     }
 
     #[test]
@@ -279,7 +421,8 @@ mod tests {
         assert_eq!(
             state,
             RowState::Ready {
-                progress: Some(HALF)
+                progress: Some(HALF),
+                reviewed: false,
             }
         );
     }
@@ -295,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pr_or_branch_never_read_from_github_shows_its_guide_as_usual() {
+    fn a_pr_read_to_the_end_offers_submit_review_and_a_branch_only_continue() {
         let unread = row(json!({ "state": "unchecked", "headSha": null, "lists": [] }));
         let branch = row(json!({
             "id": "local/acme__widgets/range-feature",
@@ -307,15 +450,55 @@ mod tests {
         }));
 
         let pr = row_state(&unread, Some(&ALL), None, Instant::now());
-        let range = row_state(&branch, Some(&HALF), None, Instant::now());
+        let range = row_state(&branch, Some(&ALL), None, Instant::now());
+        let half = row_state(&branch, Some(&HALF), None, Instant::now());
 
-        assert_eq!(pr, RowState::AllRead { total: 22 });
         assert_eq!(
-            range,
-            RowState::Ready {
-                progress: Some(HALF)
+            pr,
+            RowState::AllRead {
+                total: 22,
+                drafts: 3,
+                submit: true
             }
         );
+        assert_eq!(action(&pr), Action::SubmitReview);
+        assert_eq!(
+            range,
+            RowState::AllRead {
+                total: 22,
+                drafts: 3,
+                submit: false
+            }
+        );
+        assert_eq!(action(&range), Action::Continue);
+        assert_eq!(
+            half,
+            RowState::Ready {
+                progress: Some(HALF),
+                reviewed: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_posted_review_shows_once_every_line_is_read() {
+        let now = Instant::now();
+        let mut listed = row(json!({}));
+        reviewed(&mut listed);
+
+        let all = row_state(&listed, Some(&ALL), None, now);
+        let part = row_state(&listed, Some(&progress(21, 22)), None, now);
+
+        assert!(matches!(
+            all,
+            RowState::Reviewed {
+                total: 22,
+                verdict: ReviewVerdict::Approve,
+                ..
+            }
+        ));
+        assert_eq!(action(&all), Action::Continue);
+        assert!(matches!(part, RowState::Ready { reviewed: true, .. }));
     }
 
     #[test]
@@ -327,15 +510,21 @@ mod tests {
         let half = row_state(&listed, Some(&HALF), None, now);
         let unknown = row_state(&listed, None, None, now);
 
-        assert_eq!(all, RowState::AllRead { total: 22 });
-        assert_eq!(action(&all), Action::Continue);
+        assert!(matches!(all, RowState::AllRead { total: 22, .. }));
         assert_eq!(
             half,
             RowState::Ready {
-                progress: Some(HALF)
+                progress: Some(HALF),
+                reviewed: false,
             }
         );
         assert_eq!(action(&half), Action::Continue);
-        assert_eq!(unknown, RowState::Ready { progress: None });
+        assert_eq!(
+            unknown,
+            RowState::Ready {
+                progress: None,
+                reviewed: false,
+            }
+        );
     }
 }

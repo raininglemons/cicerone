@@ -8,16 +8,65 @@ use rune::{Align, Color, Cursor, Cx, El, GrowthSpec, ScrollSpec, TextStyle, col,
 use rune_kit::{Checkbox, Kit, ScrollBar, Select, SelectAppearance, TextInput};
 
 use crate::components::{TabItem, banner, link, tabs, title_bar};
-use crate::home::{Action, Fetch, Home, RowId, RowState, Tab, action, key_id, row_state};
+use crate::home::{Action, Fetch, Group, Home, RowId, RowState, Tab, action, key_id, row_state};
 use crate::keys;
 use crate::schema::{
-    AgentChoice, ChangeSource, HomeRow, HomeRowState, ListStatus, ListStatusProblemCode,
-    ToolReportName,
+    AgentChoice, ChangeSource, ChecksState, HomeRow, HomeRowState, ListStatus,
+    ListStatusProblemCode, ReviewVerdict, ToolReportName,
 };
 use crate::state::State;
 
 const TABS: [Tab; 4] = [Tab::ReviewRequested, Tab::Mine, Tab::Watched, Tab::Guides];
 const ROW_HEIGHT: f32 = 72.0;
+const GROUP_HEIGHT: f32 = 32.0;
+const RADIUS: f32 = 10.0;
+
+/// One line of the list: a group's header, or a row with where it sits in its group's card.
+enum Item {
+    Group(Group, usize),
+    Row { id: String, first: bool, last: bool },
+}
+
+impl Item {
+    fn key(&self) -> String {
+        match self {
+            Item::Group(group, _) => group.key().to_owned(),
+            Item::Row { id, .. } => row_key(id),
+        }
+    }
+
+    fn height(&self) -> f32 {
+        match self {
+            Item::Group(..) => GROUP_HEIGHT,
+            Item::Row { .. } => ROW_HEIGHT,
+        }
+    }
+}
+
+fn items(rows: &[&HomeRow]) -> Vec<Item> {
+    let mut items = Vec::new();
+    let mut start = 0;
+    while start < rows.len() {
+        let group = Group::of(rows[start]);
+        let len = rows[start..]
+            .iter()
+            .take_while(|row| Group::of(row) == group)
+            .count();
+        items.push(Item::Group(group, len));
+        items.extend(
+            rows[start..start + len]
+                .iter()
+                .enumerate()
+                .map(|(i, row)| Item::Row {
+                    id: row.id.as_str().to_owned(),
+                    first: i == 0,
+                    last: i + 1 == len,
+                }),
+        );
+        start += len;
+    }
+    items
+}
 
 pub fn home(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
     let mut layer = Vec::new();
@@ -334,38 +383,36 @@ fn problem(home: &Home, k: &Kit) -> Option<El> {
 }
 
 fn list(s: &State, k: &Kit) -> El {
-    let ids: Rc<[String]> = s
-        .home
-        .visible()
-        .iter()
-        .map(|r| r.id.as_str().to_owned())
-        .collect();
-    if ids.is_empty() {
+    let items: Rc<[Item]> = items(&s.home.visible()).into();
+    if items.is_empty() {
         return empty(s, k);
     }
-    let (keys, kit, count) = (ids.clone(), Rc::new(k.clone()), ids.len());
+    let keys: Rc<[String]> = items.iter().map(Item::key).collect();
+    let height: f32 = items.iter().map(Item::height).sum();
+    let (kit, count, built) = (Rc::new(k.clone()), items.len(), items.clone());
     let rows = col()
         .key("rows")
         .w_full()
         .growth(GrowthSpec::default())
-        .virtual_rows_version(&*ids)
+        .virtual_rows_version(&*keys)
         .virtual_rows(
-            ids.len(),
+            count,
             ROW_HEIGHT,
-            move |_: &State, i| Cow::Owned(row_key(&keys[i])),
-            move |s: &State, i| pr_row(s, &RowId(ids[i].clone()), i == 0, &kit),
+            move |_: &State, i| Cow::Owned(keys[i].clone()),
+            move |s: &State, i| match &built[i] {
+                Item::Group(group, len) => group_header(*group, *len, &kit),
+                Item::Row { id, first, last } => {
+                    pr_row(s, &RowId(id.clone()), (*first, *last), &kit)
+                }
+            },
         );
     // Sized to its rows, so the note sits under them, and shrunk to scroll when they overflow.
     col()
         .key("list")
         .w_full()
-        .h(rows_height(count))
+        .h(height)
         .shrink()
         .min_h(0.0)
-        .fill(k.c.layer_02)
-        .border(1.0, k.c.border_muted)
-        .radius(10.0)
-        .clip_rounded(10.0)
         .child(
             col()
                 .w_full()
@@ -377,11 +424,38 @@ fn list(s: &State, k: &Kit) -> El {
         )
 }
 
-fn rows_height(count: usize) -> f32 {
-    count as f32 * ROW_HEIGHT + 2.0
+fn group_header(group: Group, len: usize, k: &Kit) -> El {
+    let caption = TextStyle {
+        tracking: 0.72,
+        ..k.ty.text_xsmall
+    };
+    row()
+        .w_full()
+        .h(GROUP_HEIGHT)
+        .px(2.0)
+        .pb(6.0)
+        .gap(6.0)
+        .items_end()
+        .child(
+            text(group.label().to_uppercase())
+                .key("label")
+                .font(caption)
+                .color(k.c.text_muted)
+                .single_line(),
+        )
+        .child(
+            text(len.to_string())
+                .key("count")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_faint)
+                .single_line(),
+        )
+        .role("heading")
+        .label(format!("{} {len}", group.label()))
 }
 
-fn pr_row(s: &State, id: &RowId, first: bool, k: &Kit) -> El {
+/// `edges` is whether the row is first and last in its group, whose card it draws its part of.
+fn pr_row(s: &State, id: &RowId, edges: (bool, bool), k: &Kit) -> El {
     let Some(row_data) = s.home.row(id) else {
         return el();
     };
@@ -418,7 +492,7 @@ fn pr_row(s: &State, id: &RowId, first: bool, k: &Kit) -> El {
         .child(meta(row_data, k));
     let status = col()
         .key("state")
-        .w(260.0)
+        .w(280.0)
         .gap(3.0)
         .child(
             text(look.state)
@@ -435,7 +509,18 @@ fn pr_row(s: &State, id: &RowId, first: bool, k: &Kit) -> El {
                 .color(look.detail_color)
                 .truncate()
                 .w_full()
+        }))
+        .children(look.problem.map(|problem| {
+            text(problem)
+                .key("state-problem")
+                .font(k.ty.text_xsmall)
+                .color(k.c.danger.fg)
+                .truncate()
+                .w_full()
         }));
+    let (first, last) = edges;
+    let top = if first { RADIUS } else { 0.0 };
+    let bottom = if last { RADIUS } else { 0.0 };
     row()
         .w_full()
         .h(ROW_HEIGHT)
@@ -443,14 +528,15 @@ fn pr_row(s: &State, id: &RowId, first: bool, k: &Kit) -> El {
         .px(18.0)
         .center_y()
         .fill(if selected { k.c.layer_03 } else { k.c.layer_02 })
+        .corners([top, top, bottom, bottom])
         .border_sides(
-            [if first { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0],
+            [1.0, 1.0, if last { 1.0 } else { 0.0 }, 1.0],
             k.c.border_muted,
         )
         .child(el().w(30.0).child(look.ring))
         .child(about)
         .child(status)
-        .child(row().w(128.0).justify_end().child(action_button))
+        .child(row().w(140.0).justify_end().child(action_button))
         .role("listitem")
         .focusable(false)
         .on_press(move |s: &mut State| s.home.selected = Some(pick.clone()))
@@ -462,24 +548,27 @@ struct Look {
     color: Color,
     detail: String,
     detail_color: Color,
+    problem: Option<String>,
 }
 
 fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
     let c = &k.c;
     let outline = |color: Color| ring(color, Color::TRANSPARENT);
-    let failure = |message: &str| {
-        let first = message.lines().next().unwrap_or_default();
-        format!("Last attempt failed: {first}")
-    };
+    let first_line = |message: &str| message.lines().next().unwrap_or_default().to_owned();
     let plain = |ring: El, state: String, color: Color, detail: String| Look {
         ring,
         state,
         color,
         detail,
         detail_color: c.text_muted,
+        problem: None,
     };
     match state {
-        RowState::Generating { queued: true, .. } => plain(
+        RowState::Generating {
+            queued: true,
+            waiting: false,
+            ..
+        } => plain(
             outline(c.text_faint).border_dash(4.0, 3.0),
             "Queued".to_owned(),
             c.text_weak,
@@ -489,10 +578,15 @@ fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
             step,
             label,
             elapsed,
+            update,
             ..
         } => plain(
             outline(c.border_active),
-            format!("Generating · {}", lower_first(label)),
+            format!(
+                "{} · {}",
+                if *update { "Updating" } else { "Generating" },
+                lower_first(label)
+            ),
             c.info.fg,
             format!("step {step} of 6 · {}", duration(*elapsed)),
         ),
@@ -510,22 +604,40 @@ fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
                 outline(c.danger.icon),
                 "No guide yet".to_owned(),
                 c.text_weak,
-                failure(message),
+                format!("Last attempt failed: {}", first_line(message)),
             )
         },
-        RowState::NewCommits { commits, failed } => {
-            let (detail, detail_color) = match (failed, commits) {
-                (Some(message), _) => (failure(message), c.danger.fg),
-                (None, Some(1)) => ("1 commit".to_owned(), c.text_muted),
-                (None, Some(n)) => (format!("{n} commits"), c.text_muted),
-                (None, None) => ("The head changed".to_owned(), c.text_muted),
+        RowState::NewCommits {
+            commits,
+            changed_read,
+            failed,
+            gone,
+        } => {
+            let mut detail = match commits {
+                Some(1) => "1 commit".to_owned(),
+                Some(n) => format!("{n} commits"),
+                None => "The head changed".to_owned(),
+            };
+            match changed_read {
+                Some(0) => detail.push_str(" · none of your read lines changed"),
+                Some(n) => detail.push_str(&format!(" · {n} of your read lines changed")),
+                None => {}
+            }
+            let problem = match (gone, failed) {
+                (true, _) => Some("The guide’s session is gone".to_owned()),
+                (false, Some(message)) => {
+                    Some(format!("Last update failed: {}", first_line(message)))
+                }
+                (false, None) => None,
             };
             Look {
-                ring: outline(c.warning.icon),
-                state: "New commits since your guide".to_owned(),
-                color: c.warning.fg,
-                detail,
-                detail_color,
+                problem,
+                ..plain(
+                    outline(c.warning.icon),
+                    "New commits since your guide".to_owned(),
+                    c.warning.fg,
+                    detail,
+                )
             }
         }
         RowState::NotOnGitHub => plain(
@@ -534,24 +646,67 @@ fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
             c.text_muted,
             "PR not found; the guide still opens".to_owned(),
         ),
-        RowState::AllRead { total } => plain(
+        RowState::Reviewed { total, verdict, at } => plain(
             ring(c.success.icon, c.success.icon),
-            "Read · review not submitted".to_owned(),
+            format!("Reviewed · {}", verdict_label(*verdict)),
             c.success.fg,
-            format!("{total} / {total} read"),
+            format!(
+                "{total} / {total} read · posted {}",
+                posted(*at, Utc::now())
+            ),
         ),
-        RowState::Ready { progress } => {
+        RowState::AllRead {
+            total,
+            drafts,
+            submit,
+        } => plain(
+            ring(c.success.icon, c.success.icon),
+            if *submit {
+                "Read · review not submitted"
+            } else {
+                "Read"
+            }
+            .to_owned(),
+            c.success.fg,
+            with_drafts(format!("{total} / {total} read"), *drafts),
+        ),
+        RowState::Ready { progress, reviewed } => {
             let state = match progress {
                 Some(p) => format!("Guide ready · {} / {} read", p.read, p.total),
                 None => "Guide ready".to_owned(),
             };
-            plain(
-                outline(c.border_active),
-                state,
-                c.text_base,
-                guide_facts(row),
-            )
+            let mut detail = with_drafts(guide_facts(row), progress.map_or(0, |p| p.drafts));
+            if *reviewed {
+                detail.push_str(" · review posted");
+            }
+            plain(outline(c.border_active), state, c.text_base, detail)
         }
+    }
+}
+
+fn verdict_label(verdict: ReviewVerdict) -> &'static str {
+    match verdict {
+        ReviewVerdict::Approve => "approved",
+        ReviewVerdict::RequestChanges => "changes requested",
+        ReviewVerdict::Comment => "commented",
+    }
+}
+
+fn with_drafts(mut detail: String, drafts: usize) -> String {
+    match drafts {
+        0 => {}
+        1 => detail.push_str(" · 1 draft comment"),
+        n => detail.push_str(&format!(" · {n} draft comments")),
+    }
+    detail
+}
+
+fn posted(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let (at, now) = (at.with_timezone(&Local), now.with_timezone(&Local));
+    if at.date_naive() == now.date_naive() {
+        at.format("%H:%M").to_string()
+    } else {
+        at.format("%-d %b %H:%M").to_string()
     }
 }
 
@@ -635,6 +790,7 @@ fn meta(row_data: &HomeRow, k: &Kit) -> El {
         .min_w(0.0)
         .gap(4.0)
         .center_y()
+        .children(row_data.checks.map(|checks| checks_mark(checks, k)))
         .child(
             small(lead.join(" · "), k.c.text_muted)
                 .truncate()
@@ -657,6 +813,31 @@ fn meta(row_data: &HomeRow, k: &Kit) -> El {
                 .as_ref()
                 .map(|t| small(format!("· ticket {t}"), k.c.text_muted)),
         )
+        .children(
+            (row_data.conflicts == Some(true))
+                .then(|| small("· merge conflicts".to_owned(), k.c.text_muted).key("conflicts")),
+        )
+}
+
+fn checks_mark(checks: ChecksState, k: &Kit) -> El {
+    let (glyph, label, color, size) = match checks {
+        ChecksState::Passed => ("✓", "Checks passed", k.c.success.icon, 12.0),
+        ChecksState::Pending => ("●", "Checks pending", k.c.warning.icon, 10.0),
+        ChecksState::Failing => ("✕", "Checks failing", k.c.danger.icon, 12.0),
+    };
+    text(glyph)
+        .key("checks")
+        .font(TextStyle {
+            size,
+            weight: 600.0,
+            ..k.ty.text_xsmall
+        })
+        .color(color)
+        .single_line()
+        .mr(2.0)
+        .role("img")
+        .label(label)
+        .help(label)
 }
 
 fn empty(s: &State, k: &Kit) -> El {

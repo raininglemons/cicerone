@@ -477,7 +477,7 @@ impl Job {
 
 ### Groups (owner, 2026-12-02)
 
-Every tab's rows are grouped, in this order, first match wins; a group with no rows is omitted, and the tab's order holds inside a group.
+Every tab's rows are grouped by the rules below, first match wins in the table's order; the groups show as Mergeable, Open, Draft, then Merged and closed (`plans/MR4Groups.dc.html`). A group with no rows is omitted, the tab's order holds inside a group, and ↑ ↓ move through the rows in that displayed order, across groups. Each group is a header (its name in small grey capitals, then the number of rows it shows) over its own card of rows.
 
 | Group             | Rows                                                                                                                                |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -486,7 +486,7 @@ Every tab's rows are grouped, in this order, first match wins; a group with no r
 | Mergeable         | `checks` is `passed` and `conflicts` is `false`: every check passed and no merge conflicts. Approval is not required                |
 | Open              | Everything else: checks pending, failing or absent, conflicts, mergeability unknown, a 404 (`unknown`), `unchecked`, a branch guide |
 
-Each PR row shows a checks indicator first on its meta line: ✓ `passed`, ● `pending`, ✕ `failing`, none when `checks` is null. The core already gives null for a row that is not an open PR, so merged, closed and branch rows never show one. The data is `prs`' (§3.1 step 4); the grouping and the indicator are the app's (refresh-submit-architecture's RP5).
+Each PR row shows a checks indicator first on its meta line: ✓ `passed`, ● `pending`, ✕ `failing`, none when `checks` is null, named "Checks passed", "Checks pending" or "Checks failing" for assistive technology and as its tooltip. A row with `conflicts` true ends its meta line with "· merge conflicts". The core already gives null for a row that is not an open PR, so merged, closed and branch rows never show one. The data is `prs`' (§3.1 step 4); the grouping and the indicator are the app's (refresh-submit-architecture's RP5).
 
 ## 8. Data flow
 

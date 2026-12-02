@@ -2,7 +2,7 @@ mod progress;
 mod row_state;
 mod target;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
@@ -12,13 +12,13 @@ use rune::{TextEdit, Tx, Waker};
 pub use row_state::{Action, RowState, action, row_state};
 pub use target::parse_target;
 
-use crate::plans::Plans;
+use crate::plans::{PlanState, Plans};
 use crate::process::{Answer, Cicerone, Job};
 use crate::schema::{
-    AgentChoice, ChangeSource, Config, ConfigReport, HomeData, HomeRow, HomeRowListsItem,
-    HomeRowState,
+    AgentChoice, ChangeSource, ChecksState, Config, ConfigReport, HomeData, HomeRow,
+    HomeRowListsItem, HomeRowState,
 };
-use progress::{Progress, read_progress};
+use progress::{Counted, Unplanned, read_progress};
 
 const STALE_AFTER: f64 = 300.0;
 const CACHED: &[&str] = &["prs", "--json", "--cached"];
@@ -62,6 +62,48 @@ fn is_completed(row: &HomeRow) -> bool {
     matches!(row.state, HomeRowState::Merged | HomeRowState::Closed)
 }
 
+/// A tab's groups, declared in the order they are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Group {
+    Mergeable,
+    Open,
+    Draft,
+    Completed,
+}
+
+impl Group {
+    /// First match wins, which is not the order the groups are shown in.
+    pub fn of(row: &HomeRow) -> Group {
+        if is_completed(row) {
+            Group::Completed
+        } else if row.is_draft {
+            Group::Draft
+        } else if row.checks == Some(ChecksState::Passed) && row.conflicts == Some(false) {
+            Group::Mergeable
+        } else {
+            Group::Open
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Mergeable => "Mergeable",
+            Group::Open => "Open",
+            Group::Draft => "Draft",
+            Group::Completed => "Merged and closed",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Group::Mergeable => "group-mergeable",
+            Group::Open => "group-open",
+            Group::Draft => "group-draft",
+            Group::Completed => "group-completed",
+        }
+    }
+}
+
 /// Both `prs` runs, `--cached` and the fetch, share this one slot so they never overlap.
 #[derive(Default)]
 pub enum Fetch {
@@ -71,10 +113,13 @@ pub enum Fetch {
     Failed(String),
 }
 
+/// `changed_read`: of the read lines, how many the new head's plan dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadProgress {
     pub read: usize,
     pub total: usize,
+    pub drafts: usize,
+    pub changed_read: Option<usize>,
 }
 
 #[derive(Default)]
@@ -99,14 +144,18 @@ pub struct Home {
     wants_cached: bool,
     wants_fetch: bool,
     fetch_started: Option<f64>,
-    counting: Option<Receiver<Progress>>,
+    counting: Option<Receiver<Counted>>,
+    unplanned: Vec<Unplanned>,
+    asked: BTreeSet<(PathBuf, String)>,
 }
 
 impl Home {
+    /// The rows shown, group by group, so ↑ and ↓ move in the order the eye reads them.
     pub fn visible(&self) -> Vec<&HomeRow> {
         let needle = self.filter.text.trim().to_lowercase();
         let mut rows = self.unfiltered();
         rows.retain(|row| matches(row, &needle));
+        rows.sort_by_key(|row| Group::of(row));
         rows
     }
 
@@ -163,9 +212,29 @@ impl Home {
         }
     }
 
-    /// The guide directories of the rows whose new commits want a `refresh --plan`.
-    pub fn wanted_plans(&mut self, _plans: &Plans) -> Vec<PathBuf> {
-        Vec::new()
+    /// The guide directories of the rows whose new commits want a `refresh --plan`, once per head.
+    pub fn wanted_plans(&mut self, plans: &Plans) -> Vec<PathBuf> {
+        if self.unplanned.is_empty() {
+            return Vec::new();
+        }
+        let shown: Vec<String> = self
+            .visible()
+            .iter()
+            .map(|row| row.id.as_str().to_owned())
+            .collect();
+        let at = |id: &RowId| shown.iter().position(|s| *s == id.0).unwrap_or(usize::MAX);
+        let mut unplanned = std::mem::take(&mut self.unplanned);
+        unplanned.sort_by_key(|u| at(&u.id));
+        let mut wanted = Vec::new();
+        for u in unplanned {
+            let change = u.guide_dir.parent().unwrap_or(&u.guide_dir);
+            if matches!(plans.get(change), Some(PlanState::Checking(_))) {
+                self.unplanned.push(u);
+            } else if self.asked.insert((u.guide_dir.clone(), u.head)) {
+                wanted.push(u.guide_dir);
+            }
+        }
+        wanted
     }
 
     /// A plan arrived, which changes how many read lines a row's new commits touch.
@@ -282,8 +351,9 @@ impl Home {
             return false;
         };
         match counting.try_recv() {
-            Ok(progress) => {
-                self.progress = progress;
+            Ok(counted) => {
+                self.progress = counted.progress;
+                self.unplanned = counted.unplanned;
                 self.counting = None;
                 true
             }
@@ -323,8 +393,8 @@ fn preselect(config: &Config) -> usize {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{Home, Tab};
-    use crate::schema::HomeData;
+    use super::{Group, Home, Tab};
+    use crate::schema::{HomeData, HomeRow};
 
     fn guide_row(id: &str, state: &str, source: Value) -> Value {
         json!({
@@ -345,6 +415,29 @@ mod tests {
         let url = format!("https://github.com/acme/tools/pull/{number}");
         let source = json!({ "kind": "pr", "host": "github", "repo": "acme/tools", "number": number, "url": url });
         guide_row(&format!("github/acme__tools/pr-{number}"), state, source)
+    }
+
+    fn open_pr(number: u64, draft: bool, checks: Value, conflicts: Value) -> Value {
+        let mut row = pr(number, "open");
+        row["isDraft"] = draft.into();
+        row["checks"] = checks;
+        row["conflicts"] = conflicts;
+        row
+    }
+
+    fn home_of(rows: Vec<Value>) -> Home {
+        let status = json!({ "fetchedAt": null, "problem": null });
+        let data = json!({
+            "rows": rows,
+            "lists": { "review-requested": status, "mine": status, "watched": status },
+            "watchedRepos": []
+        });
+        Home {
+            data: Some(serde_json::from_value(data).unwrap()),
+            tab: Tab::Guides,
+            show_completed: true,
+            ..Home::default()
+        }
     }
 
     fn home() -> Home {
@@ -388,5 +481,52 @@ mod tests {
         assert_eq!(ids(&home).len(), 6);
         assert_eq!(home.count(Tab::Guides), 4, "the count ignores the toggle");
         assert_eq!(home.hidden(), 0);
+    }
+
+    #[test]
+    fn the_first_rule_that_matches_names_the_group() {
+        let row = |value: Value| serde_json::from_value::<HomeRow>(value).unwrap();
+        let mut merged_draft = open_pr(1, true, json!("passed"), json!(false));
+        merged_draft["state"] = "merged".into();
+
+        assert_eq!(Group::of(&row(merged_draft)), Group::Completed);
+        let draft = open_pr(2, true, json!("passed"), json!(false));
+        assert_eq!(Group::of(&row(draft)), Group::Draft);
+        let clean = open_pr(3, false, json!("passed"), json!(false));
+        assert_eq!(Group::of(&row(clean)), Group::Mergeable);
+        for (checks, conflicts) in [
+            (json!("passed"), json!(true)),
+            (json!("passed"), Value::Null),
+            (json!("pending"), json!(false)),
+            (json!("failing"), json!(false)),
+            (Value::Null, json!(false)),
+        ] {
+            let open = row(open_pr(4, false, checks.clone(), conflicts.clone()));
+            assert_eq!(Group::of(&open), Group::Open, "{checks} {conflicts}");
+        }
+    }
+
+    #[test]
+    fn rows_show_group_by_group_in_the_tab_order_within_each() {
+        let home = home_of(vec![
+            pr(1, "closed"),
+            open_pr(2, true, Value::Null, Value::Null),
+            open_pr(3, false, json!("failing"), json!(false)),
+            open_pr(4, false, json!("passed"), json!(false)),
+            open_pr(5, false, json!("pending"), json!(false)),
+            open_pr(6, false, json!("passed"), json!(false)),
+        ]);
+
+        let numbers: Vec<&str> = ids(&home)
+            .iter()
+            .map(|id| id.rsplit('-').next().unwrap())
+            .collect();
+
+        assert_eq!(numbers, ["4", "6", "3", "5", "2", "1"]);
+        assert_eq!(
+            home.count(Tab::Guides),
+            5,
+            "grouping leaves the count alone"
+        );
     }
 }
