@@ -451,8 +451,14 @@ Rows 45–48 were run as one scratch build with each break behind an environment
 | 71 | Progress's subtitle names the picker's agent, not the run's (as before `Run.agent`) | H8: "the run's own agent" reads codex | — |
 | 72 | Setup never replaces Home at launch | H10: `setup-row-gh` never shows | H9 |
 | 73 | `State::open_setup` does not check again (Home's status link as P5 left it) | H10: "a fresh check" | — |
+| 74 | `parse_target` keeps owner and repo as typed | unit: `Acme/Widgets.JS#41`; H8: `title` (Progress for a new row instead) | — |
+| 75 | Home's setup status reads only `Setup::report` (amber only for a report that is not ready) | H13: "Checking setup…" | — |
+| 76 | the config path shows only from `Home::config` | H14: `config-path` never shows | — |
+| 77 | a run that ends `Done` on its Progress screen leaves the row's toast | H5: #11's failed toast still shows | — |
 
 Rows 49–73 (M3b) were run as one scratch build with each break behind an environment switch (`CICERONE_BREAK`), H1–H12 run once per switch (the whole suite for 52, under which all 38 M3 tests fail too), then the switches removed. "Also fails" names H tests. Row 51 first passed H1, H8, H9, H10 and H11, because a key holding `/` splits the same way on both sides of a selector; `row_ids` now refuses such a key.
+
+Rows 74–77 (fixes from the M3b review) were run the same way, one scratch build with `CICERONE_BREAK` switches, the lib unit tests and the whole app suite once per switch; each failed only the tests named, then the switches were removed.
 
 ### Reference PNGs
 

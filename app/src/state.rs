@@ -218,6 +218,7 @@ impl State {
             Outcome::Done { guide_dir } => {
                 self.home.rejoin(&self.cicerone, &self.waker);
                 if watching {
+                    self.toasts.take(&finished.id);
                     let dir = guide_dir.clone();
                     self.open_guide(&dir, tx);
                 } else {

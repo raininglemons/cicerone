@@ -162,7 +162,7 @@ fn setup_status(s: &State, k: &Kit) -> El {
     });
     let report = s.setup.report.as_ref();
     let (dot, label, color) = match report {
-        _ if signed_out || report.is_some_and(|r| !r.ready) => (
+        _ if signed_out || s.setup.ready() == Some(false) => (
             Some(k.c.warning.icon),
             "Setup needs attention".to_owned(),
             k.c.warning.fg,
@@ -681,10 +681,7 @@ fn empty(s: &State, k: &Kit) -> El {
             "Your open PRs show here, so you can read an agent’s PR before asking anyone to review it.".to_owned(),
         ),
         Tab::Watched if watched_repos(home).is_empty() => {
-            let config = home.config.as_ref().map_or_else(
-                || cicerone_home(s).join("config.json"),
-                |c| PathBuf::from(c.path.as_str()),
-            );
+            let config = config_path(s);
             edit = Some(
                 button("Edit config", false, k)
                     .key("empty-edit")
@@ -768,24 +765,19 @@ fn about(s: &State, k: &Kit) -> El {
                 .key("watched-edit"),
         )
         .child(note(").".to_owned()).single_line());
-    let config_path = s
-        .home
-        .config
-        .as_ref()
-        .filter(|_| s.home.show_config_path)
-        .map(|c| {
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(note("Edit this file, then Refresh:".to_owned()).single_line())
-                .child(
-                    text(c.path.as_str())
-                        .key("config-path")
-                        .font(k.ty.mono)
-                        .color(k.c.text_base)
-                        .selectable(true),
-                )
-        });
+    let path_note = s.home.show_config_path.then(|| {
+        row()
+            .gap(6.0)
+            .center_y()
+            .child(note("Edit this file, then Refresh:".to_owned()).single_line())
+            .child(
+                text(config_path(s).display().to_string())
+                    .key("config-path")
+                    .font(k.ty.mono)
+                    .color(k.c.text_base)
+                    .selectable(true),
+            )
+    });
     col()
         .w_full()
         .gap(4.0)
@@ -800,7 +792,7 @@ fn about(s: &State, k: &Kit) -> El {
             .wrap()
             .w_full(),
         )
-        .children(config_path)
+        .children(path_note)
 }
 
 fn watched_repos(home: &Home) -> Vec<String> {
@@ -814,6 +806,14 @@ fn watched_repos(home: &Home) -> Vec<String> {
             .collect(),
         (None, None) => Vec::new(),
     }
+}
+
+/// The core's answer when it has given one; while config.json is invalid it gives none.
+fn config_path(s: &State) -> PathBuf {
+    s.home.config.as_ref().map_or_else(
+        || cicerone_home(s).join("config.json"),
+        |c| PathBuf::from(c.path.as_str()),
+    )
 }
 
 /// The CICERONE_HOME every `cicerone` gets: the last one in its environment wins.

@@ -2,7 +2,7 @@ use super::RowId;
 
 const GITHUB: &str = "https://github.com/";
 
-/// `https://github.com/<o>/<r>/pull/<n>[/…]` or `<o>/<r>#<n>`: the row id and the canonical URL.
+/// `https://github.com/<o>/<r>/pull/<n>[/…]` or `<o>/<r>#<n>`: the row id and canonical URL, lower-cased as GitHub ignores case.
 pub fn parse_target(text: &str) -> Option<(RowId, String)> {
     let text = text.trim();
     let (owner, repo, number) = match text.strip_prefix(GITHUB) {
@@ -13,6 +13,7 @@ pub fn parse_target(text: &str) -> Option<(RowId, String)> {
         return None;
     }
     let number = number.parse::<u64>().ok().filter(|&n| n > 0)?;
+    let (owner, repo) = (owner.to_ascii_lowercase(), repo.to_ascii_lowercase());
     Some((
         RowId(format!("{owner}__{repo}/pr-{number}")),
         format!("{GITHUB}{owner}/{repo}/pull/{number}"),
@@ -83,6 +84,15 @@ mod tests {
     fn the_short_form_gives_the_same_row_and_url() {
         assert_eq!(parsed("acme/widgets.js#41"), widgets(41));
         assert_eq!(parsed("acme/widgets.js#041"), widgets(41));
+    }
+
+    #[test]
+    fn owner_and_repo_are_lower_cased_as_github_ignores_their_case() {
+        assert_eq!(parsed("Acme/Widgets.JS#41"), widgets(41));
+        assert_eq!(
+            parsed("https://github.com/ACME/widgets.js/pull/41"),
+            widgets(41)
+        );
     }
 
     #[test]

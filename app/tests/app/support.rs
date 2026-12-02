@@ -136,6 +136,10 @@ impl HomeFixture {
     }
 
     pub fn launch_with(&self, source: Source) -> Rt {
+        self.launch_as(source, home_written().cicerone.clone())
+    }
+
+    pub fn launch_as(&self, source: Source, bin: PathBuf) -> Rt {
         let env = [
             ("FAKE_LOG", &self.log),
             ("FAKE_VARS", &self.vars),
@@ -145,7 +149,7 @@ impl HomeFixture {
             source,
             home: self.home.clone(),
             cicerone: Cicerone {
-                bin: home_written().cicerone.clone(),
+                bin,
                 env: env
                     .iter()
                     .map(|(k, v)| (k.into(), v.as_os_str().to_owned()))

@@ -143,6 +143,24 @@ fn a_signed_out_gh_keeps_the_cached_list_and_says_why() {
 }
 
 #[test]
+fn edit_names_an_invalid_config_json() {
+    let home = home_fixture("edit_names_an_invalid_config_json", "home");
+    let config = home.home.join("config.json");
+    fs::write(&config, "{").unwrap();
+    let mut rt = home.launch();
+    wait_for(&mut rt, "the config problem", |rt| {
+        if is_shown(rt, "continue") {
+            tap(rt, "continue");
+        }
+        is_shown(rt, "problem-edit")
+    });
+
+    tap(&mut rt, "problem-edit");
+    wait_shown(&mut rt, "config-path");
+    assert_eq!(text(&rt, "config-path"), config.display().to_string());
+}
+
+#[test]
 fn the_filter_and_the_keys_choose_a_row() {
     let home = home_fixture("the_filter_and_the_keys_choose_a_row", "home");
     let mut rt = home.launch();

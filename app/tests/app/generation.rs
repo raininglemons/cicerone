@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use cicerone_app::runs::STEP_LABELS;
+use cicerone_app::home::RowId;
+use cicerone_app::runs::{Finished, Outcome, STEP_LABELS};
 
 use crate::home::{PR7_TITLE, PR9, PR11, wait_for_rows};
 use crate::support::{
@@ -11,6 +12,7 @@ use crate::support::{
 };
 
 const PR9_TITLE: &str = "#9 Draft: retry budget for the sync worker";
+const PR11_TITLE: &str = "#11 Document the fixture repositories";
 
 fn launch_on_watched(home: &HomeFixture) -> Rt {
     let mut rt = home.launch();
@@ -97,8 +99,28 @@ fn a_finished_generation_shows_a_toast_that_opens_the_guide() {
         text(&rt, toast)
     );
     tap(&mut rt, toast);
-
     assert_eq!(text(&rt, "title"), PR9_TITLE);
+
+    let failed = Finished {
+        id: RowId(PR11.to_owned()),
+        title: PR11_TITLE.to_owned(),
+        outcome: Outcome::Failed,
+    };
+    with_state(&mut rt, |s| s.toasts.push(&failed));
+    tap(&mut rt, "all-prs");
+    with_state(&mut rt, |s| {
+        s.home
+            .paste
+            .replace_text("raininglemons/cicerone#11".to_owned())
+    });
+    tap_now(&mut rt, "open");
+    wait_for(&mut rt, "#11's guide", |rt| {
+        is_shown(rt, "title") && text(rt, "title") == PR11_TITLE
+    });
+    assert!(
+        !is_shown(&rt, "toast-raininglemons__cicerone:pr-11"),
+        "the success clears #11's failed toast"
+    );
 }
 
 #[test]
@@ -188,7 +210,7 @@ fn pasting_a_pr_opens_its_guide_or_starts_one() {
     assert!(is_shown(&rt, "pr-input-error"));
     assert_eq!(home.calls().len(), calls, "nothing ran");
 
-    paste(&mut rt, "raininglemons/cicerone#7");
+    paste(&mut rt, "Raininglemons/Cicerone#7");
     tap(&mut rt, "open");
     assert_eq!(text(&rt, "title"), PR7_TITLE);
 
@@ -199,10 +221,7 @@ fn pasting_a_pr_opens_its_guide_or_starts_one() {
         element_in(&rt, "progress-step-1", "now").is_some(),
         "step 1 is current"
     );
-    assert_eq!(
-        text(&rt, "progress-title"),
-        "#11 Document the fixture repositories"
-    );
+    assert_eq!(text(&rt, "progress-title"), PR11_TITLE);
     let subtitle = text(&rt, "progress-subtitle");
     assert!(holds(&subtitle, "claude · opus"), "{subtitle:?}");
 
