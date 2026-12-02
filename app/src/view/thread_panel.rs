@@ -3,7 +3,7 @@ use rune_kit::{IconButton, IconButtonVariant, Kit, Markdown, MarkdownStyle, Text
 
 use super::reader::numbered;
 use crate::asks::{Ask, AskStatus, MAX_REQUEST, request_line};
-use crate::guide::threads::{Reply, exchanges};
+use crate::guide::threads::{Reply, exchanges, is_saved};
 use crate::schema::{ChangeSource, ErrorCode, LineSpan, LineSpanSide, Thread};
 use crate::state::{COMPOSER, Panel, Review, State};
 
@@ -174,7 +174,11 @@ fn messages(
                 body
             }
             Reply::Queued => activity_line("Queued behind another question", k),
-            Reply::Unanswered => no_answer(stopped && n == last, n == last, k),
+            Reply::Unanswered => {
+                let kept = stopped && n == last;
+                let why = kept.then(|| where_kept(review, thread, question));
+                no_answer(why, n == last, k)
+            }
             Reply::Failed(message) => failed(review, thread, ask, message, k),
         };
         exchange = exchange.child(reply);
@@ -251,15 +255,24 @@ fn activity_line(what: &str, k: &Kit) -> El {
         )
 }
 
-fn no_answer(stopped: bool, last: bool, k: &Kit) -> El {
-    let head = if stopped {
+fn where_kept(review: &Review, thread: Option<&Thread>, question: &str) -> &'static str {
+    if is_saved(thread, question) {
+        "The partial answer was not kept. Your question is saved."
+    } else if review.composer.text.trim() == question {
+        "Your question is back in the box below."
+    } else {
+        "Your question was not saved."
+    }
+}
+
+fn no_answer(stopped: Option<&str>, last: bool, k: &Kit) -> El {
+    let head = if stopped.is_some() {
         "No answer · you stopped it"
     } else {
         "No answer"
     };
     let mut note = note(head, k.c.text_muted, k.c.layer_02, k.c.border_strong, k).key("no-answer");
-    if stopped {
-        let why = "The partial answer was not kept. Your question is saved.";
+    if let Some(why) = stopped {
         note = note.child(prose(why.to_owned(), k.c.text_weak, k));
     }
     if last {

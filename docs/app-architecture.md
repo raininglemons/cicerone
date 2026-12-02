@@ -492,6 +492,15 @@ Rows 74–77 (fixes from the M3b review) were run the same way, one scratch buil
 
 Rows 78–94 (M4) were run as one scratch build with `CICERONE_BREAK` switches, the whole app suite once per switch, then the switches removed; each failed only the tests named. Q1–Q13 are `tests/app/ask.rs` (qa-architecture §8); P1 is `thread_panel::an_answers_table_and_diff_draw_in_the_panel_and_scroll_sideways`. Q1 passed under 78 until it also selected in a two-fragment section: `auth-client-call-site` has one fragment. Q9 passed under 87 until it checked the run's `force`: the log gains a claude start without `--force` too.
 
+| 101 | the card's Cancel calls `asks.cancel` itself, skipping `State::stop`'s restore | Q14: the composer is empty after Cancel on a queued first question | — |
+| 102 | a stopped question always reads "Your question is saved." | Q15: `no-answer` lacks "back in the box" after Stop before the session | — |
+| 103 | `ended` restores the question only when there is no thread file | Q15: the stopped follow-up's `no-answer` reads "not saved", the composer is empty | — |
+| 104 | the core skips writing the question at session start (scratch, `core/src/commands/ask.ts`) | Q3: roles `[]` while it streams, not `["user"]` | Q4 (no saved question to wait for) |
+| 105 | `call_log` parses every line, the torn last one too | a scratch test over a log ending mid-line panics in `serde_json` | — |
+| 106 | `ask`'s argv passes `--section <id>` as two entries | unit `one_ask_runs_per_guide…`: argv `--section`, `-call-site` | — |
+
+Rows 101–106 (fixes from the M4 review) were one scratch build with `CICERONE_BREAK` switches, the `ask` tests (and the lib's `asks` tests for 106) once per switch, then the switches and the scratch test removed. Q14 is `cancel_on_a_queued_card_puts_its_question_back`, Q15 `a_question_stopped_before_its_session_is_back_in_the_composer`. Q3's earlier `all(user)` passed under 104 with no thread file at all.
+
 Rows 95–100 (amendment 34) were one scratch build with `CICERONE_BREAK` switches, test 39 run once per switch. Putting `.window_drag()` on the checkbox itself does not fail it: rune keeps a control's own press inside a drag band.
 
 ### Reference PNGs

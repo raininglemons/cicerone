@@ -58,6 +58,11 @@ pub fn load_thread(guide_dir: &Path, id: &str) -> Option<Thread> {
     read(&dir(guide_dir).join(format!("{id}.json"))).ok()
 }
 
+pub fn is_saved(thread: Option<&Thread>, question: &str) -> bool {
+    let last = thread.and_then(|t| t.messages.last());
+    last.is_some_and(|m| m.role == ThreadMessageRole::User && m.text.as_str() == question)
+}
+
 pub fn exchanges<'a, P>(
     thread: Option<&'a Thread>,
     ask: Option<&'a Ask<P>>,

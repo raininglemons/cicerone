@@ -281,6 +281,44 @@ fn stop_cancels_the_answer_and_keeps_the_question() {
     assert_eq!(roles(&guide, &id), ["user"]);
 }
 
+/// Stop pressed in the frame after sending lands before the core has started a session.
+fn stop_before_the_session(rt: &mut Rt, question: &str) {
+    let id = send(rt, question);
+    tap_now(rt, "stop");
+    wait_for(rt, "the ask to end", |rt| !is_live(rt, &id));
+    let shown = text(rt, "no-answer");
+    assert!(holds(&shown, "back in the box"), "{shown:?}");
+    assert!(!holds(&shown, "saved"), "{shown:?}");
+    let composer = with_state(rt, |s| s.review().composer.text.clone());
+    assert_eq!(composer, question, "the question is back in the composer");
+}
+
+#[test]
+fn a_question_stopped_before_its_session_is_back_in_the_composer() {
+    let home = home_fixture("a_question_stopped_before_its_session", "home");
+    let (mut rt, guide, file) = open_guide(&home);
+    select_lines(&mut rt, file, REQUEST.0, REQUEST.1);
+    tap(&mut rt, &format!("df{file}/inner/ask-lines"));
+    stop_before_the_session(&mut rt, QUESTION);
+    let id = panel_thread(&mut rt);
+    assert!(
+        thread_file(&guide, &id).is_none(),
+        "nothing reached a session"
+    );
+
+    tap(&mut rt, "send");
+    assert_eq!(panel_thread(&mut rt), id, "asked again on the same thread");
+    wait_answered(&mut rt, &guide, &id);
+    let follow_up = "Does anything still reconnect?";
+    stop_before_the_session(&mut rt, follow_up);
+    assert_eq!(roles(&guide, &id), ["user", "agent"]);
+    assert_eq!(
+        ask_calls(&home).len(),
+        1,
+        "no call for either stopped question"
+    );
+}
+
 #[test]
 fn threads_are_there_after_a_relaunch_and_a_follow_up_resumes() {
     let home = home_fixture("threads_are_there_after_a_relaunch", "home");

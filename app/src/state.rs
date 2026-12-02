@@ -13,7 +13,7 @@ use crate::Launch;
 use crate::asks::{Ask, AskDrain, AskStatus, Asks, MAX_REQUEST, ThreadKey, request_line};
 use crate::guide::context::{Expansion, FileContext, Step};
 use crate::guide::selection::{anchor, picked, range};
-use crate::guide::threads::{load_thread, load_threads};
+use crate::guide::threads::{is_saved, load_thread, load_threads};
 use crate::guide::{FragmentView, LoadError, Loaded, SectionRef, Source, load, locate};
 use crate::home::{Action, Home, RowId, action, parse_target, row_state};
 use crate::process::Cicerone;
@@ -436,15 +436,17 @@ impl State {
             if key.guide_dir != review.guide_dir {
                 continue;
             }
-            if let Some(thread) = load_thread(&key.guide_dir, &key.id) {
-                fresh |= review.threads.insert(key.id.clone(), thread).is_none();
-                continue;
-            }
+            let thread = load_thread(&key.guide_dir, &key.id);
+            let unsent = self
+                .asks
+                .get(key)
+                .filter(|a| !is_saved(thread.as_ref(), &a.question));
             let open = matches!(&review.panel, Some(Panel::Thread(id)) if *id == key.id);
-            if let (true, true, Some(ask)) =
-                (open, review.composer.text.is_empty(), self.asks.get(key))
-            {
+            if let (true, true, Some(ask)) = (open, review.composer.text.is_empty(), unsent) {
                 review.composer.replace_text(ask.question.clone());
+            }
+            if let Some(thread) = thread {
+                fresh |= review.threads.insert(key.id.clone(), thread).is_none();
             }
         }
         self.sync_asked(fresh);
