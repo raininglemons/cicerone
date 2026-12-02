@@ -1,15 +1,17 @@
 use std::time::Duration;
 
+use cicerone_app::plans::PlanState;
+use cicerone_app::state::{Phase, State};
 use rune::Key;
 use serde_json::Value;
 
 use crate::home::{PR7, TOOLS, mark_read, wait_for_rows};
 use crate::support::{
     Fixture, HomeFixture, Rt, fetched, holds, home_fixture, idle, is_disabled, is_shown,
-    open_section, press_key, row_action, row_ids, row_state, row_state_is, tap, tap_action, text,
-    type_text, wait_for, wait_shown, with_state,
+    open_section, press_cmd, press_key, quit, row_action, row_ids, row_state, row_state_is, settle,
+    tap, tap_action, text, type_text, wait_for, wait_shown, with_state,
 };
-use crate::update::{AUTH, SYNC_DRAFT, open_pr7, short, updated_pr7};
+use crate::update::{AUTH, SYNC_DRAFT, open_pr7, short, update, updated_pr7};
 
 const AUTH_DRAFT: &str = "d-00005e1f0003";
 
@@ -276,4 +278,52 @@ fn a_draft_whose_lines_changed_is_quoted_in_the_summary_once() {
     let file = saved_drafts(&mut rt, &new);
     let comments = file["comments"].as_array().unwrap();
     assert!(!comments.iter().any(|c| c["id"] == SYNC_DRAFT), "{file}");
+}
+
+#[test]
+fn a_plan_from_the_guide_before_the_update_does_not_block_the_post() {
+    let home = home_fixture("a_plan_from_the_guide_before_the_update", "home/moved");
+    let (mut rt, old) = open_pr7(&home);
+    update(&mut rt);
+    rt.update(|s, tx| {
+        s.open_updated(tx);
+        s.review_mut().next_check = None;
+    });
+    settle(&mut rt);
+    let old_head = old.guide().change_head.as_str().to_owned();
+    let from_old = with_state(
+        &mut rt,
+        |s| matches!(s.plan(), Some(PlanState::Pending(p)) if p.from_head.as_str() == old_head),
+    );
+    assert!(
+        from_old,
+        "the plan from the old guide is the change's until a check"
+    );
+
+    rt.update(|s, _| s.open_submit());
+    rt.frame(1.0 / 60.0);
+    assert!(is_shown(&rt, "submit-dialog"));
+    assert!(!is_shown(&rt, "head-moved"));
+    assert!(!is_disabled(&rt, "post"));
+    quit(&mut rt);
+}
+
+#[test]
+fn leaving_the_guide_waits_for_a_post_to_end() {
+    let home = home_fixture("leaving_the_guide_waits_for_a_post", "home");
+    let (mut rt, guide) = open_pr7(&home);
+    open_submit(&mut rt);
+    write_summary(&mut rt, "Posted once.");
+    with_state(&mut rt, State::post);
+    assert!(
+        with_state(&mut rt, |s| s.is_posting()),
+        "the post is under way"
+    );
+
+    press_cmd(&mut rt, Key::Command('['));
+    let open = with_state(&mut rt, |s| matches!(s.phase, Phase::Ready(_)));
+    assert!(open, "⌘[ is ignored while posting");
+    wait_shown(&mut rt, "posted");
+    let file = saved_drafts(&mut rt, &guide);
+    assert_eq!(file["body"], "", "the posted summary left drafts.json");
 }

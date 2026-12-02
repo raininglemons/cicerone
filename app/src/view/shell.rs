@@ -27,10 +27,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Phase::Problem(error) => problem(error, &k),
         Phase::Ready(review) => review_screen(s, review, &k, cx),
     };
-    match toasts(s, &k, cx) {
-        Some(toasts) => col().w_full().h_full().child(screen).child(toasts),
-        None => screen,
-    }
+    col()
+        .w_full()
+        .h_full()
+        .child(screen)
+        .children(toasts(s, &k, cx))
 }
 
 /// The thread and draft panels take the sidebar's place, so the diff keeps its width beside them.

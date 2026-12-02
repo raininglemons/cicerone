@@ -6,7 +6,6 @@ use super::thread_panel::{Look, button, strong, subject};
 use crate::components::{banner, link};
 use crate::drafts::{in_summary, with_block};
 use crate::home::Tab;
-use crate::plans::PlanState;
 use crate::schema::{DraftComment, ErrorCode, LineSpan, LineSpanSide, ReviewVerdict};
 use crate::state::{Review, State, SubmitDialog};
 use crate::submit::Posting;
@@ -189,12 +188,12 @@ fn caption(label: &str, k: &Kit) -> El {
 }
 
 fn head_moved(s: &State, k: &Kit) -> El {
-    let message = match s.plan() {
-        Some(PlanState::Pending(plan)) => format!(
+    let message = match s.pending_plan() {
+        Some(plan) => format!(
             "The pull request has new commits (head {}). Update the guide before you submit.",
             short(&plan.to_head)
         ),
-        _ => "The pull request has new commits. Update the guide before you submit.".to_owned(),
+        None => "The pull request has new commits. Update the guide before you submit.".to_owned(),
     };
     let update =
         tone_button("Update guide", k.c.warning, k).on_press_tx(|s: &mut State, tx: &mut Tx| {

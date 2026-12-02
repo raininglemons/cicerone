@@ -5,20 +5,9 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, StateColors};
 
 use super::reader::numbered;
 use crate::components::{banner, banner_with, link};
-use crate::plans::PlanState;
-use crate::runs::{Run, RunKind, RunStatus, STEP_LABELS};
+use crate::runs::{Run, RunKind, RunStatus, WAITING};
 use crate::schema::{ErrorCode, RefreshPlan};
 use crate::state::{Phase, Review, State};
-
-/// Until `runs` names a refresh's own steps, as Progress shows them (§9.7).
-const REFRESH_STEPS: [&str; 6] = [
-    "Fetching the new commits",
-    "Keeping the ticket",
-    "Matching lines with the guide you read",
-    "Rewriting the sections that changed",
-    "Checking every changed line is covered",
-    "Opening the guide",
-];
 
 enum Piece {
     Words(String),
@@ -39,14 +28,7 @@ pub fn new_head(s: &State, review: &Review, k: &Kit) -> Vec<El> {
 
 fn head_banner(s: &State, review: &Review, k: &Kit) -> Option<El> {
     let run = s.update_run();
-    let plan = match s.plan() {
-        Some(PlanState::Pending(plan))
-            if plan.from_head.as_str() == review.guide.guide.change_head.as_str() =>
-        {
-            Some(plan)
-        }
-        _ => None,
-    };
+    let plan = s.pending_plan();
     if let Some(dir) = &review.updated {
         return Some(done(review, run, plan, dir, k));
     }
@@ -95,11 +77,11 @@ fn new_commits(review: &Review, plan: &RefreshPlan, k: &Kit) -> El {
 }
 
 fn updating(run: &Run, plan: Option<&RefreshPlan>, k: &Kit) -> El {
-    let labels = match run.kind {
-        RunKind::Refresh { .. } => &REFRESH_STEPS,
-        RunKind::Generate { .. } => &STEP_LABELS,
+    let step = if run.waiting {
+        WAITING
+    } else {
+        run.labels()[run.current().unwrap_or(0)]
     };
-    let step = labels[run.current().unwrap_or(0)];
     let to = plan.map_or(String::new(), |p| format!(" to {}", short(&p.to_head)));
     let message = format!("Updating this guide{to} · {step}. Keep reading: your ticks carry over.");
     banner(message, k.c.info, Some(view_progress(k)), k).key("new-head")

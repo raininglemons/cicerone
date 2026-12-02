@@ -5,13 +5,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cicerone_app::guide::Source;
+use cicerone_app::home::RowId;
 use cicerone_app::runs::{RunKind, WAITING};
 use cicerone_app::state::{Panel, Phase, State};
 use rune::Key;
 use rune_kit::diff::{LineRef, Side};
 use serde_json::{Value, json};
 
-use crate::home::{PR7, mark_read, wait_for_rows};
+use crate::home::{PR7, PR9, mark_read, wait_for_rows};
 use crate::support::{
     Call, Fixture, HomeFixture, Rt, Tick, element, element_in, holds, home_fixture, idle,
     is_disabled, is_shown, open_section, press_cmd, quit, read_tick, rect, reveal_fragment,
@@ -26,6 +27,7 @@ pub const TOKEN: (&str, &str) = ("token-refresh-call-site", "src/auth/tokenRefre
 pub const SYNC: &str = "sync-worker-call-site";
 pub const PR7_THREAD: &str = "t-00005e1f0001";
 pub const SYNC_DRAFT: &str = "d-00005e1f0002";
+const PR9_URL: &str = "https://github.com/raininglemons/cicerone/pull/9";
 /// The session `fixture:home`'s first fork reports; a resume of it answers in every `home/*`.
 const FORK: &str = "f04c1a2e-3b4d-4e5f-8a6b-7c8d9e0f1a2b";
 
@@ -207,6 +209,33 @@ fn the_reader_keeps_its_place_when_the_banner_appears() {
     });
     wait_shown(&mut rt, "new-head/update-guide");
     assert_eq!(scrolled(&rt), before, "the diff kept its scroll");
+}
+
+#[test]
+fn the_reader_keeps_its_place_when_a_toast_comes_and_goes() {
+    let home = home_fixture("the_reader_keeps_its_place_under_a_toast", "home");
+    let (mut rt, old) = open_pr7(&home);
+    rt.set_viewport((1440.0, 600.0), 1.0);
+    open_section(&mut rt, LIFECYCLE.0);
+    let file = old.fragment_index(LIFECYCLE.0, "src/sync/reconnectLoop.ts");
+    reveal_fragment(&mut rt, file);
+    let place = |rt: &mut Rt| element(rt, &format!("df{file}")).map(|row| row.scrolled[1]);
+    let before = place(&mut rt);
+    assert!(before.is_some_and(|y| y > 0.0), "scrolled {before:?}");
+
+    with_state(&mut rt, |s| {
+        let agent = s.home.agent_choice().cloned();
+        let (url, title) = (PR9_URL.to_owned(), "#9".to_owned());
+        let kind = RunKind::Generate { force: false };
+        let id = RowId(PR9.to_owned());
+        s.runs
+            .start(id, url, title, agent.as_ref(), kind, &s.cicerone, &s.waker);
+    });
+    let toast = "toast-github:raininglemons__cicerone:pr-9";
+    wait_shown(&mut rt, toast);
+    assert_eq!(place(&mut rt), before, "under the toast");
+    wait_for(&mut rt, "the toast to leave", |rt| !is_shown(rt, toast));
+    assert_eq!(place(&mut rt), before, "once the toast left");
 }
 
 #[test]
@@ -459,6 +488,8 @@ fn an_update_waits_for_a_running_answer() {
                 .is_some_and(|r| r.waiting && r.steps[0].detail == WAITING)
         })
     });
+    let banner = text(&rt, "new-head");
+    assert!(holds(&banner, &format!("· {WAITING}.")), "{banner:?}");
     idle(&mut rt, Duration::from_secs(1));
     assert_eq!(claude_calls(&home).len(), 1, "only the question's call");
 

@@ -26,8 +26,8 @@ use crate::read::{Marks, Writer, read_marks};
 use crate::runs::{Finished, Outcome, Run, RunKind, RunStatus, Runs};
 use crate::schema::{
     AgentChoice, AgentProvider, AgentSessionProvider, ChangeSource, DraftComment, ErrorCode,
-    Fragment, LineSpan, LineSpanSide, ReadMark, ReviewVerdict, SectionRole, Strategy, Thread,
-    ThreadMessageRole,
+    Fragment, LineSpan, LineSpanSide, ReadMark, RefreshPlan, ReviewVerdict, SectionRole, Strategy,
+    Thread, ThreadMessageRole,
 };
 use crate::setup::Setup;
 use crate::submit::{Posting, last_review};
@@ -718,12 +718,31 @@ impl State {
         self.plans.get(&review.change_dir)
     }
 
+    /// A plan from another head (the guide before "Open updated guide") says nothing about this one.
+    pub fn pending_plan(&self) -> Option<&RefreshPlan> {
+        let Phase::Ready(review) = &self.phase else {
+            return None;
+        };
+        match self.plan()? {
+            PlanState::Pending(plan)
+                if plan.from_head.as_str() == review.guide.guide.change_head.as_str() =>
+            {
+                Some(plan)
+            }
+            _ => None,
+        }
+    }
+
     pub fn head_moved(&self) -> bool {
         let refused = matches!(&self.phase, Phase::Ready(r) if matches!(
             r.dialog.as_ref().map(|d| &d.posting),
             Some(Posting::Failed { code: ErrorCode::StaleGuide, .. })
         ));
-        refused || matches!(self.plan(), Some(PlanState::Pending(_)))
+        refused || self.pending_plan().is_some()
+    }
+
+    pub fn is_posting(&self) -> bool {
+        matches!(&self.phase, Phase::Ready(r) if r.dialog.as_ref().is_some_and(|d| d.posting.is_live()))
     }
 
     pub fn can_send(&self) -> bool {

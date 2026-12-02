@@ -71,16 +71,43 @@ pub fn load_drafts(guide_dir: &Path, head: &str) -> (Drafts, Option<String>) {
         },
     };
     let posted = reviews(guide_dir);
-    let before = draft.comments.len();
-    draft
-        .comments
-        .retain(|c| !posted.iter().any(|r| is_posted(r, c)));
-    let dropped = draft.comments.len() < before;
+    let bodies = posted_bodies(guide_dir);
+    let before = (draft.comments.len(), draft.body.len());
+    draft.comments.retain(|c| {
+        let quoted = c.lines.is_empty() && bodies.iter().flatten().any(|b| in_summary(b, c));
+        !quoted && !posted.iter().any(|r| is_posted(r, c))
+    });
+    let last = bodies.last().and_then(Option::as_deref);
+    if last.is_some_and(|body| !body.is_empty() && body == draft.body) {
+        draft.body.clear();
+        draft.verdict = None;
+    }
+    let changed = (draft.comments.len(), draft.body.len()) != before;
     let mut drafts = Drafts::new(path, draft, posted);
-    if dropped {
+    if changed {
         drafts.write();
     }
     (drafts, notice)
+}
+
+#[derive(serde::Deserialize)]
+struct PostedBody {
+    body: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct PostedBodies {
+    reviews: Vec<PostedBody>,
+}
+
+/// Each review's posted summary, oldest first; read apart until the generated `PostedReview` has `body`.
+fn posted_bodies(guide_dir: &Path) -> Vec<Option<String>> {
+    fs::read(guide_dir.join("reviews.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<PostedBodies>(&bytes).ok())
+        .map_or_else(Vec::new, |log| {
+            log.reviews.into_iter().map(|r| r.body).collect()
+        })
 }
 
 fn set_aside(path: &Path) -> String {
@@ -304,7 +331,6 @@ fn without_lines(draft: &DraftComment, head: &str) -> DraftComment {
     draft
 }
 
-/// The block's first line, which says whether a summary holds the block.
 fn heading(draft: &DraftComment) -> Option<String> {
     let origin = draft.origin.as_ref()?;
     let first = origin.lines.first()?;
@@ -355,8 +381,14 @@ pub fn with_block(summary: &str, draft: &DraftComment) -> String {
     }
 }
 
+/// The summary holds the block's heading, blank line and first quoted line: two drafts that lost the same lines differ there.
 pub fn in_summary(summary: &str, draft: &DraftComment) -> bool {
-    heading(draft).is_some_and(|h| summary.lines().any(|line| line.trim_end() == h))
+    let Some(block) = quote_block(draft) else {
+        return false;
+    };
+    let start: Vec<&str> = block.lines().take(3).map(str::trim_end).collect();
+    let lines: Vec<&str> = summary.lines().map(str::trim_end).collect();
+    lines.windows(start.len()).any(|w| w == start.as_slice())
 }
 
 struct Worker {
@@ -631,6 +663,92 @@ mod tests {
             ]
         );
         assert_eq!((saved.body.as_str(), saved.verdict), ("", None));
+    }
+
+    #[test]
+    fn of_two_drafts_that_lost_the_same_lines_a_post_drops_only_the_quoted_one() {
+        let change = scratch("same-lines");
+        let (mut drafts, _) = load_drafts(&change.join(OLD), OLD);
+        drafts.save(lost("d-first", vec![new(7, 8)], "First thought."));
+        drafts.save(lost("d-second", vec![new(7, 8)], "Second thought."));
+        let body = with_block("Summary", drafts.get("d-first").unwrap());
+        drafts.set_review(None, &body);
+
+        assert!(in_summary(&body, drafts.get("d-first").unwrap()));
+        assert!(!in_summary(&body, drafts.get("d-second").unwrap()));
+        drafts.posted(PostedReview {
+            at: Utc.timestamp_opt(300, 0).unwrap(),
+            commit_id: OLD.parse().unwrap(),
+            draft_ids: Vec::new(),
+            id: 1.try_into().unwrap(),
+            url: "https://github.com/acme/tools/pull/7#pullrequestreview-1"
+                .parse()
+                .unwrap(),
+            verdict: ReviewVerdict::Comment,
+        });
+
+        assert_eq!(
+            listed(&drafts.draft),
+            ["d-second [] Second thought. [new:7-8@a1b2c3d] false"]
+        );
+    }
+
+    /// As the core leaves the files when the app quits between the post and recording it.
+    fn posted_but_not_recorded(guide: &Path, body: Option<&str>) {
+        let (mut drafts, _) = load_drafts(guide, OLD);
+        drafts.save(lost("d-quoted", vec![new(7, 8)], "Why here?"));
+        drafts.save(lost("d-left", vec![new(30, 30)], "Not in it."));
+        let summary = with_block("Summary", drafts.get("d-quoted").unwrap());
+        drafts.set_review(Some(ReviewVerdict::RequestChanges), &summary);
+        drafts.flush(WAIT).unwrap();
+        let mut review = serde_json::json!({
+            "id": 9, "url": "https://github.com/acme/tools/pull/7#pullrequestreview-9",
+            "verdict": "request-changes", "commitId": OLD, "draftIds": [],
+            "at": "2026-12-02T21:40:00Z"
+        });
+        if let Some(body) = body {
+            review["body"] = serde_json::json!(body.replace("{summary}", &summary));
+        }
+        let log = serde_json::json!({ "reviews": [review] });
+        fs::write(guide.join("reviews.json"), log.to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_post_the_app_did_not_record_clears_its_summary_and_quoted_drafts_at_load() {
+        let guide = scratch("unrecorded").join(OLD);
+        posted_but_not_recorded(&guide, Some("{summary}"));
+
+        let (mut drafts, _) = load_drafts(&guide, OLD);
+        drafts.flush(WAIT).unwrap();
+
+        let saved = on_disk(&guide.join(DRAFTS));
+        assert_eq!(
+            listed(&saved),
+            ["d-left [] Not in it. [new:30-30@a1b2c3d] false"]
+        );
+        assert_eq!((saved.body.as_str(), saved.verdict), ("", None));
+        assert_eq!(listed(&drafts.draft), listed(&saved));
+    }
+
+    #[test]
+    fn a_summary_unlike_the_posted_one_or_a_review_without_one_is_kept_at_load() {
+        for (name, body) in [("other-body", Some("Another summary.")), ("no-body", None)] {
+            let guide = scratch(name).join(OLD);
+            posted_but_not_recorded(&guide, body);
+
+            let (drafts, _) = load_drafts(&guide, OLD);
+
+            assert_eq!(
+                listed(&drafts.draft),
+                [
+                    "d-quoted [] Why here? [new:7-8@a1b2c3d] false",
+                    "d-left [] Not in it. [new:30-30@a1b2c3d] false"
+                ],
+                "{name}"
+            );
+            assert!(drafts.draft.body.starts_with("Summary\n\n"), "{name}");
+            assert_eq!(drafts.draft.verdict, Some(ReviewVerdict::RequestChanges));
+        }
     }
 
     #[test]
