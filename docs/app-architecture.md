@@ -574,7 +574,7 @@ Seven more from the M5 review's app findings: `update::the_reader_keeps_its_plac
 | 154 | `load_drafts` keeps a summary equal to the last posted `body` | the same unit: the summary and `request-changes` kept | — |
 | 155 | `load_drafts` clears the summary whatever was posted | unit `a_summary_unlike_the_posted_one…`: the summary cleared | — |
 
-Rows 148–155 were one scratch build with `CICERONE_BREAK` switches; rows 148–153 ran the lib's tests and the app suite's `update::`, `submit::`, `drafts::`, `generation::`, `header::` and `thread_panel::` tests once per switch, rows 154 and 155 the lib's tests; each failed only the test named. The toast test asserts the diff's scroll and not the selection: the selection is `State`'s, so it survived the remount under row 151 and could not fail there. Until the core's `PostedReview` has `body`, `drafts.rs` reads it from `reviews.json` with a serde-optional field of its own, and a `reviews.json` without it cleans nothing up.
+Rows 148–155 were one scratch build with `CICERONE_BREAK` switches; rows 148–153 ran the lib's tests and the app suite's `update::`, `submit::`, `drafts::`, `generation::`, `header::` and `thread_panel::` tests once per switch, rows 154 and 155 the lib's tests; each failed only the test named. The toast test asserts the diff's scroll and not the selection: the selection is `State`'s, so it survived the remount under row 151 and could not fail there. The cleanup reads the generated `PostedReview.body`; a review without one has `''`, which cleans nothing up.
 
 ### Reference PNGs
 

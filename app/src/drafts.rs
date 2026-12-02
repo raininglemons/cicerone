@@ -71,13 +71,12 @@ pub fn load_drafts(guide_dir: &Path, head: &str) -> (Drafts, Option<String>) {
         },
     };
     let posted = reviews(guide_dir);
-    let bodies = posted_bodies(guide_dir);
     let before = (draft.comments.len(), draft.body.len());
     draft.comments.retain(|c| {
-        let quoted = c.lines.is_empty() && bodies.iter().flatten().any(|b| in_summary(b, c));
+        let quoted = c.lines.is_empty() && posted.iter().any(|r| in_summary(&r.body, c));
         !quoted && !posted.iter().any(|r| is_posted(r, c))
     });
-    let last = bodies.last().and_then(Option::as_deref);
+    let last = posted.last().map(|r| r.body.as_str());
     if last.is_some_and(|body| !body.is_empty() && body == draft.body) {
         draft.body.clear();
         draft.verdict = None;
@@ -88,26 +87,6 @@ pub fn load_drafts(guide_dir: &Path, head: &str) -> (Drafts, Option<String>) {
         drafts.write();
     }
     (drafts, notice)
-}
-
-#[derive(serde::Deserialize)]
-struct PostedBody {
-    body: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-struct PostedBodies {
-    reviews: Vec<PostedBody>,
-}
-
-/// Each review's posted summary, oldest first; read apart until the generated `PostedReview` has `body`.
-fn posted_bodies(guide_dir: &Path) -> Vec<Option<String>> {
-    fs::read(guide_dir.join("reviews.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<PostedBodies>(&bytes).ok())
-        .map_or_else(Vec::new, |log| {
-            log.reviews.into_iter().map(|r| r.body).collect()
-        })
 }
 
 fn set_aside(path: &Path) -> String {
@@ -680,6 +659,7 @@ mod tests {
             at: Utc.timestamp_opt(300, 0).unwrap(),
             commit_id: OLD.parse().unwrap(),
             draft_ids: Vec::new(),
+            body: body.clone(),
             id: 1.try_into().unwrap(),
             url: "https://github.com/acme/tools/pull/7#pullrequestreview-1"
                 .parse()
@@ -696,6 +676,7 @@ mod tests {
     /// As the core leaves the files when the app quits between the post and recording it.
     fn posted_but_not_recorded(guide: &Path, body: Option<&str>) {
         let (mut drafts, _) = load_drafts(guide, OLD);
+        drafts.save(draft("d-line", vec![new(20, 20)], 100, "On a line"));
         drafts.save(lost("d-quoted", vec![new(7, 8)], "Why here?"));
         drafts.save(lost("d-left", vec![new(30, 30)], "Not in it."));
         let summary = with_block("Summary", drafts.get("d-quoted").unwrap());
@@ -703,7 +684,7 @@ mod tests {
         drafts.flush(WAIT).unwrap();
         let mut review = serde_json::json!({
             "id": 9, "url": "https://github.com/acme/tools/pull/7#pullrequestreview-9",
-            "verdict": "request-changes", "commitId": OLD, "draftIds": [],
+            "verdict": "request-changes", "commitId": OLD, "draftIds": ["d-line"],
             "at": "2026-12-02T21:40:00Z"
         });
         if let Some(body) = body {
