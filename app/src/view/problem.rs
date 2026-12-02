@@ -1,9 +1,11 @@
 use std::path::Path;
 
-use rune::{El, TextStyle, col, text};
+use rune::{El, TextStyle, Tx, col, text};
 use rune_kit::Kit;
 
+use crate::components::link;
 use crate::guide::LoadError;
+use crate::state::State;
 
 pub fn problem(error: &LoadError, k: &Kit) -> El {
     let (what, path, next) = explain(error);
@@ -57,7 +59,19 @@ pub fn problem(error: &LoadError, k: &Kit) -> El {
         .center()
         .padding(40.0)
         .fill(k.c.bg_base)
-        .child(card)
+        .child(
+            col()
+                .w_full()
+                .max_w(720.0)
+                .items_start()
+                .gap(12.0)
+                .child(
+                    link("← All PRs", k, |s: &mut State, tx: &mut Tx| s.go_home(tx))
+                        .key("all-prs")
+                        .label("All PRs"),
+                )
+                .child(card),
+        )
 }
 
 fn explain(error: &LoadError) -> (String, &Path, &'static str) {

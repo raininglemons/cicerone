@@ -456,10 +456,10 @@ impl Job {
 - **When:** a run ends as `Done` or `Failed`, on any screen. Not for `Cancelled`, and not for `Done` while that run's Progress screen is showing (it opens the guide directly instead).
 - **What:** "Guide ready · #3788 Move scene numbering into the script parser" or "Generation failed · #3788 …".
 - **Click:** `Done` → `open_guide(guide_dir)` (flushing and closing any open Review first). `Failed` → that row's Progress screen, which shows the error and "Try again".
-- **Lifetime:** `Done` leaves after 8 s or on its close button; `Failed` stays until clicked or closed. At most three show, newest at the bottom; older ones wait.
+- **Lifetime:** `Done` leaves after 8 s or on its close button; `Failed` stays until clicked or closed. At most three show, newest at the bottom; older ones wait, and a waiting `Done` toast's 8 s start when it shows. A second toast for the same row replaces the first.
 - **Where:** bottom right, above the content. Keys `toast-<id>`, `toast-<id>/close`.
 
-Placement, stacking and the close affordance are not in either mockup: see §13.
+Placement, stacking, the close affordance and the failed variant follow mockup M-1 (§13), approved as HomeStates.
 
 ## 10. First launch
 
