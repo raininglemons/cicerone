@@ -189,7 +189,10 @@ impl Cicerone { pub fn spawn(&self, args: &[&str], first_line: Option<&str>, wak
 pub struct ThreadKey { pub guide_dir: PathBuf, pub id: String }
 pub struct Ask<P = Job> { pub key: ThreadKey, pub section: String, pub lines: Vec<LineSpan>, pub question: String, pub text: String, pub activity: Option<String>, pub status: AskStatus<P> }
 pub enum AskStatus<P = Job> { Queued, Running(P), Failed { code: ErrorCode, message: String }, Cancelled }
-pub struct AskDrain { pub changed: bool, pub done: Vec<ThreadKey> }
+pub struct AskDrain { pub changed: bool, pub done: Vec<ThreadKey>, pub failed: Vec<ThreadKey> }  // failed: ended with no answer, cancelled included
+pub const MAX_REQUEST: usize = 16_000;
+pub fn request_line(question: &str) -> String;  // the `AskRequest` line; send refuses one longer than MAX_REQUEST
+impl Ask { pub fn new(key, section, lines, question) -> Ask; pub fn is_live(&self) -> bool; }  // Queued or Running
 pub struct Asks<P: Process = Job> { /* asks in the order asked */ }
 impl Asks {
     pub fn get(&self, key: &ThreadKey) -> Option<&Ask>;
@@ -212,12 +215,16 @@ pub fn exchanges<'a>(thread: Option<&'a Thread>, ask: Option<&'a Ask>) -> Vec<(&
 // guide/selection.rs — pure
 pub struct Picked { pub lines: Vec<LineSpan>, pub rows: usize, pub anchor: LineRef }
 pub fn picked(diff: &FileDiff, range: LineRange) -> Option<Picked>;
+pub fn range(diff: &FileDiff, file: usize, lines: &[LineSpan]) -> Option<LineRange>;  // a stored thread's rows, first to last, when shown: open_thread selects it
 pub fn anchor(diff: &FileDiff, lines: &[LineSpan]) -> Option<LineRef>;   // a stored thread's last row, when shown
 
 // state.rs
 pub struct State { /* … */ pub asks: Asks }
-pub struct Review { /* … */ pub threads: BTreeMap<String, Thread>, pub panel: Option<Panel>, pub composer: TextEdit }
+pub struct Review { /* … */ pub guide_dir: PathBuf, pub threads: BTreeMap<String, Thread>, pub asked: BTreeMap<String, Asked>, pub panel: Option<Panel>, pub composer: TextEdit }
+pub struct Asked { pub section: String, pub lines: Vec<LineSpan> }  // a live ask of this guide whose thread file is not read yet
+pub struct Reader { /* … */ pub cards: Vec<String> }  // ids of the threads with a card in the diff
 pub enum Panel { Thread(String), New { section: String, lines: Vec<LineSpan> } }
+impl Review { pub fn key(&self, id: &str) -> ThreadKey; pub fn section_threads(&self) -> Vec<&str>; }  // the open section's threads with no card in the diff
 impl State {
     pub fn ask(&mut self, tx: &mut Tx);              // header Ask and `a`: Panel::New from the selection or the section
     pub fn send(&mut self, tx: &mut Tx);             // composer → asks.start
@@ -233,10 +240,12 @@ impl State {
 - **The first line** is written by `spawn` before it returns. It is at most 16 000 bytes, under the smallest pipe buffer (16 KiB on macOS), so the write cannot block the UI thread on a child that has not read yet.
 - **Queue.** At most one ask runs per guide directory; the others are `Queued` in the order asked. A queued ask is cancelled with no process.
 - **Events** (`Asks::drain`): `text` appends to `Ask.text`; `activity` replaces `Ask.activity`; `done` puts the key in `AskDrain.done` and removes the ask; `error` makes it `Failed`, or `Cancelled` for code `cancelled`. `Exit` with neither is `Failed` with the stderr tail. An unparsable line fails the ask, as for a run.
-- **`State::poll`** drains `asks` after `runs`. For each `done` key whose guide is the open Review, `load_thread` replaces the entry in `Review.threads` (the core wrote the file before `done`) and the diff's annotations are set again. It returns true when anything was drained.
+- **`State::poll`** drains `asks` after `runs`. For each `done` or `failed` key whose guide is the open Review, `load_thread` replaces the entry in `Review.threads` (the core wrote the file before its last event). A `failed` key with no file is a question that never reached a session: when its thread is in the panel and the composer is empty, its text goes back into the composer. It returns true when anything was drained.
+- **Cards for unsaved threads.** A new thread has no file until its session starts, yet its card shows at once (§5). `Review.asked` holds the guide's live asks with no entry in `Review.threads`; `shown` places a card for each thread of both. `State` recomputes `asked` after `send`, `ask_again`, `stop`, opening a guide and each drain, and sets the annotations again only when its ids change or a thread file was read for the first time. Setting them again keeps the files, so folds and the selection stay.
 - **`Asks` lives in `State`, not `Review`,** so an answer outlives the screen (decision 6). Returning to the guide, `load_threads` reads what finished meanwhile, and a still-running ask shows its text so far.
 - **Loading.** `load_threads` runs with the guide's other files (app-architecture §5). `Review::shown` adds one annotation per thread whose anchor is among the shown rows, with id `thread-<id>`; the annotation builder in `reader.rs` dispatches on the id's prefix (`tag-` exists).
-- **Quit.** `State::quit` flushes the writer, then closes every run's and every ask's lifeline, waits up to the same 2 s for all of them, and kills what is left. A crash closes the pipes and cancels the same way.
+- **Quit.** `State::quit` flushes the writer, then closes every run's and every ask's lifeline, waits up to the same 2 s for all of them, and kills what is left: `asks.close_all()`, `runs.cancel_all(2 s)`, then the asks are drained until the same deadline and `asks.kill_all()`. A crash closes the pipes and cancels the same way.
+- **The shell.** On the Reader with a panel open, the row is the reader then `thread_panel` (420 pt, `view/thread_panel.rs`), with no sidebar; otherwise the sidebar then the screen. The panel is not drawn on the Overview.
 - **`Runs::start`** gains `force: bool` (`--force`) for "Regenerate guide".
 
 ## 7. rune-kit

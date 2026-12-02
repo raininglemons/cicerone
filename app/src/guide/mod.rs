@@ -5,6 +5,8 @@ mod loaded;
 mod locate;
 #[cfg(test)]
 mod sample;
+pub mod selection;
+pub mod threads;
 
 use std::path::PathBuf;
 

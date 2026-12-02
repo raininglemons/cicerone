@@ -7,4 +7,5 @@ pub mod reader;
 pub mod setup;
 pub mod shell;
 pub mod sidebar;
+pub mod thread_panel;
 pub mod toast;

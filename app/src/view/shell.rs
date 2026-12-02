@@ -9,6 +9,7 @@ use super::progress::progress;
 use super::reader::reader;
 use super::setup::setup;
 use super::sidebar::sidebar;
+use super::thread_panel::thread_panel;
 use super::toast::toasts;
 use crate::state::{Phase, Review, Screen, State};
 use crate::theme;
@@ -28,22 +29,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 }
 
+/// The thread panel takes the sidebar's place, so the diff keeps its width beside it.
 fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El {
     let main = match review.screen {
         Screen::Overview => overview(review, k, cx),
         Screen::Reader => reader(s, k),
     };
+    let header = header(review, cx.titlebar_inset(), k);
+    let body = row().w_full().grow(1.0).min_h(0.0);
+    let body = if review.screen == Screen::Reader && review.panel.is_some() {
+        body.child(main).child(thread_panel(s, k, cx))
+    } else {
+        body.child(sidebar(review, k, cx)).child(main)
+    };
     col()
         .w_full()
         .h_full()
         .fill(k.c.bg_base)
-        .child(header(review, cx.titlebar_inset(), k))
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(sidebar(review, k, cx))
-                .child(main),
-        )
+        .child(header)
+        .child(body)
 }

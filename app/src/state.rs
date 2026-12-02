@@ -1,28 +1,40 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::Utc;
-use rune::{Tx, Waker};
+use rune::{TextEdit, Tx, Waker};
 use rune_kit::diff::{Annotation, DiffState, FileDiff, LineRef, LineStyle, Side, parse};
 
 use crate::Launch;
+use crate::asks::{Ask, AskDrain, Asks, MAX_REQUEST, ThreadKey, request_line};
 use crate::guide::context::{Expansion, FileContext, Step};
+use crate::guide::selection::{anchor, picked, range};
+use crate::guide::threads::{load_thread, load_threads};
 use crate::guide::{FragmentView, LoadError, Loaded, SectionRef, Source, load, locate};
 use crate::home::{Action, Home, RowId, action, parse_target, row_state};
 use crate::process::Cicerone;
 use crate::read::{Marks, Writer, read_marks};
 use crate::runs::{Finished, Outcome, Runs};
-use crate::schema::{ChangeSource, Fragment, ReadMark, SectionRole, Strategy};
+use crate::schema::{
+    AgentChoice, AgentProvider, AgentSessionProvider, ChangeSource, Fragment, LineSpan,
+    LineSpanSide, ReadMark, SectionRole, Strategy, Thread, ThreadMessageRole,
+};
 use crate::setup::Setup;
 use crate::toasts::Toasts;
 
 pub const NOTES: &str = "section-notes";
+pub const COMPOSER: &str = "composer";
+const QUIT_WAIT: Duration = Duration::from_secs(2);
 
 pub struct State {
     pub phase: Phase,
     pub home: Home,
     pub runs: Runs,
+    pub asks: Asks,
     pub setup: Setup,
     pub toasts: Toasts,
     pub cicerone: Cicerone,
@@ -49,10 +61,12 @@ pub struct Reader {
     pub diff: DiffState,
     pub expansions: Vec<Expansion>,
     pub tags: Vec<SectionRef>,
+    pub cards: Vec<String>,
 }
 
 pub struct Review {
     pub guide: Loaded,
+    pub guide_dir: PathBuf,
     pub marks: Marks,
     pub writer: Writer,
     pub notice: Option<String>,
@@ -60,6 +74,31 @@ pub struct Review {
     pub screen: Screen,
     pub reader: Reader,
     pub auto_collapse: bool,
+    pub threads: BTreeMap<String, Thread>,
+    pub asked: BTreeMap<String, Asked>,
+    pub panel: Option<Panel>,
+    pub composer: TextEdit,
+}
+
+pub enum Panel {
+    Thread(String),
+    New {
+        section: String,
+        lines: Vec<LineSpan>,
+    },
+}
+
+/// A thread asked in this window whose file is not read yet, so its card shows at once.
+pub struct Asked {
+    pub section: String,
+    pub lines: Vec<LineSpan>,
+}
+
+struct Shown {
+    files: Vec<FileDiff>,
+    tags: Vec<SectionRef>,
+    annotations: Vec<Annotation>,
+    cards: Vec<String>,
 }
 
 impl State {
@@ -82,6 +121,7 @@ impl State {
             phase,
             home: Home::default(),
             runs: Runs::default(),
+            asks: Asks::default(),
             setup: Setup::default(),
             toasts: Toasts::default(),
             cicerone,
@@ -111,6 +151,9 @@ impl State {
         for finished in drained.finished {
             self.finish(finished, tx);
         }
+        let asked = self.asks.drain();
+        changed |= asked.changed || !asked.done.is_empty() || !asked.failed.is_empty();
+        self.ended(&asked);
         let on_home = matches!(self.phase, Phase::Home);
         changed |= self
             .home
@@ -146,6 +189,7 @@ impl State {
     pub fn open_guide(&mut self, dir: &Path, _tx: &mut Tx) {
         self.flush_review();
         self.phase = open(dir, &self.waker);
+        self.sync_asked(false);
     }
 
     pub fn act(&mut self, id: &RowId, tx: &mut Tx) {
@@ -201,9 +245,209 @@ impl State {
         }
     }
 
+    /// Runs and asks share one wait: every lifeline is closed before any of it.
     pub fn quit(&mut self) {
         self.flush_review();
-        self.runs.cancel_all(Duration::from_secs(2));
+        let deadline = Instant::now() + QUIT_WAIT;
+        self.asks.close_all();
+        self.runs.cancel_all(QUIT_WAIT);
+        while self.asks.is_running() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+            self.asks.drain();
+        }
+        self.asks.kill_all();
+    }
+
+    pub fn ask(&mut self, tx: &mut Tx) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        if review.screen != Screen::Reader {
+            return;
+        }
+        let section = review.guide.id(review.reader.at).to_owned();
+        let diff = &review.reader.diff;
+        let lines = diff
+            .selection()
+            .and_then(|range| picked(diff.files().get(range.file)?, range))
+            .map(|p| p.lines)
+            .unwrap_or_default();
+        review.panel = Some(Panel::New { section, lines });
+        tx.focus(COMPOSER, false);
+    }
+
+    pub fn send(&mut self, _tx: &mut Tx) {
+        let Phase::Ready(review) = &self.phase else {
+            return;
+        };
+        let question = review.composer.text.trim().to_owned();
+        if question.is_empty() || request_line(&question).len() > MAX_REQUEST {
+            return;
+        }
+        let (id, section, lines) = match &review.panel {
+            None => return,
+            Some(Panel::New { section, lines }) => (mint_id(), section.clone(), lines.clone()),
+            Some(Panel::Thread(id)) => {
+                if self.asks.get(&review.key(id)).is_some_and(Ask::is_live) {
+                    return;
+                }
+                let Some((section, lines)) = asked_on(review, &self.asks, id) else {
+                    return;
+                };
+                (id.clone(), section, lines)
+            }
+        };
+        self.review_mut().composer.replace_text("");
+        self.start_ask(id, section, lines, question);
+    }
+
+    pub fn ask_again(&mut self, _tx: &mut Tx) {
+        let Phase::Ready(review) = &self.phase else {
+            return;
+        };
+        let Some(Panel::Thread(id)) = &review.panel else {
+            return;
+        };
+        let question = match self.asks.get(&review.key(id)) {
+            Some(ask) if ask.is_live() => return,
+            Some(ask) => Some(ask.question.clone()),
+            None => review
+                .threads
+                .get(id)
+                .and_then(|t| t.messages.last())
+                .filter(|m| m.role == ThreadMessageRole::User)
+                .map(|m| m.text.to_string()),
+        };
+        let (Some(question), Some((section, lines))) = (question, asked_on(review, &self.asks, id))
+        else {
+            return;
+        };
+        let id = id.clone();
+        self.start_ask(id, section, lines, question);
+    }
+
+    pub fn stop(&mut self) {
+        let Phase::Ready(review) = &self.phase else {
+            return;
+        };
+        let Some(Panel::Thread(id)) = &review.panel else {
+            return;
+        };
+        self.asks.cancel(&review.key(id));
+        self.sync_asked(false);
+    }
+
+    pub fn open_thread(&mut self, id: &str, _tx: &mut Tx) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        review.panel = Some(Panel::Thread(id.to_owned()));
+        let Some((_, lines)) = asked_on(review, &self.asks, id) else {
+            return;
+        };
+        let diff = &mut review.reader.diff;
+        let picked =
+            file_of(diff.files(), &lines).and_then(|file| range(&diff.files()[file], file, &lines));
+        if let Some(lines) = picked {
+            diff.set_selection(Some(lines));
+        }
+    }
+
+    pub fn close_panel(&mut self) {
+        if let Phase::Ready(review) = &mut self.phase {
+            review.panel = None;
+        }
+    }
+
+    pub fn regenerate(&mut self, _tx: &mut Tx) {
+        let Phase::Ready(review) = &self.phase else {
+            return;
+        };
+        let ChangeSource::Pr { url, .. } = &review.guide.change.source else {
+            return;
+        };
+        let Some((id, url)) = parse_target(url.as_str()) else {
+            return;
+        };
+        let session = &review.guide.guide.session;
+        let provider = match session.provider {
+            AgentSessionProvider::Claude => AgentProvider::Claude,
+            AgentSessionProvider::Codex => AgentProvider::Codex,
+        };
+        let agent = AgentChoice {
+            provider,
+            model: session.model.as_str().parse().ok(),
+        };
+        let title = review.guide.change.title.clone();
+        self.flush_review();
+        self.runs.start(
+            id.clone(),
+            url,
+            title,
+            Some(&agent),
+            &self.cicerone,
+            &self.waker,
+        );
+        self.phase = Phase::Progress(id);
+    }
+
+    fn start_ask(&mut self, id: String, section: String, lines: Vec<LineSpan>, question: String) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let key = review.key(&id);
+        self.asks.dismiss(&key);
+        let ask = Ask::new(key, section, lines, question);
+        self.asks.start(ask, &self.cicerone, &self.waker);
+        review.panel = Some(Panel::Thread(id));
+        self.sync_asked(false);
+    }
+
+    /// The core wrote the thread file before its last event, so it is read again here.
+    fn ended(&mut self, drain: &AskDrain) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let mut fresh = false;
+        for key in drain.done.iter().chain(&drain.failed) {
+            if key.guide_dir != review.guide_dir {
+                continue;
+            }
+            if let Some(thread) = load_thread(&key.guide_dir, &key.id) {
+                fresh |= review.threads.insert(key.id.clone(), thread).is_none();
+                continue;
+            }
+            let open = matches!(&review.panel, Some(Panel::Thread(id)) if *id == key.id);
+            if let (true, true, Some(ask)) =
+                (open, review.composer.text.is_empty(), self.asks.get(key))
+            {
+                review.composer.replace_text(ask.question.clone());
+            }
+        }
+        self.sync_asked(fresh);
+    }
+
+    /// Cards are annotations, set again only when a thread appears or goes, never as text streams.
+    fn sync_asked(&mut self, refresh: bool) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let asked: BTreeMap<String, Asked> = self
+            .asks
+            .in_guide(&review.guide_dir)
+            .filter(|a| !review.threads.contains_key(&a.key.id))
+            .map(|a| {
+                let spot = Asked {
+                    section: a.section.clone(),
+                    lines: a.lines.clone(),
+                };
+                (a.key.id.clone(), spot)
+            })
+            .collect();
+        if refresh || !asked.keys().eq(review.asked.keys()) {
+            review.asked = asked;
+            review.annotate();
+        }
     }
 
     fn generate(&mut self, id: RowId, url: String, title: String) {
@@ -259,11 +503,19 @@ impl State {
 fn open(dir: &Path, waker: &Waker) -> Phase {
     let opened = locate(dir).and_then(|paths| {
         let readstate = paths.change_dir.join("readstate.json");
+        let guide_dir = paths.guide_dir.clone();
         let guide = load(paths)?;
-        let (marks, notice) = read_marks(&readstate);
+        let (marks, marks_notice) = read_marks(&readstate);
+        let (threads, threads_notice) = load_threads(&guide_dir);
+        let notice = [marks_notice, threads_notice]
+            .into_iter()
+            .flatten()
+            .reduce(|a, b| format!("{a} {b}"));
         let mut writer = Writer::new(readstate);
         writer.set_waker(waker.clone());
-        Ok(Review::new(guide, marks, writer, notice))
+        Ok(Review::new(
+            guide, guide_dir, marks, writer, notice, threads,
+        ))
     });
     match opened {
         Ok(review) => Phase::Ready(Box::new(review)),
@@ -272,11 +524,19 @@ fn open(dir: &Path, waker: &Waker) -> Phase {
 }
 
 impl Review {
-    pub fn new(guide: Loaded, marks: Marks, writer: Writer, notice: Option<String>) -> Review {
+    pub fn new(
+        guide: Loaded,
+        guide_dir: PathBuf,
+        marks: Marks,
+        writer: Writer,
+        notice: Option<String>,
+        threads: BTreeMap<String, Thread>,
+    ) -> Review {
         let strategy = guide.guide.ordering.strategy;
         let at = guide.order(strategy)[0];
         let mut review = Review {
             guide,
+            guide_dir,
             marks,
             writer,
             notice,
@@ -287,8 +547,13 @@ impl Review {
                 diff: DiffState::new(Vec::new()),
                 expansions: Vec::new(),
                 tags: Vec::new(),
+                cards: Vec::new(),
             },
             auto_collapse: true,
+            threads,
+            asked: BTreeMap::new(),
+            panel: None,
+            composer: TextEdit::default(),
         };
         review.reader = review.reader_for(at);
         review
@@ -434,6 +699,38 @@ impl Review {
             && (in_test_section || looks_like_test(&fragment.path) || fragment.comment_only)
     }
 
+    pub fn key(&self, id: &str) -> ThreadKey {
+        ThreadKey {
+            guide_dir: self.guide_dir.clone(),
+            id: id.to_owned(),
+        }
+    }
+
+    /// The open section's threads with no card in the diff: on the section, or on lines in a fold.
+    pub fn section_threads(&self) -> Vec<&str> {
+        self.threads_in(self.guide.id(self.reader.at))
+            .map(|(id, _)| id)
+            .filter(|id| !self.reader.cards.iter().any(|c| c == id))
+            .collect()
+    }
+
+    fn threads_in<'a>(
+        &'a self,
+        section: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a [LineSpan])> {
+        let saved = self
+            .threads
+            .values()
+            .filter(move |t| t.section_id.as_str() == section)
+            .map(|t| (t.id.as_str(), t.lines.as_slice()));
+        let asked = self
+            .asked
+            .iter()
+            .filter(move |(_, a)| a.section == section)
+            .map(|(id, a)| (id.as_str(), a.lines.as_slice()));
+        saved.chain(asked)
+    }
+
     pub fn set_strategy(&mut self, strategy: Strategy) {
         self.strategy = strategy;
     }
@@ -472,10 +769,10 @@ impl Review {
     fn reader_for(&self, section: SectionRef) -> Reader {
         let fragments = self.guide.fragments(section);
         let expansions = vec![Expansion::default(); fragments.len()];
-        let (files, tags, annotations) = self.shown(section, &expansions);
-        let mut diff = DiffState::new(files);
+        let shown = self.shown(section, &expansions);
+        let mut diff = DiffState::new(shown.files);
         diff.set_highlighter(self.guide.highlighter());
-        diff.set_annotations(annotations);
+        diff.set_annotations(shown.annotations);
         for (file, f) in fragments.iter().enumerate() {
             if self.starts_collapsed(f) {
                 diff.set_collapsed(file, true);
@@ -485,28 +782,34 @@ impl Review {
             at: section,
             diff,
             expansions,
-            tags,
+            tags: shown.tags,
+            cards: shown.cards,
         }
     }
 
     fn show(&mut self) {
         let diff = &self.reader.diff;
         let collapsed: Vec<bool> = (0..diff.files().len()).map(|f| diff.collapsed(f)).collect();
-        let (files, tags, annotations) = self.shown(self.reader.at, &self.reader.expansions);
+        let shown = self.shown(self.reader.at, &self.reader.expansions);
         let diff = &mut self.reader.diff;
-        diff.set_files(files);
-        diff.set_annotations(annotations);
+        diff.set_files(shown.files);
+        diff.set_annotations(shown.annotations);
         for (file, collapsed) in collapsed.into_iter().enumerate() {
             diff.set_collapsed(file, collapsed);
         }
-        self.reader.tags = tags;
+        self.reader.tags = shown.tags;
+        self.reader.cards = shown.cards;
     }
 
-    fn shown(
-        &self,
-        section: SectionRef,
-        expansions: &[Expansion],
-    ) -> (Vec<FileDiff>, Vec<SectionRef>, Vec<Annotation>) {
+    /// Unlike `show`, keeps the files, so folds, collapsed files and the selection stay.
+    fn annotate(&mut self) {
+        let shown = self.shown(self.reader.at, &self.reader.expansions);
+        self.reader.diff.set_annotations(shown.annotations);
+        self.reader.tags = shown.tags;
+        self.reader.cards = shown.cards;
+    }
+
+    fn shown(&self, section: SectionRef, expansions: &[Expansion]) -> Shown {
         let (mut files, mut tags, mut annotations) = (Vec::new(), Vec::new(), Vec::new());
         for (file, view) in self.guide.fragments(section).iter().enumerate() {
             let Some(context) = self.guide.context(view.fragment.path.as_str()) else {
@@ -544,8 +847,52 @@ impl Review {
                 }
             }
         }
-        (files, tags, annotations)
+        let mut cards = Vec::new();
+        for (id, lines) in self.threads_in(self.guide.id(section)) {
+            let Some(file) = file_of(&files, lines) else {
+                continue;
+            };
+            if let Some(at) = anchor(&files[file], lines) {
+                annotations.push(Annotation::new(file, at, format!("thread-{id}")));
+                cards.push(id.to_owned());
+            }
+        }
+        Shown {
+            files,
+            tags,
+            annotations,
+            cards,
+        }
     }
+}
+
+fn asked_on(review: &Review, asks: &Asks, id: &str) -> Option<(String, Vec<LineSpan>)> {
+    if let Some(thread) = review.threads.get(id) {
+        return Some((thread.section_id.to_string(), thread.lines.clone()));
+    }
+    let ask = asks.get(&review.key(id))?;
+    Some((ask.section.clone(), ask.lines.clone()))
+}
+
+/// The shown file a thread's spans name; an old-side span names the file's old path.
+fn file_of(files: &[FileDiff], lines: &[LineSpan]) -> Option<usize> {
+    let span = lines.first()?;
+    files.iter().position(|f| {
+        let path = match span.side {
+            LineSpanSide::New => &f.new_path,
+            LineSpanSide::Old => &f.old_path,
+        };
+        path.as_deref() == Some(span.path.as_str())
+    })
+}
+
+fn mint_id() -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    format!("t-{:012x}", ((millis & 0xff_ffff_ffff) << 8) | (n & 0xff))
 }
 
 fn next_unread(
