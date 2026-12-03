@@ -4,12 +4,12 @@ Cicerone turns a pull request into a guided review: an agent groups and orders t
 
 ## Layout
 
-| Path        | What lives there                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `core/`     | The TypeScript CLI (`cicerone`): gathering, generation, validation, Q&A, submit. Owns every call to git, gh, acli and the agent CLIs. |
-| `core/e2e/` | End-to-end tests that run the built CLI against fake CLIs and a scripted git repo.                                                    |
-| `app/`      | The rune desktop app (Rust). Owns display and read state. Starts only `cicerone`, never an agent CLI.                                 |
-| `docs/`     | Spec, architecture and the conventions below.                                                                                         |
+| Path        | What lives there                                                                                                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core/`     | The TypeScript CLI (`cicerone`): gathering, generation, validation, Q&A, updates, submit and merge, reading orders, `config.json`, local clean-up. Owns every call to git, gh, acli and the agent CLIs. |
+| `core/e2e/` | End-to-end tests that run the built CLI against fake CLIs and a scripted git repo.                                                                                                                      |
+| `app/`      | The rune desktop app (Rust). Owns display and read state. Starts only `cicerone`, never an agent CLI.                                                                                                   |
+| `docs/`     | Spec, architecture and the conventions below.                                                                                                                                                           |
 
 ## Commands
 

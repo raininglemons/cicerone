@@ -10,7 +10,7 @@ For every reviewer of a change here. Conventions live in CLAUDE.md and `docs/`; 
 
 ## What counts
 
-- **Invariants** (docs/spec.md, Domain model): a changed line that can end up in no fragment or in two; a range accepted outside a changed hunk; a reading order not derived from `uses`; a guide written without a resumable session; a state that mixes two heads.
+- **Invariants** (docs/spec.md, Domain model): a changed line that can end up in no fragment or in two; a range accepted outside a changed hunk; a reading order not derived in plain code from agent-written edges (`uses` for the built-in orders, the order's own edges for a custom one), or a position taken from the agent; a guide written without a resumable session; a state that mixes two heads.
 - **Determinism**: model output used where the spec says code decides (coverage, allocation, order, staleness), or code that trusts the agent's JSON without schema validation.
 - **Agent safety**: an agent CLI invoked with write tools, outside the worktree, with `--no-session-persistence` or `--ephemeral`, or with PR/ticket text outside tags.
 - **Process calls**: a CLI spawned through a shell string, or an external call that bypasses its runner (and so the e2e fakes).

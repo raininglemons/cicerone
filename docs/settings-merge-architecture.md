@@ -774,6 +774,7 @@ The rules are the core's (§5.6); the app decides when to ask, and asks the revi
 - **Unposted drafts** on a merged PR stay with its guide; the confirmation's count is the last word on them.
 - The tidy job is one `cicerone` child, like `prs`; a quit closes it between two changes at worst, and the core's lock and renames leave nothing half removed.
 - A guide open in the reader is never tidied (`--keep`), and its lock would stop the core anyway while a question runs.
+- `Tidy` runs one job at a time, in the order asked, and drops a job already running or waiting; a refusal is the core's `error:` line without its prefix.
 
 ```rust
 // tidy.rs
@@ -787,6 +788,8 @@ impl<P: Process> Tidy<P> {
     pub fn remove_guide(&mut self, guide_dir: &Path, cicerone: &Cicerone, waker: &Waker);
     pub fn drain(&mut self) -> Option<(TidyJob, Result<TidyReport, String>)>;
     pub fn is_running(&self) -> bool;
+    pub fn pending(&self, job: &TidyJob) -> bool;                                 // that job is running or waiting
+    pub fn result(&self, job: &TidyJob) -> Option<&Result<TidyReport, String>>;   // the last answer of a Now, Usage or Clone job
 }
 // toasts.rs
 impl Toasts {

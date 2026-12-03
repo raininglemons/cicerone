@@ -239,25 +239,30 @@ Designed in [refresh-submit-architecture.md](./refresh-submit-architecture.md) �
 
 `CICERONE_HOME` defaults to `~/.cicerone`. `<host>` is the PR's host (`github`), or `local` for a `base..head` range, which is read from a clone and never from a host. `<repo>` is `<owner>__<repo>` (or `local__<dirname>` when `origin` is not GitHub). `<change>` is `pr-<n>` or `range-<encodeURIComponent(source.head)>`: the branch the head ref names, or the short head SHA when detached (§2), encoded so that `feature/x` (`feature%2Fx`) and `feature-x` stay apart.
 
-| Path                                                           | Shape                    | Written by                                                                                                          | Read by                              |
-| -------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `config.json`                                                  | `Config`                 | The user, by hand                                                                                                   | core                                 |
-| `guides/<host>/<repo>/<change>/.lock`                          | text: pid, token, holder | core (`gather`, `generate`, `refresh`, `ask`, `submit`), while it holds the change (refresh-submit-architecture §5) | core                                 |
-| `guides/<host>/<repo>/<change>/latest.json`                    | `LatestGuide`            | core (`generate`, `refresh`), only after that head's `guide.json`                                                   | core, app                            |
-| `guides/<host>/<repo>/<change>/readstate.json`                 | `ReadState`              | **app** only                                                                                                        | app                                  |
-| `guides/<host>/<repo>/<change>/<headSha>/change.json`          | `ChangeSet`              | core (`gather`, and `generate` and `refresh` through it)                                                            | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/ticket.json`          | `Ticket`                 | core (`gather`; `refresh` copies the previous head's); absent when no ticket                                        | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/plan.json`            | `RefreshPlan` (M5)       | core (`refresh`, also with `--plan`); `fromHead` names the guide it was planned from                                | app                                  |
-| `guides/<host>/<repo>/<change>/<headSha>/guide.json`           | `Guide`                  | core (`generate`, `refresh`)                                                                                        | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/fragments.json`       | `FragmentSet`            | core (`generate`, `refresh`)                                                                                        | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/threads/<id>.json`    | `Thread`                 | core (`ask`; `generate` and `refresh` when carrying to a new head)                                                  | core, app                            |
-| `guides/<host>/<repo>/<change>/<headSha>/drafts.json`          | `ReviewDraft` (M5)       | **app**; core once, when carrying to a new head                                                                     | app, core (`submit`)                 |
-| `guides/<host>/<repo>/<change>/<headSha>/reviews.json`         | `ReviewLog` (M5)         | core (`submit`), after each post                                                                                    | app, core (`prs`)                    |
-| `guides/<host>/<repo>/<change>/<headSha>/debug/round-<n>.json` | raw agent reply          | core                                                                                                                | people; the source of new recordings |
-| `worktrees/<host>/<repo>/<change>/`                            | git worktree             | core (`gather`: `git worktree add --detach`; later heads: `git checkout --detach`), under the change's lock         | the agent                            |
+| Path                                                           | Shape                    | Written by                                                                                                                                                                                                      | Read by                                                |
+| -------------------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `config.json`                                                  | `Config`                 | core (`config --init`, `--set`, `--reset`: Settings saves through `--set`); the user by hand, still                                                                                                             | core; the app, for the one key `appearance`, at launch |
+| `config.json.bad`, `config.json.bad-<n>`                       | whatever was there       | core (`config --reset`)                                                                                                                                                                                         | people                                                 |
+| `guides/<host>/<repo>/<change>/.lock`                          | text: pid, token, holder | core (`gather`, `generate`, `refresh`, `ask`, `submit`, `merge`, `order`, `tidy`), while it holds the change (refresh-submit-architecture §5)                                                                   | core                                                   |
+| `guides/<host>/<repo>/<change>/latest.json`                    | `LatestGuide`            | core (`generate`, `refresh`), only after that head's `guide.json`                                                                                                                                               | core, app                                              |
+| `guides/<host>/<repo>/<change>/readstate.json`                 | `ReadState`              | **app** only                                                                                                                                                                                                    | app                                                    |
+| `guides/<host>/<repo>/<change>/auto-merge.json`                | `AutoMergeRecord` (M7)   | core (`merge --auto`; removed by `merge --cancel-auto`): the head and method auto-merge was enabled at                                                                                                          | core (`prs`, `merge --check`), app                     |
+| `guides/<host>/<repo>/<change>/tidy.json`                      | `TidyRecord` (M7)        | core (`tidy`, after removing the working copy; removed when a command brings it back)                                                                                                                           | core (`prs`, `ask`, `order`, `gather`)                 |
+| `guides/<host>/<repo>/<change>/<headSha>/change.json`          | `ChangeSet`              | core (`gather`, and `generate` and `refresh` through it)                                                                                                                                                        | core, app                                              |
+| `guides/<host>/<repo>/<change>/<headSha>/ticket.json`          | `Ticket`                 | core (`gather`; `refresh` copies the previous head's); absent when no ticket                                                                                                                                    | core, app                                              |
+| `guides/<host>/<repo>/<change>/<headSha>/plan.json`            | `RefreshPlan` (M5)       | core (`refresh`, also with `--plan`); `fromHead` names the guide it was planned from                                                                                                                            | app                                                    |
+| `guides/<host>/<repo>/<change>/<headSha>/guide.json`           | `Guide`                  | core (`generate`, `refresh`; `order` adds a custom order)                                                                                                                                                       | core, app                                              |
+| `guides/<host>/<repo>/<change>/<headSha>/fragments.json`       | `FragmentSet`            | core (`generate`, `refresh`)                                                                                                                                                                                    | core, app                                              |
+| `guides/<host>/<repo>/<change>/<headSha>/threads/<id>.json`    | `Thread`                 | core (`ask`; `generate` and `refresh` when carrying to a new head)                                                                                                                                              | core, app                                              |
+| `guides/<host>/<repo>/<change>/<headSha>/drafts.json`          | `ReviewDraft` (M5)       | **app**; core once, when carrying to a new head                                                                                                                                                                 | app, core (`submit`)                                   |
+| `guides/<host>/<repo>/<change>/<headSha>/reviews.json`         | `ReviewLog` (M5)         | core (`submit`), after each post                                                                                                                                                                                | app, core (`prs`)                                      |
+| `guides/<host>/<repo>/<change>/<headSha>/merge.json`           | `MergeRecord` (M7)       | core (`merge`), once GitHub has merged at this head                                                                                                                                                             | app, core (`prs`, `tidy`)                              |
+| `guides/<host>/<repo>/<change>/<headSha>/debug/round-<n>.json` | raw agent reply          | core                                                                                                                                                                                                            | people; the source of new recordings                   |
+| `worktrees/<host>/<repo>/<change>/`                            | git worktree             | core (`gather`: `git worktree add --detach`; later heads: `git checkout --detach`), under the change's lock; removed by `tidy` and added again at the same path by `ask`, `order`, `refresh` or `generate` (M7) | the agent                                              |
 
 - **One worktree per change, not per head.** claude keys sessions by working directory (`~/.claude/projects/<cwd>/<id>.jsonl`), so the path a session was started in must not change for as long as it is resumed. `refresh` moves the same directory to the new head and resumes the guide's session there. Only the change's latest guide can be asked about or submitted; `ask` checks the worktree out at its guide's head when a failed update left it elsewhere (§2).
-- **One lock per change.** Every command that moves the worktree, runs the agent or posts takes `<change>/.lock` first, so an update never checks out a new head under a running answer (refresh-submit-architecture §5).
+- **A working copy can be removed and come back (M7).** `tidy` removes the worktree and `refs/cicerone/pr-<n>/*` of a merged or closed PR, by itself `config.tidy.afterDays` days after it ended, and writes `tidy.json`; the guide stays. `ask` and `order` restore a working copy `tidy` removed before they resume (a fetch of the PR's head, then `git worktree add` at the same path); `refresh` and `generate` restore it through `gather`. `tidy` removes only paths under `CICERONE_HOME`: never a clone named in `config.repos`, never an agent CLI's own files (settings-merge-architecture §5.6).
+- **One lock per change.** Every command that moves or removes the worktree, runs the agent, posts or merges takes `<change>/.lock` first, so an update never checks out a new head under a running answer (refresh-submit-architecture §5).
 - **`latest.json` always names a head that has a guide.** `gather` alone does not write it.
 - Older heads' directories are kept; an older head's guide opens read-only.
 - Every write goes through `writeJson` (validate, temp file, rename), so the app never reads a half-written file.
@@ -275,41 +280,50 @@ cicerone refresh  <guide> [--plan | --no-agent] [--events] [--lifeline]
 cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
 cicerone prs      --json [--cached]                                   M3b: home-architecture.md §3
 cicerone doctor   --json
-cicerone config   --json [--init]
+cicerone config   --json [--init | --set | --reset]                   M7: settings-merge-architecture.md §3
+cicerone merge    <guide> --check --json                              M7: §5
+cicerone merge    <guide> --method merge|squash|rebase [--auto] [--delete-branch] [--events]
+cicerone merge    <guide> --cancel-auto [--events]
+cicerone order    <guide> --order ID [--events] [--lifeline]          M7: §8.2
+cicerone tidy     --json [--after-days N] [--keep ROW]… [--dry-run]   M7: §5.6
+cicerone tidy     <guide> --json [--guide]
+cicerone tidy     --json --clone github:owner/repo
+cicerone tidy     --json --usage
 ```
 
 - `<target>` is a GitHub PR URL or `base..head`. `<guide>` is a guide directory, or a `<target>` (resolved through `latest.json`).
 - `--provider`, `--model`, `--effort` override `config.json`. With no model anywhere, the flag is omitted and the model the CLI reports is recorded.
 - `--thread` ids are minted by the caller and match `[A-Za-z0-9_-]{1,64}`.
+- `prs`, `doctor`, `config`, `merge --check` and `tidy` print one JSON line and take no `--events`. A refused `config --set` is the one command that prints its JSON line and still exits non-zero (2), so the app can show each problem.
 
-| Exit | `ErrorCode`    | Meaning                                                                                                                           |
-| ---- | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | —              | Success                                                                                                                           |
-| 1    | `internal`     | A bug: an uncaught error                                                                                                          |
-| 2    | `usage`        | Bad arguments, unknown section, malformed `--lines`                                                                               |
-| 3    | `prerequisite` | A CLI is missing or signed out; no local clone found                                                                              |
-| 4    | `external`     | `git`, `gh` or `acli` failed                                                                                                      |
-| 5    | `agent`        | The agent run failed, or its reply never became schema-valid                                                                      |
-| 6    | `invariant`    | `checkCoverage` found a missing or duplicated line. Nothing is written                                                            |
-| 7    | `session-gone` | The guide's session cannot be resumed                                                                                             |
-| 8    | `stale-guide`  | The guide is not for the current head: `ask` on a guide that is not the change's latest, `submit` on a moved PR                   |
-| 9    | `cancelled`    | `generate`, `refresh` or `ask` with `--lifeline` saw its stdin close and stopped the agent CLI                                    |
-| 10   | `busy`         | Another command holds the change's lock: `gather`, `generate`, `refresh`, `ask` or `submit` (M5; M4 had one per guide, for `ask`) |
+| Exit | `ErrorCode`    | Meaning                                                                                                                                                         |
+| ---- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | —              | Success                                                                                                                                                         |
+| 1    | `internal`     | A bug: an uncaught error                                                                                                                                        |
+| 2    | `usage`        | Bad arguments, unknown section, malformed `--lines`                                                                                                             |
+| 3    | `prerequisite` | A CLI is missing or signed out; no local clone found                                                                                                            |
+| 4    | `external`     | `git`, `gh` or `acli` failed                                                                                                                                    |
+| 5    | `agent`        | The agent run failed, or its reply never became schema-valid                                                                                                    |
+| 6    | `invariant`    | `checkCoverage` found a missing or duplicated line. Nothing is written                                                                                          |
+| 7    | `session-gone` | The guide's session cannot be resumed                                                                                                                           |
+| 8    | `stale-guide`  | The guide is not for the current head: `ask` or `order` on a guide that is not the change's latest, `submit` or `merge` on a moved PR                           |
+| 9    | `cancelled`    | `generate`, `refresh`, `ask` or `order` with `--lifeline` saw its stdin close and stopped the agent CLI                                                         |
+| 10   | `busy`         | Another command holds the change's lock: `gather`, `generate`, `refresh`, `ask`, `submit`, `merge`, `order` or `tidy` (M5, M7; M4 had one per guide, for `ask`) |
 
 ### Event protocol (`--events`)
 
 One JSON object per line on stdout, each valid against `Event`; nothing else is written to stdout. Logs go to stderr and never contain PR, ticket or source text.
 
-| `kind`     | Fields                                         | Emitted                                                                             |
-| ---------- | ---------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `progress` | `stage: Stage`, `message`                      | On entering a stage. `repair` messages name the round and the problem kinds         |
-| `activity` | `text`                                         | Per agent tool use: tool name and repo-relative path (`Read src/auth/client.ts`)    |
-| `text`     | `text`                                         | Streamed answer text (`ask` only), in order; concatenation is the answer            |
-| `warning`  | `code: WarningCode`, `message`                 | Non-fatal: ticket unavailable, criteria field missing, unexplained lines, …         |
-| `done`     | `guideDir`, `headSha`, `threadId`, `reviewUrl` | Exactly once, last, on success. `threadId` is set by `ask`, `reviewUrl` by `submit` |
-| `error`    | `code: ErrorCode`, `message`                   | Exactly once, last, on failure; the process then exits with the matching code       |
+| `kind`     | Fields                                         | Emitted                                                                                                                                                                                                |
+| ---------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `progress` | `stage: Stage`, `message`                      | On entering a stage. `repair` messages name the round and the problem kinds                                                                                                                            |
+| `activity` | `text`                                         | Per agent tool use: tool name and repo-relative path (`Read src/auth/client.ts`)                                                                                                                       |
+| `text`     | `text`                                         | Streamed answer text (`ask` only), in order; concatenation is the answer                                                                                                                               |
+| `warning`  | `code: WarningCode`, `message`                 | Non-fatal: ticket unavailable, criteria field missing, unexplained lines, …                                                                                                                            |
+| `done`     | `guideDir`, `headSha`, `threadId`, `reviewUrl` | Exactly once, last, on success. `threadId` is set by `ask`, `reviewUrl` by `submit`; `merge` and `order` set neither and the app reads what they wrote (`merge.json`, `auto-merge.json`, `guide.json`) |
+| `error`    | `code: ErrorCode`, `message`                   | Exactly once, last, on failure; the process then exits with the matching code                                                                                                                          |
 
-`Stage` values: `resolve`, `clone`, `diff`, `ticket`, `match` (`refresh` aligning the new head with the guide), `worktree`, `agent`, `validate`, `repair`, `write`, `submit`.
+`Stage` values: `resolve`, `clone`, `diff`, `ticket`, `match` (`refresh` aligning the new head with the guide), `worktree` (also "bringing the working copy back" after `tidy`), `agent`, `validate`, `repair`, `write`, `submit`, `merge`.
 
 ## 5. Algorithms
 
@@ -437,6 +451,8 @@ Worked case for the unit test: `api`(0) uses `pool`; `pool`(1) uses `conn`; `con
 Worked case for tail placement, agent order with uses: `docs` (context); `zod-bounds`; `process-entry-bounds` uses `zod-bounds`; `merge-key-functions`; `objectid-key` (supporting); `config-callers` (mechanical) uses `objectid-key`, `merge-key-functions`; `episode-scope-set` (supporting); `parser-linear`; `fdx-doctype`; `bounds-tests` (test) uses `zod-bounds`, `process-entry-bounds`; `merge-tests` (test) uses `merge-key-functions`, `objectid-key`; `parser-tests` (test) uses `parser-linear`, `fdx-doctype`; unmarked sections are `core`. `definitionsFirst` = `docs`, `zod-bounds`, `process-entry-bounds`, `bounds-tests`, `merge-key-functions`, `objectid-key`, `merge-tests`, `config-callers`, `episode-scope-set`, `parser-linear`, `fdx-doctype`, `parser-tests`. `consumersFirst` is the same with `process-entry-bounds` before `zod-bounds`.
 
 `consumersFirst` is a sort on reversed edges, not `definitionsFirst` reversed: unrelated sections keep the agent's order under both strategies.
+
+**Custom orders (M7)** (`guide/customOrder.ts`, settings-merge-architecture §8). A custom reading order is sorted by the same code from edges the agent wrote for it (`OrderEdges`, one `{ section, after }` per pair), never from a stated position. An edge is dropped when an end is unknown, is a `context` section, or both ends are the same section; a repeated edge counts once. `context` sections keep their head band and its order; every other section is put in one band, as if `core`, whose only edges are the kept ones, so the role bands and tail placement of steps 1 and 4 do not apply: where tests go is the order's to say. That band goes through `breakCycles` and the Kahn sort with the index as the tie-break; the result is `definitionsFirst`'s list. `refresh` sorts each stored order again against the new sections, dropping edges that name a removed one, with no agent call. A test's `tests` tags (settings-merge-architecture §8.4) play no part in any order: `uses` alone decides it.
 
 ### 5.7 Line allocation — `allocateLines`
 
@@ -699,14 +715,16 @@ This is what keeps a branch named `feature/utf-8-fix` from failing a run: `UTF-8
 
 ### Configuration
 
-`CICERONE_HOME/config.json`, shape `Config`; every key optional, defaults applied by the schema.
+`CICERONE_HOME/config.json`, shape `Config`; every key optional, defaults applied by the schema. The core is its only writer: `config --init` writes the defaults, and the app's Settings screen saves each change through `config --set`, which validates the whole file before it writes (settings-merge-architecture §3). It can still be edited by hand.
 
-| Key                                     | Default                       | Use                                                                |
-| --------------------------------------- | ----------------------------- | ------------------------------------------------------------------ |
-| `agent.provider`                        | `claude`                      | Which adapter                                                      |
-| `agent.model`, `agent.effort`           | `null`                        | Passed to the CLI when set                                         |
-| `jira.criteriaFieldId`                  | `null`                        | The instance's acceptance-criteria field, e.g. `customfield_10042` |
-| `watchedRepos`, `agentChoices`, `repos` | see home-architecture.md §3.3 | Home (M3b)                                                         |
+| Key                                                            | Default                                 | Use                                                                |
+| -------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------ |
+| `agent.provider`                                               | `claude`                                | Which adapter                                                      |
+| `agent.model`, `agent.effort`                                  | `null`                                  | Passed to the CLI when set                                         |
+| `jira.criteriaFieldId`                                         | `null`                                  | The instance's acceptance-criteria field, e.g. `customfield_10042` |
+| `watchedRepos`, `agentChoices`, `repos`                        | see home-architecture.md §3.3           | Home (M3b)                                                         |
+| `newCommitCheckMinutes`                                        | `5`                                     | How often the open guide asks for a new head (M5)                  |
+| `appearance`, `instructions`, `readingOrders`, `merge`, `tidy` | see settings-merge-architecture.md §3.1 | Settings (M7)                                                      |
 
 ## 8. Runner seam
 
