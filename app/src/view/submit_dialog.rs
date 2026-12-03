@@ -1,5 +1,3 @@
-use std::cell::Cell;
-
 use chrono::{DateTime, Local, Utc};
 use rune::{Color, Cursor, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Checkbox, Dialog, Kit, RadioItem, Select, SelectAppearance, StateColors, TextArea};
@@ -34,7 +32,6 @@ const VERDICTS: [(ReviewVerdict, &str, &str); 3] = [
 /// Pushes the open dialog into the screen's overlay layer.
 pub fn submit_dialog(s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>) {
     let Some(dialog) = &review.dialog else {
-        METHOD_OPEN.set(false);
         return;
     };
     let finished = matches!(
@@ -639,10 +636,6 @@ const METHODS: [(MergeMethod, &str); 3] = [
     (MergeMethod::Rebase, "Rebase and merge"),
 ];
 
-thread_local! {
-    static METHOD_OPEN: Cell<bool> = const { Cell::new(false) };
-}
-
 fn merge_block(
     s: &State,
     review: &Review,
@@ -721,9 +714,9 @@ fn merge_block(
     let ticked = dialog.want_merge;
     let toggle = (!live).then(|| {
         on(|s, _| {
-            METHOD_OPEN.set(false);
             if let Some(dialog) = s.review_mut().dialog.as_mut() {
                 dialog.want_merge = !dialog.want_merge;
+                dialog.method_open = false;
             }
         })
     });
@@ -865,12 +858,12 @@ fn method_select(
         .appearance(SelectAppearance::Field)
         .width(210.0)
         .current(current)
-        .open(METHOD_OPEN.get() && !live)
+        .open(dialog.method_open && !live)
         .disabled(live || labels.is_empty())
-        .on_toggle(|_: &mut State| METHOD_OPEN.set(!METHOD_OPEN.get()))
-        .on_close(|_: &mut State| METHOD_OPEN.set(false))
+        .on_toggle(|s: &mut State| set_method_open(s, None))
+        .on_close(|s: &mut State| set_method_open(s, Some(false)))
         .on_choose(|s: &mut State, label: &str, _| {
-            METHOD_OPEN.set(false);
+            set_method_open(s, Some(false));
             let picked = METHODS.iter().find(|(_, l)| *l == label).map(|(m, _)| *m);
             if let (Some(dialog), Some(method)) = (s.review_mut().dialog.as_mut(), picked) {
                 dialog.method = Some(method);
@@ -878,6 +871,13 @@ fn method_select(
         })
         .build(k, popups);
     row().key("method").h(34.0).center_y().child(select)
+}
+
+/// `None` toggles.
+fn set_method_open(s: &mut State, open: Option<bool>) {
+    if let Some(dialog) = s.review_mut().dialog.as_mut() {
+        dialog.method_open = open.unwrap_or(!dialog.method_open);
+    }
 }
 
 fn tick(key: &str, label: &str, checked: bool, toggle: Option<Press>, k: &Kit) -> El {
