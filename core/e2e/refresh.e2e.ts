@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -307,7 +307,10 @@ describe('refresh recordings', () => {
       ['refresh-codex', 'refresh.jsonl'],
       ['home/moved', 'claude-refresh.jsonl'],
       ['home/moved', 'codex-refresh.jsonl'],
-      ['home/moved', 'claude-start-review.jsonl']
+      ['home/moved', 'claude-start-review.jsonl'],
+      ['refresh-instructions', 'start-review.jsonl'],
+      ['refresh-test-tags', 'refresh.jsonl'],
+      ['order-claude', 'refresh.jsonl']
     ];
 
     for (const [scenario = '', file = ''] of replies) {
@@ -854,5 +857,86 @@ describe('refresh', () => {
     );
     expect(call.argv).not.toContain('--ephemeral');
     expect((await readGuide(fixture.vars.reviewHead)).session).toEqual(old.session);
+  });
+});
+
+const TEST_SECTION = 'connection-manager-tests';
+const MANAGER_TEST = 'test/ConnectionManager.test.ts';
+
+async function writeConfig(config: object): Promise<void> {
+  await mkdir(home, { recursive: true });
+  await writeFile(join(home, 'config.json'), JSON.stringify(config));
+}
+
+const testsOf = (fragments: FragmentSet['fragments'], path: string) =>
+  [
+    ...(fragments.find((fragment) => fragment.sectionId === TEST_SECTION && fragment.path === path)
+      ?.tests ?? ['no such fragment'])
+  ].sort();
+
+describe('refresh with reviewer instructions', () => {
+  it("an update keeps the guide's voice", async () => {
+    await writeConfig({ instructions: 'GUIDE-VOICE-3a1f: write plainly.' });
+    await generateGuide('refresh-instructions');
+    await writeConfig({ instructions: 'LATER-VOICE-9b2e: write tersely.' });
+    await push(PrHead.REVIEW);
+    const run = await refresh([], 'refresh-instructions');
+    expectExit(run, 0);
+    const call = onlyAgentCall(run);
+
+    expect(block(call.stdin, 'reviewer-instructions')).toBe('GUIDE-VOICE-3a1f: write plainly.');
+    expect(call.stdin).not.toContain('LATER-VOICE-9b2e');
+    expect((await readGuide(fixture.vars.reviewHead)).instructions).toBe(
+      'GUIDE-VOICE-3a1f: write plainly.'
+    );
+
+    const later = await cicerone(['generate', PR_URL], 'refresh-instructions');
+    expectExit(later, 0);
+    expect(agentCalls(later).map((made) => made.argv.includes('--session-id'))).toEqual([true]);
+    expect((await readGuide(fixture.vars.reviewHead)).instructions).toBe(
+      'LATER-VOICE-9b2e: write tersely.'
+    );
+  });
+});
+
+describe('refresh with tests beside their code', () => {
+  it('tags follow their ranges to the new head', async () => {
+    const old = await generateGuide('refresh-test-tags');
+    const before = testsOf(await readFragments(fixture.vars.headSha), MANAGER_TEST);
+    await push(PrHead.REBASED);
+    const run = await refresh([], 'refresh-test-tags');
+    expectExit(run, 0);
+    const moved = await readGuide(fixture.vars.rebasedHead);
+    const authStart = (guide: Guide) =>
+      guide.sections
+        .find((section) => section.id === AUTH_SECTION)
+        ?.ranges.find((range) => range.path === AUTH_CLIENT)?.start ?? 0;
+
+    expect(agentCalls(run)).toEqual([]);
+    expect(before).toEqual(['connection-manager', 'sync-worker-call-site']);
+    expect(testsOf(await readFragments(fixture.vars.rebasedHead), MANAGER_TEST)).toEqual(before);
+    expect(authStart(moved)).toBe(authStart(old) + 2);
+    expect(
+      moved.sections
+        .find((section) => section.id === TEST_SECTION)
+        ?.ranges.map((range) => range.tests)
+    ).toEqual(
+      old.sections
+        .find((section) => section.id === TEST_SECTION)
+        ?.ranges.map((range) => range.tests)
+    );
+  });
+
+  it('a tag naming a section the update removed is dropped', async () => {
+    await generateGuide('refresh-test-tags');
+    await push(PrHead.REVIEW);
+    const run = await refresh([], 'refresh-test-tags');
+    expectExit(run, 0);
+    const guide = await readGuide(fixture.vars.reviewHead);
+    const fragments = await readFragments(fixture.vars.reviewHead);
+
+    expect(guide.sections.map((section) => section.id)).not.toContain(SYNC_SECTION);
+    expect(testsOf(fragments, MANAGER_TEST)).toEqual(['connection-manager']);
+    expect(fragments.filter((fragment) => fragment.tests.includes(SYNC_SECTION))).toEqual([]);
   });
 });

@@ -1,0 +1,3 @@
+✓ Authenticated
+  Site: example.atlassian.net
+  Email: reviewer@example.com

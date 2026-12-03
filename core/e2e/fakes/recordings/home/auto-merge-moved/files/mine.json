@@ -1,0 +1,38 @@
+[
+  {
+    "author": {
+      "id": "U_x",
+      "is_bot": false,
+      "login": "raininglemons",
+      "type": "User",
+      "url": "https://github.com/raininglemons"
+    },
+    "isDraft": false,
+    "number": 5,
+    "repository": {
+      "name": "tools",
+      "nameWithOwner": "acme/tools"
+    },
+    "title": "Bump the lint preset",
+    "updatedAt": "2026-12-02T22:00:00Z",
+    "url": "https://github.com/acme/tools/pull/5"
+  },
+  {
+    "author": {
+      "id": "U_x",
+      "is_bot": false,
+      "login": "raininglemons",
+      "type": "User",
+      "url": "https://github.com/raininglemons"
+    },
+    "isDraft": false,
+    "number": 11,
+    "repository": {
+      "name": "cicerone",
+      "nameWithOwner": "raininglemons/cicerone"
+    },
+    "title": "Document the fixture repositories",
+    "updatedAt": "2026-11-29T10:00:00Z",
+    "url": "https://github.com/raininglemons/cicerone/pull/11"
+  }
+]

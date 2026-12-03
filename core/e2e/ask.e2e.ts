@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -589,5 +589,31 @@ describe('ask', () => {
     expect(section.inner.split('\n')).toEqual(['src/sync/reconnectLoop.ts']);
     expect(blocks(stdin, 'selected-lines')).toEqual([]);
     expect((await readThread('t-1')).sectionId).toBe('unexplained');
+  });
+});
+
+describe('ask with reviewer instructions', () => {
+  it('a question carries the current instructions', async () => {
+    await mkdir(home, { recursive: true });
+    const configPath = join(home, 'config.json');
+    await writeFile(
+      configPath,
+      JSON.stringify({ instructions: 'GUIDE-VOICE-3a1f: write plainly.' })
+    );
+    const guide = await generateGuide();
+    await writeFile(
+      configPath,
+      JSON.stringify({ instructions: 'ASK-VOICE-9b2e: answer tersely.' })
+    );
+    const asked = await ask('t-1', ON_LINES, QUESTION);
+    expectExit(asked, 0);
+    const call = onlyCall(asked);
+
+    expect(guide.instructions).toBe('GUIDE-VOICE-3a1f: write plainly.');
+    expect(call.argv).toContain('--fork-session');
+    expect(blocks(call.stdin, 'reviewer-instructions').map((block) => block.inner)).toEqual([
+      'ASK-VOICE-9b2e: answer tersely.'
+    ]);
+    expect(call.stdin).not.toContain('GUIDE-VOICE-3a1f');
   });
 });

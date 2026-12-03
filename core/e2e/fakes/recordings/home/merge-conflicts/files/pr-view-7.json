@@ -1,0 +1,20 @@
+{
+  "baseRefName": "main",
+  "body": "Replaces per-client connections with one shared ConnectionManager.\n\nCloses #12",
+  "closingIssuesReferences": [
+    {
+      "id": "I_kwDOQcicerone12",
+      "number": 12,
+      "repository": {
+        "id": "R_kgDOQcicerone",
+        "name": "cicerone",
+        "owner": { "id": "U_kgDOBraininglemons", "login": "raininglemons" }
+      },
+      "url": "https://github.com/raininglemons/cicerone/issues/12"
+    }
+  ],
+  "headRefName": "feature/HAY-318-connection-singleton",
+  "number": 7,
+  "title": "Share one connection through ConnectionManager",
+  "url": "https://github.com/raininglemons/cicerone/pull/7"
+}

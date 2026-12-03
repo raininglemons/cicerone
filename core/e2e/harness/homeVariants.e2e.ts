@@ -10,7 +10,18 @@ import { DiffLineKind } from '../../src/schema/DiffLine.js';
 import { FragmentSet } from '../../src/schema/FragmentSet.js';
 import { Side } from '../../src/schema/LineSpan.js';
 import { Thread } from '../../src/schema/Thread.js';
-import { PR7_DRAFTS, PR7_THREAD, writeHomeFixture, type HomeFixture } from '../writeHomeFixture.js';
+import { Config } from '../../src/schema/Config.js';
+import { Guide } from '../../src/schema/Guide.js';
+import {
+  INSTRUCTIONS,
+  PR7_DRAFTS,
+  PR7_THREAD,
+  RISK_ORDER,
+  WITH_WORKING_COPY,
+  writeHomeFixture,
+  type HomeFixture
+} from '../writeHomeFixture.js';
+import { git } from './git.js';
 import type { FakeCall } from './runWithFakes.js';
 
 const fakesDir = fileURLToPath(new URL('../fakes/', import.meta.url));
@@ -18,7 +29,7 @@ const SYNC_WORKER = 'src/sync/SyncWorker.ts';
 const AUTH_CLIENT = 'src/auth/AuthClient.ts';
 const PR7 = 'https://github.com/raininglemons/cicerone/pull/7';
 
-type Vars = { headSha: string; reviewHead: string };
+type Vars = { headSha: string; reviewHead: string; toolsMergedAt: string; goneClosedAt: string };
 
 let fixture: HomeFixture;
 let vars: Vars;
@@ -155,5 +166,106 @@ describe('fixture:home for M5', () => {
       'repo clone raininglemons/cicerone'
     );
     expect(made.filter((call) => call.matched === null)).toEqual([]);
+  });
+});
+
+const DETAIL_JQ =
+  '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function fake(scenario: string, argv: string[], log: string, stdin = ''): string {
+  return execFileSync(process.execPath, [join(fakesDir, 'fake-cli.js'), 'gh', ...argv], {
+    env: {
+      ...process.env,
+      FAKE_SCENARIO: join(fakesDir, 'recordings', scenario),
+      FAKE_LOG: log,
+      FAKE_VARS: fixture.vars
+    },
+    input: stdin,
+    encoding: 'utf8'
+  });
+}
+
+describe('fixture:home for M7', () => {
+  it('config.json holds the instructions and one reading order', async () => {
+    const config = Config.parse(
+      JSON.parse(await readFile(join(fixture.home, 'config.json'), 'utf8'))
+    );
+
+    expect(config.instructions).toBe(INSTRUCTIONS);
+    expect(config.readingOrders).toEqual([RISK_ORDER]);
+  });
+
+  it('#5 and #4 each have a working copy in a managed clone, which their guide names', async () => {
+    for (const { repo, number } of WITH_WORKING_COPY) {
+      const segment = repo.replace('/', '__');
+      const clone = join(fixture.home, 'repos', 'github', segment);
+      const worktree = join(fixture.home, 'worktrees', 'github', segment, `pr-${number}`);
+      const guide = Guide.parse(
+        JSON.parse(
+          await readFile(
+            join(
+              fixture.home,
+              'guides',
+              'github',
+              segment,
+              `pr-${number}`,
+              vars.headSha,
+              'guide.json'
+            ),
+            'utf8'
+          )
+        )
+      );
+
+      expect((await git(worktree, ['rev-parse', 'HEAD'])).trim(), repo).toBe(vars.headSha);
+      expect(await git(clone, ['worktree', 'list', '--porcelain']), repo).toContain(
+        `worktree ${worktree}\n`
+      );
+      expect((await git(clone, ['rev-parse', `refs/cicerone/pr-${number}/head`])).trim()).toBe(
+        vars.headSha
+      );
+      expect(await git(clone, ['config', 'remote.origin.url'])).toBe(
+        `https://github.com/${repo}.git\n`
+      );
+      expect(guide.session.worktree, repo).toBe(worktree);
+    }
+  });
+
+  it('home/tidy answers #5 merged 8 days ago and #4 closed yesterday', async () => {
+    const log = join(await mkdtemp(join(tmpdir(), 'cicerone-home-m7-')), 'calls.jsonl');
+    const tools = JSON.parse(
+      fake('home/tidy', ['api', 'repos/acme/tools/pulls/5', '--jq', DETAIL_JQ], log)
+    ) as {
+      merged: boolean;
+      closedAt: string;
+    };
+    const gone = JSON.parse(
+      fake('home/tidy', ['api', 'repos/acme/gone/pulls/4', '--jq', DETAIL_JQ], log)
+    ) as {
+      state: string;
+      merged: boolean;
+      closedAt: string;
+    };
+    const ago = (at: string) => Math.round((Date.now() - Date.parse(at)) / DAY_MS);
+
+    expect(tools).toMatchObject({ merged: true, closedAt: vars.toolsMergedAt });
+    expect(ago(tools.closedAt)).toBe(8);
+    expect(gone).toMatchObject({ state: 'closed', merged: false, closedAt: vars.goneClosedAt });
+    expect(ago(gone.closedAt)).toBe(1);
+  });
+
+  it('home/auto-merge tells the auto-merge mutations from the checks query', async () => {
+    const log = join(await mkdtemp(join(tmpdir(), 'cicerone-home-m7-')), 'calls.jsonl');
+    const graphql = ['api', 'graphql', '--input', '-'];
+    const ask = (query: string) => fake('home/auto-merge', graphql, log, JSON.stringify({ query }));
+
+    expect(ask('mutation { enablePullRequestAutoMerge }')).toContain('enabledAt');
+    expect(ask('mutation { disablePullRequestAutoMerge }')).toContain(
+      'disablePullRequestAutoMerge'
+    );
+    expect(ask('query { search }')).toBe(
+      await readFile(join(fakesDir, 'recordings', 'home', 'files', 'checks.json'), 'utf8')
+    );
   });
 });

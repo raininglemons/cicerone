@@ -1,0 +1,20 @@
+[
+  {
+    "author": {
+      "id": "U_x",
+      "is_bot": false,
+      "login": "linus",
+      "type": "User",
+      "url": "https://github.com/linus"
+    },
+    "isDraft": false,
+    "number": 41,
+    "repository": {
+      "name": "widgets",
+      "nameWithOwner": "acme/widgets"
+    },
+    "title": "Widget picker keyboard navigation",
+    "updatedAt": "{{widgetsUpdatedAt}}",
+    "url": "https://github.com/acme/widgets/pull/41"
+  }
+]

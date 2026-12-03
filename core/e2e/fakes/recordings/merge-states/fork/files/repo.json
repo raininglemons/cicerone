@@ -1,0 +1,8 @@
+{
+  "merge": true,
+  "squash": true,
+  "rebase": false,
+  "deletesBranch": false,
+  "autoMerge": false,
+  "canPush": true
+}

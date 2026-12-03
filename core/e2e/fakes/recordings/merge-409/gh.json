@@ -1,0 +1,28 @@
+[
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7",
+      "--jq",
+      "{state, merged, draft, headSha: .head.sha, headRef: .head.ref, headRepo: .head.repo.full_name, baseRef: .base.ref, mergeableState: .mergeable_state, nodeId: .node_id, autoMerge: .auto_merge, mergedBy: .merged_by.login, mergedAt: .merged_at}"
+    ],
+    "stdoutFile": "pull.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/merge",
+      "--method",
+      "PUT",
+      "--input",
+      "-",
+      "--jq",
+      "{sha, merged}"
+    ],
+    "stdoutFile": "conflict.json",
+    "stderr": "gh: Conflict (HTTP 409)\nHead branch was modified. Review and try the merge again.\n",
+    "exitCode": 1
+  }
+]

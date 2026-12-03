@@ -1,0 +1,46 @@
+[
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7",
+      "--jq",
+      "{state, merged, draft, headSha: .head.sha, headRef: .head.ref, headRepo: .head.repo.full_name, baseRef: .base.ref, mergeableState: .mergeable_state, nodeId: .node_id, autoMerge: .auto_merge, mergedBy: .merged_by.login, mergedAt: .merged_at}"
+    ],
+    "nth": 1,
+    "stdoutFile": "pull-unstable.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7",
+      "--jq",
+      "{state, merged, draft, headSha: .head.sha, headRef: .head.ref, headRepo: .head.repo.full_name, baseRef: .base.ref, mergeableState: .mergeable_state, nodeId: .node_id, autoMerge: .auto_merge, mergedBy: .merged_by.login, mergedAt: .merged_at}"
+    ],
+    "stdoutFile": "pull.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "graphql", "--input", "-"],
+    "stdoutFile": "unstable.json",
+    "stderr": "gh: GraphQL: Pull request is in unstable status (enablePullRequestAutoMerge)\n",
+    "exitCode": 1
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/merge",
+      "--method",
+      "PUT",
+      "--input",
+      "-",
+      "--jq",
+      "{sha, merged}"
+    ],
+    "stdoutFile": "merged.json",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

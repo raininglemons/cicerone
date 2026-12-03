@@ -741,6 +741,7 @@ Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log 
 
 - A call matches an entry when the argument counts are equal and every element is equal, after `{{var}}` substitution; `"*"` matches any one argument (a schema, a uuid, a temp path).
 - `nth` (optional, 1-based) restricts the entry to the nth call that matches its `argv`; without it the entry answers every such call. This is how a repair round or an acli retry gets a different reply from the same arguments.
+- `stdinIncludes` (optional) further restricts the entry to calls whose stdin contains that text, and `nth` then counts only those. `gh api graphql --input -` has one argv for every query, so a mutation is told from the checks query by its name.
 - `stdoutFile` content has `{{var}}` substituted, plus `{{arg:--flag}}` for the argument that followed `--flag` in the call (so a recorded stream echoes the `--session-id` it was given).
 - `cloneFrom` (optional, `{{var}}` substituted) makes a recorded `gh repo clone` leave a real clone: before replying, the fake runs `git clone --no-checkout <cloneFrom> <dir>`, where `<dir>` is the argument before `--` (the last argument when there is none), and copies `remote.origin.url` and every `url.*.insteadOf` from `<cloneFrom>`, so the clone fetches from the fixture's bare origin as the fixture does.
 - `hang` (optional, `true`) stands for an agent run that never ends: after replying, the fake sleeps until it is signalled (at most 60 s, so a leaked fake does not outlive its test).

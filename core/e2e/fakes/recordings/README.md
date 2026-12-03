@@ -254,6 +254,7 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 
 - `gh api repos/<o>/<r>/pulls/<n> --jq .head.sha` (a refresh's first call) for every PR with a guide or a generatable one → `files/head-<o>-<r>-<n>.txt`: #7 `{{prHead}}`, #9, #11 and `acme/tools#5` `{{headSha}}`, `acme/gone#4` `4444bbbb…`; `ask-gone`, `ask-hang` and `hang` have them too. `gh repo clone acme/gone …` → exit 1, not found, so a plan check on `acme/gone#4` fails at its clone.
 - The reviews `POST` for #7, #11 and `acme/tools#5` → `files/review-<o>-<r>-<n>.json`: ids 4242, 4343 and 4444 with their `html_url`.
+- `fixture:home` (M7) writes `config.json` with `instructions` "Write plainly." and the reading order `o-risk` "Risk first", gives `acme/tools#5` and `acme/gone#4` working copies (a managed clone under `repos/github/` fetching from the fixture's origin, which gains `refs/pull/5/head`, their `refs/cicerone/pr-<n>/*` and a worktree their guide's `session.worktree` names), and adds the vars `toolsMergedAt` and `goneClosedAt`, 8 days and 1 day before it ran, for `home/tidy`.
 - `fixture:home` also asks one question on #7's guide (thread `t-00005e1f0001`, `sync-worker-call-site`, `SyncWorker.ts` new 7–8, through the 1st fork) and writes its `drafts.json` as the app would: `d-00005e1f0002` on `SyncWorker.ts` new 7–8 and `d-00005e1f0003` on `AuthClient.ts` old 14–17 and new 10, both lines `reviewHead` treats differently. `acme/tools#5` and `acme/gone#4` are copied before, so they have neither. It also writes `moved-origin.git`, a copy of the bare origin with `refs/pull/7/head` at `reviewHead`, wired like the fixture's, as var `movedOrigin`.
 
 ## home/hang
@@ -303,3 +304,140 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 ## home/submit-422
 
 - Every `home` recording with #7 at the fixture head, except that the reviews `POST`s → exit 1 with `submit-422`'s body and stderr.
+
+## M7: the detail call (shared)
+
+Every detail call in `home`, `home/*`, `prs-lists`, `prs-lists/*` and `prs-watched-404` is `gh api repos/<o>/<r>/pulls/<n> --jq {headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}`, and each reply carries `autoMerge` (GitHub's `auto_merge` object, `{ "enabled_by": { "login" }, "merge_method", … }`, or null) and `closedAt` (ISO or null).
+
+## merge-\* (shared)
+
+For `merge.e2e.ts`. A test generates the guide under `generate-pr`, then runs `merge` under one of these. Every pull request answer is the reply to `gh api repos/raininglemons/cicerone/pulls/7 --jq {state, merged, draft, headSha: .head.sha, headRef: .head.ref, headRepo: .head.repo.full_name, baseRef: .base.ref, mergeableState: .mergeable_state, nodeId: .node_id, autoMerge: .auto_merge, mergedBy: .merged_by.login, mergedAt: .merged_at}`: open, not a draft, head `{{headSha}}` on `feature/singleton` in `raininglemons/cicerone`, base `main`, `node_id` `PR_kwDOCicerone7`, unless a line below says otherwise. The repository answer is `gh api repos/raininglemons/cicerone --jq {merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge, deletesBranch: .delete_branch_on_merge, autoMerge: .allow_auto_merge, canPush: .permissions.push}`: merge and squash allowed, rebase not, no auto-merge, push. The merge is `gh api repos/raininglemons/cicerone/pulls/7/merge --method PUT --input - --jq {sha, merged}` → `9f8e7d6c…f7e6d5`; the branch delete is `gh api repos/raininglemons/cicerone/git/refs/heads/feature%2Fsingleton --method DELETE`; auto-merge is `gh api graphql --input -`.
+
+## merge
+
+- The pull request call → `files/pull.json`: `clean`. The repository call → `files/repo.json`. The `PUT` → `files/merged.json`.
+
+## merge-delete-branch
+
+- `merge`'s, and the `DELETE` → no output, exit 0 (GitHub's 204).
+
+## merge-branch-kept
+
+- `merge`'s, and the `DELETE` → exit 1, `files/ref-failed.json` and gh's stderr `gh: Unprocessable Entity (HTTP 422)` then `Reference update failed`: a `branch-not-deleted` warning, the merge standing.
+
+## merge-moved
+
+- The pull request call → `files/pull-moved.json`: head `{{reviewHead}}`. No `PUT` is recorded, so a merge fails the run.
+
+## merge-409
+
+- The pull request call → `clean` at `{{headSha}}`; the `PUT` → exit 1, `files/conflict.json` and stderr `gh: Conflict (HTTP 409)` then `Head branch was modified. Review and try the merge again.`: `stale-guide`.
+
+## merge-405
+
+- The pull request call → `clean`; the `PUT` → exit 1, `files/not-mergeable.json` and stderr `gh: Method Not Allowed (HTTP 405)` then `Pull Request is not mergeable`, which `ghRefusal` gives as `Method Not Allowed (HTTP 405): Pull Request is not mergeable`.
+
+## merge-states/\<state\>
+
+One pull request answer per directory, with `merge`'s repository call, `PUT` and `DELETE` recorded beside it, so a call the state forbids shows as an assertion rather than an unrecorded call.
+
+- `draft` (`draft: true`), `dirty`, `behind`, `unstable`, `blocked`: `mergeable_state` as named. `merged`: `state: closed`, `merged: true`, `merged_by` octocat at 2026-12-02T21:40:00Z, `mergeable_state` `unknown` as GitHub gives a merged PR. `closed`: `state: closed`. `fork`: `clean`, head in `contributor/cicerone`. `no-push`: `clean`, with a repository answer whose fields are all null and `canPush` false, as for a reader without push.
+- `unknown`: the 1st to 3rd pull request calls → `unknown`, any later → `clean`.
+- `unstable-auto`, `blocked-auto`, `dirty-auto`, `behind-auto`: as named, with a repository answer allowing auto-merge. `auto-on`: `blocked`, `auto_merge` enabled by octocat with `merge_method` squash, auto-merge allowed.
+
+## merge-auto
+
+- The pull request call → `files/pull-blocked.json`: `blocked`. The repository call → auto-merge allowed. `gh api graphql --input -` → `files/enabled.json`: `enablePullRequestAutoMerge.pullRequest.autoMergeRequest.enabledAt`. No `PUT`.
+
+## merge-auto-clean
+
+- The pull request call → `clean`; the repository call → auto-merge allowed; the `PUT` → merged. No `graphql`.
+
+## merge-auto-refused
+
+- The pull request call → `unstable` every time; `graphql` → exit 1, `files/unstable.json` (a GraphQL `errors` body) and stderr `gh: GraphQL: Pull request is in unstable status (enablePullRequestAutoMerge)`, which `ghRefusal` gives as `Pull request is in unstable status`.
+
+## merge-auto-raced
+
+- The 1st pull request call → `unstable`, any later → `clean`; `graphql` → `merge-auto-refused`'s refusal; the `PUT` → merged.
+
+## merge-auto-cancel
+
+- The pull request call → `files/pull-auto-on.json`: `blocked`, `auto_merge` enabled by raininglemons; `graphql` → `files/disabled.json`: `disablePullRequestAutoMerge` answering `autoMergeRequest: null`.
+
+## merge-auto-gone
+
+- The pull request call → `blocked`, `auto_merge` null. No `graphql`, so a disable mutation fails the run.
+
+## generate-test-tags
+
+- `generate-pr`'s gather and start, with the base draft's ranges each carrying `tests`: `connection-manager-tests` uses `connection-manager`, `auth-client-call-site` and `sync-worker-call-site`, and covers `test/ConnectionManager.test.ts` new 1–6 tagged `connection-manager` and `sync-worker-call-site`, new 7–12 tagged `transport-rename` (outside its `uses`), and `test/AuthClient.test.ts` new 2–7 untagged; `connection-manager`'s `ConnectionManager.ts` range is tagged `transport-rename` (a code section's tag). Every other range has `tests: []`.
+
+## refresh-test-tags
+
+- `refresh-claude`'s gh. `claude` start → `files/start.jsonl`: `generate-test-tags`' draft. The 1st resume with a schema → `files/refresh.jsonl`: `refresh-claude`'s reply for `reviewHead` with `sync-worker-call-site` removed, its `SyncWorker.ts` range and checks folded into `auth-client-call-site`, and `tests: []` on every range. At `rebasedHead` no agent call is made.
+
+## refresh-instructions
+
+- `refresh-claude`'s, except that the `claude` start answers the 1st call with `files/start.jsonl` and the 2nd with `files/start-review.jsonl` (`home/moved`'s guide for `reviewHead`), for a `generate` at the new head after an update.
+
+## order-\* (shared)
+
+For `order.e2e.ts`, whose home's `config.json` holds the order `o-risk`. The reply is `OrderEdges` as the last structured output of a resume with a schema (claude: `--model claude-haiku-5-5 --resume * --json-schema *`; codex: `exec resume 019ac0de-… … --model gpt-5.5 --output-schema * -`), with no tool call.
+
+## order-claude
+
+- `refresh-claude`'s gh and `generate-pr`'s start. The 1st resume with a schema → `files/order.jsonl`: four edges, `auth-client-call-site` after `token-refresh-call-site`, `connection-manager`, `sync-worker-call-site` and `token-refresh-call-site` after `connection-lifecycle`, listed in an order that is not the sorted one. The 2nd → `files/refresh.jsonl`: `refresh-test-tags`' reply for `reviewHead`, which removes `sync-worker-call-site`.
+
+## order-codex
+
+- `generate-codex`'s gh and start; `codex exec resume … --output-schema * -`, 1st → `files/order.jsonl`: `order-claude`'s edges as the last `agent_message`.
+
+## order-cycle
+
+- `generate-pr`'s gh and start; the 1st resume with a schema → `files/order.jsonl`: `token-refresh-call-site` and `auth-client-call-site` each after the other, `connection-manager` after the unknown `retry-helper`, and `exports` after itself.
+
+## tidy
+
+- `gh.json` is `[]`: `tidy` makes no network call, so any `gh` call fails the run.
+
+## home/merge
+
+Every `home` recording, and the merge calls the app makes from the submit dialog:
+
+- #7's pull request call (the `merge-*` `--jq`) → `files/merge-pull-raininglemons-cicerone-7.json`: `clean` at `{{prHead}}` on `feature/singleton`; its repository call → merge and squash, no rebase, no auto-merge, push; its `PUT` → `files/merged-raininglemons-cicerone-7.json`; the `DELETE` of `feature%2Fsingleton` → 204.
+- `acme/tools#5`'s pull request call → `clean` at `{{headSha}}` on `lint-preset` in `acme/tools`; its repository call, `PUT` (sha `5e5e…`) and `DELETE` of `lint-preset` likewise.
+
+## home/merge-405
+
+- `home/merge`, with #7's `PUT` → `merge-405`'s refusal.
+
+## home/merge-conflicts
+
+- `home/merge`, with #7's pull request call → `dirty`.
+
+## home/merged-elsewhere
+
+- `home/merge`, with #7 in no list (the review-requested search and the `raininglemons/cicerone` listing leave it out), its detail call → `state: closed`, `merged: true`, `closed_at` 2026-12-02T21:40:00Z, and its pull request call → merged by octocat at 21:40.
+
+## home/auto-merge
+
+- `home/merge`, with #7's pull request call `blocked` in a repository that allows auto-merge, answered in turn: the 1st and 2nd calls (the dialog's `--check`, then `merge --auto`) with `auto_merge` null, the 3rd and 4th (the dialog opened again, then `--cancel-auto`) with `auto_merge` enabled by raininglemons, any later with null again.
+- `gh api graphql --input -` whose stdin holds `enablePullRequestAutoMerge` → `files/auto-merge-enabled.json`; holding `disablePullRequestAutoMerge` → `files/auto-merge-disabled.json` (both with `stdinIncludes`, ahead of the checks entry, which still answers every other query).
+- #7's `updatedAt` in the lists moves to 2026-12-02T21:45:00Z, so the next fetch asks its detail again, which answers `auto_merge` enabled by raininglemons (GitHub's word for Home's row).
+
+## home/auto-merge-moved
+
+- `home/auto-merge`'s mutations, with #7's head moved to `{{movedHead}}`: the lists' `updatedAt` 2026-12-02T22:00:00Z, the detail call → head `{{movedHead}}` with `auto_merge` on, and every pull request call → `blocked` at `{{movedHead}}`, the 1st with `auto_merge` on (the cancel's), later ones off. `acme/tools#5`'s detail answers `auto_merge` enabled by octocat (another login, and no `auto-merge.json`, so never cancelled), with its `updatedAt` moved in the Mine search.
+
+## home/tidy
+
+- `home`, with `acme/tools#5` gone from the Mine search and the `acme/gone` listing empty; #5's detail call → `merged: true`, `closed_at` `{{toolsMergedAt}}` (8 days before the fixture was written), #4's → `state: closed`, `closed_at` `{{goneClosedAt}}` (1 day before). After a fetch under it, `tidy` finds #5's working copy due and #4's not.
+
+## prs-lists/auto-merge
+
+- `prs-lists`, with #7's detail answering `auto_merge` enabled by ada (`merge_method` squash).
+
+## prs-lists/closed
+
+- `prs-lists`, with #7 in no list and its detail answering `state: closed`, `closed_at` 2026-12-01T10:00:00Z.

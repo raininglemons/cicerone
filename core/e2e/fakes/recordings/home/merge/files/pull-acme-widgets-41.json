@@ -1,0 +1,15 @@
+{
+  "headSha": "41414141414141414141414141414141deadbeef",
+  "state": "open",
+  "merged": false,
+  "title": "Widget picker keyboard navigation",
+  "author": "linus",
+  "updatedAt": "{{widgetsUpdatedAt}}",
+  "url": "https://github.com/acme/widgets/pull/41",
+  "isDraft": false,
+  "files": 6,
+  "additions": 120,
+  "deletions": 33,
+  "autoMerge": null,
+  "closedAt": null
+}

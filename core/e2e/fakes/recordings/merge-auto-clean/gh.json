@@ -1,0 +1,39 @@
+[
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7",
+      "--jq",
+      "{state, merged, draft, headSha: .head.sha, headRef: .head.ref, headRepo: .head.repo.full_name, baseRef: .base.ref, mergeableState: .mergeable_state, nodeId: .node_id, autoMerge: .auto_merge, mergedBy: .merged_by.login, mergedAt: .merged_at}"
+    ],
+    "stdoutFile": "pull.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone",
+      "--jq",
+      "{merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge, deletesBranch: .delete_branch_on_merge, autoMerge: .allow_auto_merge, canPush: .permissions.push}"
+    ],
+    "stdoutFile": "repo.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "api",
+      "repos/raininglemons/cicerone/pulls/7/merge",
+      "--method",
+      "PUT",
+      "--input",
+      "-",
+      "--jq",
+      "{sha, merged}"
+    ],
+    "stdoutFile": "merged.json",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

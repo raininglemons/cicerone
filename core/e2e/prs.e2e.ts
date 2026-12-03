@@ -45,9 +45,9 @@ beforeEach(async () => {
   );
 });
 
-function prs(args: string[] = [], vars: Record<string, string> = {}) {
+function prs(args: string[] = [], vars: Record<string, string> = {}, scenario = 'prs-lists') {
   return runCicerone(['prs', '--json', ...args], {
-    scenario: 'prs-lists',
+    scenario,
     vars: {
       ...fixture.vars,
       prHead: fixture.vars.headSha,
@@ -247,5 +247,58 @@ describe('cicerone prs', () => {
     for (const list of Object.values(HomeList)) {
       expect(idsIn(data, list).sort(), list).toEqual([...LISTED[list]].sort());
     }
+  });
+});
+
+describe('cicerone prs with auto-merge and a closed PR', () => {
+  it('a row says whether auto-merge is on, and who enabled it', async () => {
+    const guideDir = await generate();
+    await writeFile(
+      join(guideDir, '..', 'auto-merge.json'),
+      JSON.stringify({
+        commitId: fixture.vars.headSha,
+        method: 'squash',
+        at: '2026-12-02T21:45:00Z'
+      })
+    );
+
+    const on = row(homeData(await prs([], {}, 'prs-lists/auto-merge')), FIXTURE_PR);
+    expect(on?.autoMerge).toEqual({ by: 'ada', method: 'squash' });
+    expect(on?.guide?.autoMerge).toEqual({
+      commitId: fixture.vars.headSha,
+      method: 'squash',
+      at: '2026-12-02T21:45:00Z'
+    });
+    expect(on?.closedAt).toBeNull();
+
+    const closed = row(homeData(await prs([], {}, 'prs-lists/closed')), FIXTURE_PR);
+    expect(closed).toMatchObject({
+      state: 'closed',
+      closedAt: '2026-12-01T10:00:00Z',
+      autoMerge: null
+    });
+  });
+});
+
+describe('cicerone prs after a merge', () => {
+  it("a merged guide's row is merged without the network", async () => {
+    const guideDir = await generate();
+    expect(row(homeData(await prs()), FIXTURE_PR)).toMatchObject({ state: 'open' });
+    const merged = await runCicerone(['merge', guideDir, '--method', 'squash', '--events'], {
+      scenario: 'merge',
+      vars: fixture.vars,
+      cwd: fixture.repoDir,
+      home
+    });
+    expect(merged.exitCode, `stderr: ${merged.stderr}`).toBe(0);
+
+    const run = await prs(['--cached']);
+    expect(run.calls.filter((call) => call.tool === 'gh')).toEqual([]);
+    expect(row(homeData(run), FIXTURE_PR)).toMatchObject({
+      state: 'merged',
+      lists: [],
+      checks: null,
+      guide: { merged: { method: 'squash' } }
+    });
   });
 });

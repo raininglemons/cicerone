@@ -1,0 +1,38 @@
+[
+  {
+    "author": {
+      "id": "U_x",
+      "is_bot": false,
+      "login": "ada",
+      "type": "User",
+      "url": "https://github.com/ada"
+    },
+    "isDraft": false,
+    "number": 7,
+    "repository": {
+      "name": "cicerone",
+      "nameWithOwner": "raininglemons/cicerone"
+    },
+    "title": "Share one connection through ConnectionManager",
+    "updatedAt": "2026-12-02T22:00:00Z",
+    "url": "https://github.com/raininglemons/cicerone/pull/7"
+  },
+  {
+    "author": {
+      "id": "U_x",
+      "is_bot": false,
+      "login": "linus",
+      "type": "User",
+      "url": "https://github.com/linus"
+    },
+    "isDraft": false,
+    "number": 41,
+    "repository": {
+      "name": "widgets",
+      "nameWithOwner": "acme/widgets"
+    },
+    "title": "Widget picker keyboard navigation",
+    "updatedAt": "{{widgetsUpdatedAt}}",
+    "url": "https://github.com/acme/widgets/pull/41"
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "headSha": "{{prHead}}",
+  "headRef": "feature/singleton",
+  "headRepo": "raininglemons/cicerone",
+  "baseRef": "main",
+  "mergeableState": "dirty",
+  "nodeId": "PR_kwDOCicerone7",
+  "autoMerge": null,
+  "mergedBy": null,
+  "mergedAt": null
+}

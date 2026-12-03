@@ -1,0 +1,14 @@
+{
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "headSha": "{{headSha}}",
+  "headRef": "lint-preset",
+  "headRepo": "acme/tools",
+  "baseRef": "main",
+  "mergeableState": "clean",
+  "nodeId": "PR_kwDOAcmeTools5",
+  "autoMerge": null,
+  "mergedBy": null,
+  "mergedAt": null
+}

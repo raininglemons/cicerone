@@ -1,0 +1,11 @@
+{
+  "data": {
+    "enablePullRequestAutoMerge": {
+      "pullRequest": {
+        "autoMergeRequest": {
+          "enabledAt": "2026-12-02T21:45:00Z"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "data": {
+    "p0": {
+      "pullRequest": {
+        "number": 7,
+        "repository": { "nameWithOwner": "raininglemons/cicerone" },
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] }
+      }
+    },
+    "p1": {
+      "pullRequest": {
+        "number": 41,
+        "repository": { "nameWithOwner": "acme/widgets" },
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "PENDING" } } }] }
+      }
+    },
+    "p2": {
+      "pullRequest": {
+        "number": 5,
+        "repository": { "nameWithOwner": "acme/tools" },
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
+      }
+    },
+    "p3": {
+      "pullRequest": {
+        "number": 11,
+        "repository": { "nameWithOwner": "raininglemons/cicerone" },
+        "isDraft": false,
+        "mergeable": "CONFLICTING",
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] }
+      }
+    },
+    "p4": {
+      "pullRequest": {
+        "number": 9,
+        "repository": { "nameWithOwner": "raininglemons/cicerone" },
+        "isDraft": true,
+        "mergeable": "UNKNOWN",
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] }
+      }
+    },
+    "p5": {
+      "pullRequest": {
+        "number": 4,
+        "repository": { "nameWithOwner": "acme/gone" },
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "ERROR" } } }] }
+      }
+    }
+  }
+}

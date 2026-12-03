@@ -75,14 +75,22 @@ function priorCalls(logPath) {
     .filter((call) => call.tool === tool);
 }
 
-function pick(recordings, vars, logPath) {
+// stdinIncludes tells apart calls whose argv is the same, as gh api graphql --input - always is.
+function fits(entry, callArgv, callStdin, vars) {
+  const wanted = entry.stdinIncludes;
+  return (
+    matches(entry.argv, callArgv, vars) && (wanted === undefined || callStdin.includes(wanted))
+  );
+}
+
+function pick(recordings, vars, logPath, stdin) {
   const earlier = priorCalls(logPath);
   return recordings.findIndex((entry) => {
-    if (!matches(entry.argv, argv, vars)) {
+    if (!fits(entry, argv, stdin, vars)) {
       return false;
     }
     // Each call is its own process, so the call log is the only memory of earlier calls.
-    const ordinal = earlier.filter((call) => matches(entry.argv, call.argv, vars)).length + 1;
+    const ordinal = earlier.filter((call) => fits(entry, call.argv, call.stdin, vars)).length + 1;
     return entry.nth === undefined || entry.nth === ordinal;
   });
 }
@@ -132,7 +140,7 @@ async function main() {
   let matched;
   let stdout;
   try {
-    matched = pick(recordings, vars, logPath);
+    matched = pick(recordings, vars, logPath, stdin);
     const file = recordings[matched]?.stdoutFile;
     stdout = file
       ? substitute(readFileSync(join(scenario, 'files', file), 'utf8'), vars, argv)

@@ -1,0 +1,15 @@
+{
+  "headSha": "4444bbbb4444bbbb4444bbbb4444bbbb4444bbbb",
+  "state": "closed",
+  "merged": false,
+  "title": "Archive notice",
+  "author": "edsger",
+  "updatedAt": "{{goneClosedAt}}",
+  "url": "https://github.com/acme/gone/pull/4",
+  "isDraft": false,
+  "files": 1,
+  "additions": 3,
+  "deletions": 0,
+  "autoMerge": null,
+  "closedAt": "{{goneClosedAt}}"
+}

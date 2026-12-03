@@ -1,0 +1,76 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "doctor-codex-version.txt"
+  },
+  {
+    "argv": ["login", "status"],
+    "stderr": "Logged in using ChatGPT\n"
+  },
+  {
+    "argv": [
+      "exec",
+      "--json",
+      "--color",
+      "never",
+      "--sandbox",
+      "read-only",
+      "-c",
+      "approval_policy=\"never\"",
+      "--ignore-user-config",
+      "-c",
+      "project_doc_max_bytes=0",
+      "--model",
+      "*",
+      "--output-schema",
+      "*",
+      "-"
+    ],
+    "stdoutFile": "codex-start.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "exec",
+      "resume",
+      "*",
+      "--json",
+      "-c",
+      "sandbox_mode=\"read-only\"",
+      "-c",
+      "approval_policy=\"never\"",
+      "--ignore-user-config",
+      "-c",
+      "project_doc_max_bytes=0",
+      "--model",
+      "*",
+      "-"
+    ],
+    "nth": 1,
+    "stdoutFile": "codex-resume-1.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "exec",
+      "resume",
+      "*",
+      "--json",
+      "-c",
+      "sandbox_mode=\"read-only\"",
+      "-c",
+      "approval_policy=\"never\"",
+      "--ignore-user-config",
+      "-c",
+      "project_doc_max_bytes=0",
+      "--model",
+      "*",
+      "-"
+    ],
+    "stdoutFile": "codex-resume-2.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

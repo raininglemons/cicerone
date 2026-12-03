@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { ChangeSet, ChangeSourceKind } from '../src/schema/ChangeSet.js';
@@ -16,6 +16,17 @@ export const MOVED_HEAD = '1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c';
 export const GENERATABLE_PRS = [9, 11];
 export const PR7_THREAD = 't-00005e1f0001';
 export const PR7_DRAFTS = { sync: 'd-00005e1f0002', auth: 'd-00005e1f0003' };
+export const INSTRUCTIONS = 'Write plainly.';
+export const RISK_ORDER = {
+  id: 'o-risk',
+  name: 'Risk first',
+  prompt: 'Read the changes most likely to break every client at once first.'
+};
+export const WITH_WORKING_COPY = [
+  { repo: 'acme/tools', number: 5 },
+  { repo: 'acme/gone', number: 4 }
+];
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SYNC_WORKER = 'src/sync/SyncWorker.ts';
 const AUTH_CLIENT = 'src/auth/AuthClient.ts';
 const ORIGIN_URL = 'https://github.com/raininglemons/cicerone.git';
@@ -48,7 +59,7 @@ export async function writeHomeFixture(out: string): Promise<HomeFixture> {
   const headSha = await sha('rev-parse', HEAD_REF);
   const reviewHead = await sha('--git-dir=.git/origin.git', 'rev-parse', 'refs/pull/7/review');
   const movedOrigin = await movedCopy(repoDir, join(out, 'moved-origin.git'), reviewHead);
-  for (const number of GENERATABLE_PRS) {
+  for (const number of [...GENERATABLE_PRS, 5]) {
     await git(repoDir, [
       '--git-dir=.git/origin.git',
       'update-ref',
@@ -69,19 +80,31 @@ export async function writeHomeFixture(out: string): Promise<HomeFixture> {
     rebasedHead: await sha('--git-dir=.git/origin.git', 'rev-parse', 'refs/pull/7/rebased'),
     rebasedMain: await sha('--git-dir=.git/origin.git', 'rev-parse', 'refs/heads/rebased-main'),
     movedOrigin,
+    toolsMergedAt: daysAgo(8),
+    goneClosedAt: daysAgo(1),
     home
   };
   await writeFile(
     join(home, 'config.json'),
-    JSON.stringify({ watchedRepos: ['raininglemons/cicerone', 'acme/gone'] }, null, 2)
+    JSON.stringify(
+      {
+        watchedRepos: ['raininglemons/cicerone', 'acme/gone'],
+        instructions: INSTRUCTIONS,
+        readingOrders: [RISK_ORDER]
+      },
+      null,
+      2
+    )
   );
 
   const core = (args: string[], cwd: string) => coreRun(args, { vars, cwd, home });
   await core(['generate', PR_URL], repoDir);
   await core(['generate', RANGE], repoDir);
   const pr7 = join(home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
-  await copyGuide(pr7, 'acme/tools', 5, headSha);
-  await copyGuide(pr7, 'acme/gone', 4, headSha);
+  for (const { repo, number } of WITH_WORKING_COPY) {
+    const guideDir = await copyGuide(pr7, repo, number, headSha);
+    await giveWorkingCopy(repoDir, home, { repo, number, headSha, guideDir });
+  }
   await writeNotes(join(pr7, headSha), (args, stdin) =>
     coreRun(args, { vars, cwd: repoDir, home, stdin })
   );
@@ -172,7 +195,15 @@ async function coreRun(
   }
 }
 
-async function copyGuide(from: string, repo: string, number: number, headSha: string) {
+const daysAgo = (days: number) =>
+  new Date(Date.now() - days * DAY_MS).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+async function copyGuide(
+  from: string,
+  repo: string,
+  number: number,
+  headSha: string
+): Promise<string> {
   const to = join(from, '..', '..', repo.replace('/', '__'), `pr-${number}`);
   await cp(from, to, { recursive: true });
   const changePath = join(to, headSha, 'change.json');
@@ -185,6 +216,32 @@ async function copyGuide(from: string, repo: string, number: number, headSha: st
     url: `https://github.com/${repo}/pull/${number}`
   };
   await writeFile(changePath, JSON.stringify({ ...change, source }));
+  return join(to, headSha);
+}
+
+// As generate leaves a PR of a repo it has no clone of: a managed clone, its refs, its worktree.
+async function giveWorkingCopy(
+  repoDir: string,
+  home: string,
+  pr: { repo: string; number: number; headSha: string; guideDir: string }
+) {
+  const segment = pr.repo.replace('/', '__');
+  const clone = join(home, 'repos', 'github', segment);
+  const origin = join(repoDir, '.git', 'origin.git');
+  const url = `https://github.com/${pr.repo}.git`;
+  await mkdir(dirname(clone), { recursive: true });
+  await git(repoDir, ['clone', '--quiet', '--no-checkout', origin, clone]);
+  await git(clone, ['config', 'remote.origin.url', url]);
+  await git(clone, ['config', `url.${origin}.insteadOf`, url]);
+  const mainSha = (await git(clone, ['rev-parse', 'refs/remotes/origin/main'])).trim();
+  await git(clone, ['update-ref', `refs/cicerone/pr-${pr.number}/head`, pr.headSha]);
+  await git(clone, ['update-ref', `refs/cicerone/pr-${pr.number}/base`, mainSha]);
+  const worktree = join(home, 'worktrees', 'github', segment, `pr-${pr.number}`);
+  await mkdir(dirname(worktree), { recursive: true });
+  await git(clone, ['worktree', 'add', '--quiet', '--detach', worktree, pr.headSha]);
+  const guidePath = join(pr.guideDir, 'guide.json');
+  const guide = JSON.parse(await readFile(guidePath, 'utf8')) as { session: object };
+  await writeFile(guidePath, JSON.stringify({ ...guide, session: { ...guide.session, worktree } }));
 }
 
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;

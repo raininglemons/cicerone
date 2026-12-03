@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"019ac0de-5b6e-7c41-9a3f-2d1e0c9b8a76"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"reason\":\"The reconnect path is where a shared connection can fail every client at once, so it and the call sites that lean on it come first.\",\"edges\":[{\"section\":\"auth-client-call-site\",\"after\":\"token-refresh-call-site\"},{\"section\":\"connection-manager\",\"after\":\"connection-lifecycle\"},{\"section\":\"sync-worker-call-site\",\"after\":\"connection-lifecycle\"},{\"section\":\"token-refresh-call-site\",\"after\":\"connection-lifecycle\"}]}"}}
+{"type":"turn.completed","usage":{"input_tokens":61234,"cached_input_tokens":40960,"cache_write_input_tokens":0,"output_tokens":2412,"reasoning_output_tokens":388}}

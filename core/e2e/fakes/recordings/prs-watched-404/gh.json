@@ -55,7 +55,7 @@
       "api",
       "repos/acme/gone/pulls/2",
       "--jq",
-      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}"
     ],
     "stderr": "gh: Not Found (HTTP 404)\n",
     "exitCode": 1

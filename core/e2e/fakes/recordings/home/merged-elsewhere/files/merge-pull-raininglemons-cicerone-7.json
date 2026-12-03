@@ -1,0 +1,14 @@
+{
+  "state": "closed",
+  "merged": true,
+  "draft": false,
+  "headSha": "{{prHead}}",
+  "headRef": "feature/singleton",
+  "headRepo": "raininglemons/cicerone",
+  "baseRef": "main",
+  "mergeableState": "unknown",
+  "nodeId": "PR_kwDOCicerone7",
+  "autoMerge": null,
+  "mergedBy": "octocat",
+  "mergedAt": "2026-12-02T21:40:00Z"
+}

@@ -1,0 +1,21 @@
+{
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "headSha": "{{headSha}}",
+  "headRef": "feature/singleton",
+  "headRepo": "raininglemons/cicerone",
+  "baseRef": "main",
+  "mergeableState": "blocked",
+  "nodeId": "PR_kwDOCicerone7",
+  "autoMerge": {
+    "enabled_by": {
+      "login": "raininglemons"
+    },
+    "merge_method": "squash",
+    "commit_title": null,
+    "commit_message": null
+  },
+  "mergedBy": null,
+  "mergedAt": null
+}

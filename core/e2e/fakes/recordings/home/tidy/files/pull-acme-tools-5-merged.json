@@ -1,0 +1,15 @@
+{
+  "headSha": "{{headSha}}",
+  "state": "closed",
+  "merged": true,
+  "title": "Bump the lint preset",
+  "author": "raininglemons",
+  "updatedAt": "{{toolsMergedAt}}",
+  "url": "https://github.com/acme/tools/pull/5",
+  "isDraft": false,
+  "files": 1,
+  "additions": 1,
+  "deletions": 1,
+  "autoMerge": null,
+  "closedAt": "{{toolsMergedAt}}"
+}

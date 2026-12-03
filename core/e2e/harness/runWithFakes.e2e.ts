@@ -142,6 +142,31 @@ describe('runWithFakes', () => {
     expect(third.message).toBe(`fake acli has no recording for ${JSON.stringify(view)}`);
   });
 
+  it('tells calls with one argv apart by their stdin, and counts nth among those alone', async () => {
+    const graphql = ['api', 'graphql', '--input', '-'];
+    const dir = await scenario(
+      {
+        gh: [
+          { argv: graphql, stdinIncludes: 'enableAutoMerge', nth: 1, stdoutFile: 'on.json' },
+          { argv: graphql, stdoutFile: 'checks.json' }
+        ]
+      },
+      { 'on.json': '{"on":true}', 'checks.json': '{"checks":[]}' }
+    );
+    const { run, report } = await probe(dir, [
+      { tool: 'gh', args: graphql, stdin: 'query { checks }' },
+      { tool: 'gh', args: graphql, stdin: 'mutation { enableAutoMerge }' },
+      { tool: 'gh', args: graphql, stdin: 'mutation { enableAutoMerge }' }
+    ]);
+
+    expect(report.results.map(({ stdout }) => stdout)).toEqual([
+      '{"checks":[]}',
+      '{"on":true}',
+      '{"checks":[]}'
+    ]);
+    expect(run.calls.map((call) => call.matched)).toEqual([1, 0, 1]);
+  });
+
   it('matches "*" against exactly one argument', async () => {
     const dir = await scenario({ gh: [{ argv: ['pr', 'view', '*'] }] });
     const { run } = await probe(dir, [{ tool: 'gh', args: ['pr', 'view', 'anything'] }]);

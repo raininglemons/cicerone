@@ -64,7 +64,7 @@
       "api",
       "repos/raininglemons/cicerone/pulls/7",
       "--jq",
-      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}"
     ],
     "stdoutFile": "pull-raininglemons-cicerone-7.json",
     "stderr": "",
@@ -75,7 +75,7 @@
       "api",
       "repos/raininglemons/cicerone/pulls/9",
       "--jq",
-      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}"
     ],
     "stdoutFile": "pull-raininglemons-cicerone-9.json",
     "stderr": "",
@@ -86,7 +86,7 @@
       "api",
       "repos/raininglemons/cicerone/pulls/11",
       "--jq",
-      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}"
     ],
     "stdoutFile": "pull-raininglemons-cicerone-11.json",
     "stderr": "",
@@ -97,7 +97,7 @@
       "api",
       "repos/acme/widgets/pulls/41",
       "--jq",
-      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}"
     ],
     "stdoutFile": "pull-acme-widgets-41.json",
     "stderr": "",
@@ -108,7 +108,7 @@
       "api",
       "repos/acme/tools/pulls/5",
       "--jq",
-      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}"
     ],
     "stdoutFile": "pull-acme-tools-5.json",
     "stderr": "",
@@ -119,7 +119,7 @@
       "api",
       "repos/acme/gone/pulls/4",
       "--jq",
-      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}"
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}"
     ],
     "stdoutFile": "pull-acme-gone-4.json",
     "stderr": "",

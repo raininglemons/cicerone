@@ -9,5 +9,7 @@
   "isDraft": false,
   "files": 6,
   "additions": 120,
-  "deletions": 33
+  "deletions": 33,
+  "autoMerge": null,
+  "closedAt": null
 }
