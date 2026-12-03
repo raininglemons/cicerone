@@ -60,7 +60,10 @@ const ticket: Ticket = {
   criteria: [
     { id: 'ac-1', text: 'first' },
     { id: 'ac-2', text: 'second' }
-  ]
+  ],
+  fields: [],
+  comments: [],
+  omitted: null
 };
 
 const span = (path: string, start: number, end: number): LineSpan => ({
@@ -89,6 +92,7 @@ const section = (id: string, ranges: LineRange[] = [covering], uses: string[] = 
 const check = (criterionId: string, evidence: LineSpan[] = []): TicketCheck => ({
   criterionId,
   criterion: `text of ${criterionId}`,
+  quote: null,
   verdict: Verdict.MET,
   note: '',
   evidence
@@ -204,6 +208,7 @@ describe('settleDraft', () => {
       {
         criterionId: 'ac-2',
         criterion: 'second',
+        quote: null,
         verdict: Verdict.UNCLEAR,
         note: 'Not assessed.',
         evidence: []

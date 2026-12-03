@@ -10,6 +10,7 @@ export enum Verdict {
 export const TicketCheck = z.strictObject({
   criterionId: z.string().min(1),
   criterion: z.string().min(1),
+  quote: z.string().nullable().default(null),
   verdict: z.enum(Verdict),
   note: z.string(),
   evidence: z.array(LineSpan)

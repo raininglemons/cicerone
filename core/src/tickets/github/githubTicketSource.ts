@@ -67,7 +67,10 @@ export function githubTicketSource(repo: string): TicketSource {
         url: issue.url,
         title: issue.title,
         body: issue.body,
-        criteria: parseCriteria(issue.body)
+        criteria: parseCriteria(issue.body),
+        fields: [],
+        comments: [],
+        omitted: null
       };
     }
   };

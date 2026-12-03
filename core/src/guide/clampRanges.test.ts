@@ -59,7 +59,9 @@ const span = (start: number, end: number, path = 'src/pool.ts'): LineSpan => ({
 const draft = (ranges: LineSpan[], evidence: LineSpan[] = []): GuideDraft => ({
   ordering: { strategy: Strategy.CONSUMERS_FIRST, reason: 'r' },
   summary: 's',
-  ticketCheck: [{ criterionId: 'AC1', criterion: 'c', verdict: Verdict.MET, note: '', evidence }],
+  ticketCheck: [
+    { criterionId: 'AC1', criterion: 'c', quote: null, verdict: Verdict.MET, note: '', evidence }
+  ],
   sections: [
     {
       id: 'pool',

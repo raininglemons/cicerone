@@ -18,7 +18,8 @@ export const GuideValidation = z.strictObject({
   droppedRanges: z.array(LineSpan),
   brokenEdges: z.array(z.strictObject({ from: z.string(), to: z.string() })),
   unexplainedLines: z.int().nonnegative(),
-  droppedTests: z.array(z.strictObject({ section: z.string(), tests: z.string() })).default([])
+  droppedTests: z.array(z.strictObject({ section: z.string(), tests: z.string() })).default([]),
+  unquotedCriteria: z.array(z.string()).default([])
 });
 export type GuideValidation = z.infer<typeof GuideValidation>;
 

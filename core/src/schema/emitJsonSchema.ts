@@ -32,7 +32,7 @@ import { DraftComment, ReviewDraft, ReviewVerdictSchema } from './ReviewDraft.js
 import { PostedReview, ReviewLog } from './ReviewLog.js';
 import { Section } from './Section.js';
 import { Thread, ThreadMessage } from './Thread.js';
-import { Ticket } from './Ticket.js';
+import { Ticket, TicketComment, TicketField } from './Ticket.js';
 import { TicketCheck } from './TicketCheck.js';
 import { TidyRecord } from './TidyRecord.js';
 import { TidyReport } from './TidyReport.js';
@@ -43,6 +43,8 @@ const SHARED = {
   ChangedFile,
   ChangeSource,
   ChangeSet,
+  TicketField,
+  TicketComment,
   Ticket,
   LineSpan,
   LineRange,

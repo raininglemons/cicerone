@@ -68,7 +68,10 @@ const ticket = (...ids: string[]): Ticket => ({
   url: null,
   title: 't',
   body: '',
-  criteria: ids.map((id) => ({ id, text: `criterion ${id}` }))
+  criteria: ids.map((id) => ({ id, text: `criterion ${id}` })),
+  fields: [],
+  comments: [],
+  omitted: null
 });
 
 const span = (path: string, side: Side, start: number, end: number): LineSpan => ({
@@ -96,6 +99,7 @@ const section = (id: string, ranges: LineRange[] = [], uses: string[] = []): Sec
 const check = (criterionId: string, evidence: LineSpan[] = []): TicketCheck => ({
   criterionId,
   criterion: `criterion ${criterionId}`,
+  quote: null,
   verdict: Verdict.MET,
   note: '',
   evidence

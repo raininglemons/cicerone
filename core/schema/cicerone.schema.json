@@ -350,6 +350,46 @@
       ],
       "additionalProperties": false
     },
+    "TicketField": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "TicketComment": {
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "author",
+        "date",
+        "text"
+      ],
+      "additionalProperties": false
+    },
     "Ticket": {
       "type": "object",
       "properties": {
@@ -396,6 +436,27 @@
             ],
             "additionalProperties": false
           }
+        },
+        "fields": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TicketField"
+          }
+        },
+        "comments": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TicketComment"
+          }
+        },
+        "omitted": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -566,6 +627,13 @@
         "criterion": {
           "type": "string",
           "minLength": 1
+        },
+        "quote": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "verdict": {
           "type": "string",
@@ -837,6 +905,13 @@
                   "tests"
                 ],
                 "additionalProperties": false
+              }
+            },
+            "unquotedCriteria": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           },

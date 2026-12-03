@@ -35,7 +35,17 @@ function stubSource(
       if (missing.includes(key)) {
         throw new CiceroneError(ErrorCode.EXTERNAL, `${key} does not exist`);
       }
-      return { source: kind, key, url: null, title: key, body: '', criteria: [] };
+      return {
+        source: kind,
+        key,
+        url: null,
+        title: key,
+        body: '',
+        criteria: [],
+        fields: [],
+        comments: [],
+        omitted: null
+      };
     }
   };
 }

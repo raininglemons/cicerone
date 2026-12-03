@@ -68,6 +68,7 @@ function settleTicketCheck(
     .map((criterion) => ({
       criterionId: criterion.id,
       criterion: criterion.text,
+      quote: null,
       verdict: Verdict.UNCLEAR,
       note: 'Not assessed.',
       evidence: []

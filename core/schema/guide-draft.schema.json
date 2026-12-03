@@ -35,6 +35,12 @@
           "criterion": {
             "type": "string"
           },
+          "quote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "verdict": {
             "type": "string",
             "enum": [
@@ -81,6 +87,7 @@
         "required": [
           "criterionId",
           "criterion",
+          "quote",
           "verdict",
           "note",
           "evidence"
