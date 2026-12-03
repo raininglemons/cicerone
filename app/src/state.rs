@@ -20,17 +20,22 @@ use crate::guide::{
     FragmentView, LoadError, Loaded, Paths, SectionRef, Source, is_latest, load, locate,
 };
 use crate::home::{Action, Home, RowId, action, parse_target, row_state};
+use crate::merge::{self, Merged, Merging};
+use crate::orders::{self, OrderChoice, Orders};
 use crate::plans::{PlanState, Plans, check_interval};
-use crate::process::Cicerone;
+use crate::process::{Cicerone, Job};
 use crate::read::{Marks, Writer, read_marks};
 use crate::runs::{Finished, Outcome, Run, RunKind, RunStatus, Runs};
 use crate::schema::{
-    AgentChoice, AgentProvider, AgentSessionProvider, ChangeSource, DraftComment, ErrorCode,
-    Fragment, LineSpan, LineSpanSide, ReadMark, RefreshPlan, ReviewVerdict, SectionRole, Strategy,
-    Thread, ThreadMessageRole,
+    AgentChoice, AgentProvider, AgentSessionProvider, Appearance, ChangeSource, ConfigReport,
+    DraftComment, ErrorCode, Fragment, HomeRow, HomeRowState, LineSpan, LineSpanSide, MergeMethod,
+    MergeOffer, MergeRecord, ReadMark, RefreshPlan, ReviewVerdict, SectionRole, Strategy, Thread,
+    ThreadMessageRole,
 };
+use crate::settings::{Group, Patch, Settings, peek_appearance};
 use crate::setup::Setup;
 use crate::submit::{Posting, last_review};
+use crate::tidy::{Tidy, TidyJob};
 use crate::toasts::Toasts;
 
 pub const NOTES: &str = "section-notes";
@@ -40,6 +45,8 @@ const QUIT_WAIT: Duration = Duration::from_secs(2);
 const FLUSH_WAIT: Duration = Duration::from_secs(2);
 /// `Review::next_check` for the check a latest guide gets when it opens, whatever the interval.
 const OPENING: f64 = f64::NEG_INFINITY;
+/// `Review::next_check` once the interval changed, which `check_for_commits` counts again from now.
+const RECOUNT: f64 = f64::INFINITY;
 
 pub struct State {
     pub phase: Phase,
@@ -49,10 +56,30 @@ pub struct State {
     pub plans: Plans,
     pub setup: Setup,
     pub toasts: Toasts,
+    pub settings: Settings,
+    pub appearance: Appearance,
+    pub tidy: Tidy,
+    pub orders: Orders,
+    pub auto_cancels: BTreeMap<RowId, AutoCancel>,
     pub cicerone: Cicerone,
     pub waker: Waker,
     pub panel_w: Option<f32>,
     ticked: f64,
+}
+
+pub struct AutoCancel<P = Job> {
+    pub head: String,
+    pub merging: Merging<P>,
+    pub dismissed: bool,
+}
+
+pub struct RemoveDialog {
+    pub questions: usize,
+    pub drafts: usize,
+    pub working_copy: bool,
+    pub open_pr: bool,
+    pub removing: bool,
+    pub refusal: Option<String>,
 }
 
 pub enum Phase {
@@ -76,6 +103,7 @@ pub struct Reader {
     pub tags: Vec<SectionRef>,
     pub cards: Vec<String>,
     pub draft_cards: Vec<String>,
+    pub tests_open: bool,
 }
 
 pub struct Review {
@@ -85,7 +113,7 @@ pub struct Review {
     pub marks: Marks,
     pub writer: Writer,
     pub notice: Option<String>,
-    pub strategy: Strategy,
+    pub order: OrderChoice,
     pub screen: Screen,
     pub reader: Reader,
     pub auto_collapse: bool,
@@ -99,12 +127,44 @@ pub struct Review {
     pub is_latest: bool,
     pub next_check: Option<f64>,
     pub updated: Option<PathBuf>,
+    pub merged: Option<MergeRecord>,
+    pub removing: Option<RemoveDialog>,
 }
 
 pub struct SubmitDialog {
     pub summary: TextEdit,
     pub verdict: ReviewVerdict,
     pub posting: Posting,
+    pub asked: merge::Asked,
+    pub want_merge: bool,
+    pub method: Option<MergeMethod>,
+    pub delete_branch: bool,
+    pub merging: Merging,
+    pub merge_warnings: Vec<String>,
+    pub cancel_auto: Merging,
+}
+
+impl SubmitDialog {
+    pub fn merge_wanted(&self) -> Option<bool> {
+        if !self.want_merge || self.verdict == ReviewVerdict::RequestChanges {
+            return None;
+        }
+        let merge::Asked::Known(options) = &self.asked else {
+            return None;
+        };
+        match options.offer {
+            _ if !options.blocks.is_empty() => None,
+            MergeOffer::Merge => Some(false),
+            MergeOffer::AutoMerge => Some(true),
+            MergeOffer::None => None,
+        }
+    }
+
+    pub fn is_silent(&self, drafts: &Drafts) -> bool {
+        self.verdict != ReviewVerdict::Approve
+            && self.summary.text.trim().is_empty()
+            && drafts.with_lines().next().is_none()
+    }
 }
 
 pub enum Panel {
@@ -122,7 +182,7 @@ pub enum Panel {
 
 struct Kept {
     screen: Screen,
-    strategy: Strategy,
+    order: OrderChoice,
     auto_collapse: bool,
     section: String,
     panel: Option<Panel>,
@@ -151,6 +211,7 @@ impl State {
             home,
             mut cicerone,
         } = launch;
+        let appearance = peek_appearance(&home);
         // First, so a CICERONE_HOME the caller put in `env` still wins.
         cicerone
             .env
@@ -168,6 +229,11 @@ impl State {
             plans: Plans::default(),
             setup: Setup::default(),
             toasts: Toasts::default(),
+            settings: Settings::default(),
+            appearance,
+            tidy: Tidy::default(),
+            orders: Orders::default(),
+            auto_cancels: BTreeMap::new(),
             cicerone,
             waker,
             panel_w: None,
@@ -205,8 +271,11 @@ impl State {
             self.home.planned(&self.waker);
         }
         changed |= self.drain_posting();
+        changed |= self.drain_merge();
+        changed |= self.drain_orders();
         self.check_for_commits(now, tx);
-        let on_home = matches!(self.phase, Phase::Home);
+        // Settings drawn over Home holds its fetch, so a changed watched list is fetched once, on close.
+        let on_home = matches!(self.phase, Phase::Home) && !self.settings.open;
         if on_home {
             for guide_dir in self.home.wanted_plans(&self.plans) {
                 self.plans.check(&guide_dir, &self.cicerone, &self.waker);
@@ -215,11 +284,25 @@ impl State {
         changed |= self
             .home
             .poll(&self.cicerone, &self.waker, now, on_home, tx);
+        if let Some(report) = self.home.take_config() {
+            self.apply_config(report);
+        }
+        if self.home.take_fetched() {
+            self.tidy_due(now);
+        }
+        self.cancel_moved_auto_merges();
+        changed |= self.drain_auto_cancels();
         let verdict = self.setup.ready();
         if self.setup.poll() {
             changed = true;
             self.after_check(verdict);
         }
+        changed |= self.settings.loading || self.settings.is_saving();
+        if let Some(report) = self.settings.drain() {
+            changed = true;
+            self.apply_config(report);
+        }
+        changed |= self.drain_tidy();
         changed |= self.toasts.poll(now, tx);
         if self.runs.is_running() && matches!(self.phase, Phase::Home | Phase::Progress(_)) {
             tx.wake_after(Duration::from_secs(1));
@@ -238,6 +321,7 @@ impl State {
     }
 
     pub fn open_setup(&mut self) {
+        self.settings.close();
         self.flush_review();
         self.phase = Phase::Setup;
         self.setup.check(&self.cicerone, &self.waker);
@@ -332,20 +416,25 @@ impl State {
         }
     }
 
-    /// Runs, asks and plan checks share one wait, every lifeline closed first; a post runs on.
+    /// Runs, asks, plan checks and orders share one wait, every lifeline closed first; a post runs on.
     pub fn quit(&mut self) {
         self.flush_review();
         let deadline = Instant::now() + QUIT_WAIT;
         self.asks.close_all();
         self.plans.close_all();
+        self.orders.close_all();
         self.runs.cancel_all(QUIT_WAIT);
-        while (self.asks.is_running() || self.plans.is_running()) && Instant::now() < deadline {
+        let running =
+            |s: &State| s.asks.is_running() || s.plans.is_running() || s.orders.is_running();
+        while running(self) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
             self.asks.drain();
             self.plans.drain();
+            self.orders.drain();
         }
         self.asks.kill_all();
         self.plans.kill_all();
+        self.orders.kill_all();
     }
 
     pub fn ask(&mut self, tx: &mut Tx) {
@@ -505,9 +594,12 @@ impl State {
         let Some(dir) = review.updated.clone() else {
             return;
         };
+        if let Some(cancel) = self.auto_cancels.get_mut(&review.row()) {
+            cancel.dismissed = true;
+        }
         let kept = Kept {
             screen: review.screen,
-            strategy: review.strategy,
+            order: review.order.clone(),
             auto_collapse: review.auto_collapse,
             section: review.guide.id(review.reader.at).to_owned(),
             panel: None,
@@ -636,6 +728,12 @@ impl State {
         if !self.can_submit() {
             return;
         }
+        let merge_config = self
+            .home
+            .config
+            .as_ref()
+            .and_then(|r| r.config.merge.as_ref());
+        let delete_branch = merge_config.is_some_and(|m| m.delete_branch);
         let Phase::Ready(review) = &mut self.phase else {
             return;
         };
@@ -652,6 +750,13 @@ impl State {
                 .verdict
                 .unwrap_or(ReviewVerdict::Comment),
             posting: Posting::Idle,
+            asked: merge::Asked::start(&review.guide_dir, &self.cicerone, &self.waker),
+            want_merge: false,
+            method: None,
+            delete_branch,
+            merging: Merging::Idle,
+            merge_warnings: Vec::new(),
+            cancel_auto: Merging::Idle,
         });
         self.plans
             .check(&review.guide_dir, &self.cicerone, &self.waker);
@@ -664,7 +769,7 @@ impl State {
         let Some(dialog) = &review.dialog else {
             return;
         };
-        if dialog.posting.is_live() {
+        if dialog.posting.is_live() || dialog.merging.is_live() || dialog.cancel_auto.is_live() {
             return;
         }
         if !matches!(dialog.posting, Posting::Done { .. }) {
@@ -689,14 +794,91 @@ impl State {
         else {
             return;
         };
-        let silent = dialog.verdict != ReviewVerdict::Approve
-            && dialog.summary.text.trim().is_empty()
-            && drafts.with_lines().next().is_none();
-        if dialog.posting.is_live() || silent {
+        if dialog.posting.is_live() || dialog.merging.is_live() {
+            return;
+        }
+        let posted = matches!(dialog.posting, Posting::Done { .. });
+        if posted || dialog.is_silent(drafts) {
+            self.merge();
             return;
         }
         drafts.set_review(Some(dialog.verdict), &dialog.summary.text);
         dialog.posting = Posting::Saving;
+    }
+
+    pub fn merge(&mut self) {
+        if !self.can_submit() || self.head_moved() {
+            return;
+        }
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let Review {
+            dialog: Some(dialog),
+            guide_dir,
+            ..
+        } = &mut **review
+        else {
+            return;
+        };
+        if !dialog.posting.is_live() && !dialog.merging.is_live() {
+            start_merge(dialog, guide_dir, &self.cicerone, &self.waker);
+        }
+    }
+
+    pub fn ask_merge_again(&mut self) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let Some(dialog) = &mut review.dialog else {
+            return;
+        };
+        if !matches!(dialog.asked, merge::Asked::Asking(_)) {
+            dialog.asked = merge::Asked::start(&review.guide_dir, &self.cicerone, &self.waker);
+        }
+    }
+
+    pub fn is_merging(&self) -> bool {
+        matches!(&self.phase, Phase::Ready(r) if r.dialog.as_ref().is_some_and(|d| d.merging.is_live()))
+    }
+
+    pub fn cancel_auto_in_dialog(&mut self) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let Some(dialog) = &mut review.dialog else {
+            return;
+        };
+        if !dialog.cancel_auto.is_live() {
+            dialog.cancel_auto =
+                Merging::cancel_auto(&review.guide_dir, &self.cicerone, &self.waker);
+        }
+    }
+
+    pub fn cancel_auto_merge(&mut self, row: &RowId) {
+        if self
+            .auto_cancels
+            .get(row)
+            .is_some_and(|c| c.merging.is_live())
+        {
+            return;
+        }
+        let head = match (self.auto_cancels.get(row), self.home.row(row)) {
+            (Some(cancel), _) => cancel.head.clone(),
+            (None, Some(r)) => r
+                .head_sha
+                .as_ref()
+                .map(|h| h.to_string())
+                .unwrap_or_default(),
+            (None, None) => String::new(),
+        };
+        self.start_auto_cancel(row, head);
+    }
+
+    pub fn dismiss_auto_cancel(&mut self, row: &RowId) {
+        if let Some(cancel) = self.auto_cancels.get_mut(row) {
+            cancel.dismissed = true;
+        }
     }
 
     pub fn update_run(&self) -> Option<&Run> {
@@ -734,10 +916,10 @@ impl State {
     }
 
     pub fn head_moved(&self) -> bool {
-        let refused = matches!(&self.phase, Phase::Ready(r) if matches!(
-            r.dialog.as_ref().map(|d| &d.posting),
-            Some(Posting::Failed { code: ErrorCode::StaleGuide, .. })
-        ));
+        let refused = matches!(&self.phase, Phase::Ready(r) if r.dialog.as_ref().is_some_and(|d| {
+            matches!(d.posting, Posting::Failed { code: ErrorCode::StaleGuide, .. })
+                || matches!(d.merging, Merging::Failed { code: ErrorCode::StaleGuide, .. })
+        }));
         refused || self.pending_plan().is_some()
     }
 
@@ -796,7 +978,12 @@ impl State {
         let Phase::Ready(review) = &mut self.phase else {
             return;
         };
-        review.strategy = kept.strategy;
+        review.order = match kept.order {
+            OrderChoice::Custom(id) if !orders::has(&review.guide, &id) => {
+                OrderChoice::Strategy(review.guide.guide.ordering.strategy)
+            }
+            order => order,
+        };
         review.set_auto_collapse(kept.auto_collapse);
         if let (Screen::Reader, Some(section)) = (kept.screen, review.section_ref(&kept.section)) {
             review.open(section, tx);
@@ -923,6 +1110,14 @@ impl State {
         let Some(mut at) = review.next_check else {
             return;
         };
+        let ended = self
+            .home
+            .row(&review.row())
+            .is_some_and(|r| matches!(r.state, HomeRowState::Merged | HomeRowState::Closed));
+        if ended || review.merged.is_some() {
+            review.next_check = None;
+            return;
+        }
         // The opening check may run before the config arrives; its interval then waits on the default.
         if let Some(d) = interval {
             at = at.min(now + d.as_secs_f64());
@@ -980,10 +1175,11 @@ impl State {
                 if !dialog.posting.drain() {
                     return false;
                 }
-                let posted = matches!(dialog.posting, Posting::Done { .. })
-                    .then(|| last_review(guide_dir))
-                    .flatten();
-                if let Some(posted) = posted {
+                let done = matches!(dialog.posting, Posting::Done { .. });
+                if done {
+                    start_merge(dialog, guide_dir, &self.cicerone, &self.waker);
+                }
+                if let Some(posted) = done.then(|| last_review(guide_dir)).flatten() {
                     drafts.posted(posted);
                     review.annotate();
                     self.home.rejoin(&self.cicerone, &self.waker);
@@ -1004,6 +1200,356 @@ impl State {
         }
     }
 
+    pub fn open_settings(&mut self, at: Option<Group>) {
+        if self.is_posting() || self.is_merging() {
+            return;
+        }
+        self.settings.show(at, &self.cicerone, &self.waker);
+    }
+
+    pub fn close_settings(&mut self) {
+        self.settings.close();
+    }
+
+    pub fn save_settings(&mut self, patch: Patch) {
+        self.settings.send(patch, &self.cicerone, &self.waker);
+    }
+
+    pub fn reset_settings(&mut self) {
+        self.settings.reset(&self.cicerone, &self.waker);
+    }
+
+    pub fn apply_config(&mut self, report: ConfigReport) {
+        let old = self.home.config.as_ref().map(|r| &r.config);
+        let watched = old.is_some_and(|o| o.watched_repos != report.config.watched_repos);
+        let minutes = report.config.new_commit_check_minutes;
+        let interval = old.is_some_and(|o| o.new_commit_check_minutes != minutes);
+        self.appearance = report.config.appearance;
+        self.home.set_config(report);
+        if watched {
+            self.home.refresh();
+        }
+        if let (true, Phase::Ready(review)) = (interval, &mut self.phase)
+            && review.is_latest
+            && review.next_check != Some(OPENING)
+            && review.merged.is_none()
+        {
+            review.next_check = minutes.map(|_| RECOUNT);
+        }
+    }
+
+    pub fn dark(&self, system_dark: bool) -> bool {
+        match self.appearance {
+            Appearance::System => system_dark,
+            Appearance::Light => false,
+            Appearance::Dark => true,
+        }
+    }
+
+    pub fn old_voice(&self) -> bool {
+        let (Phase::Ready(review), Some(report)) = (&self.phase, &self.home.config) else {
+            return false;
+        };
+        review.is_latest && review.guide.guide.instructions != report.config.instructions.as_str()
+    }
+
+    pub fn open_row(&self) -> Option<RowId> {
+        match &self.phase {
+            Phase::Ready(review) => Some(review.row()),
+            _ => None,
+        }
+    }
+
+    pub fn tidy_now(&mut self) {
+        let keep = self.open_row();
+        self.tidy.now(keep.as_ref(), &self.cicerone, &self.waker);
+    }
+
+    pub fn tidy_usage(&mut self) {
+        self.tidy.usage(&self.cicerone, &self.waker);
+    }
+
+    pub fn remove_clone(&mut self, repo: &str) {
+        self.tidy.remove_clone(repo, &self.cicerone, &self.waker);
+    }
+
+    pub fn ask_remove_guide(&mut self) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let row = self.home.row(&review.row());
+        let questions = review.threads.values().flat_map(|t| &t.messages);
+        review.removing = Some(RemoveDialog {
+            questions: questions
+                .filter(|m| m.role == ThreadMessageRole::User)
+                .count(),
+            drafts: review.drafts.draft.comments.len(),
+            working_copy: row
+                .and_then(|r| r.guide.as_ref())
+                .is_none_or(|g| g.working_copy),
+            open_pr: row.is_some_and(|r| r.state == HomeRowState::Open),
+            removing: false,
+            refusal: None,
+        });
+    }
+
+    pub fn close_remove_guide(&mut self) {
+        if let Phase::Ready(review) = &mut self.phase
+            && review.removing.as_ref().is_some_and(|d| !d.removing)
+        {
+            review.removing = None;
+        }
+    }
+
+    /// Flushed first, so no write lands in the directory the core removes; dropped when it answers.
+    pub fn remove_guide(&mut self, _tx: &mut Tx) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let Some(dialog) = review.removing.as_mut().filter(|d| !d.removing) else {
+            return;
+        };
+        dialog.removing = true;
+        dialog.refusal = None;
+        let guide_dir = review.guide_dir.clone();
+        self.flush_review();
+        self.tidy
+            .remove_guide(&guide_dir, &self.cicerone, &self.waker);
+    }
+
+    pub fn pick_order(&mut self, choice: OrderChoice) {
+        let can_send = self.can_send();
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        match &choice {
+            OrderChoice::Custom(id) if !orders::has(&review.guide, id) => {
+                if can_send {
+                    self.orders
+                        .start(&review.guide_dir, id, &self.cicerone, &self.waker);
+                }
+            }
+            _ => review.set_order(choice),
+        }
+    }
+
+    pub fn cancel_order(&mut self) {
+        if let Phase::Ready(review) = &self.phase {
+            self.orders.cancel(&review.guide_dir);
+        }
+    }
+
+    pub fn order_again(&mut self) {
+        if !self.can_send() {
+            return;
+        }
+        let Phase::Ready(review) = &self.phase else {
+            return;
+        };
+        let failed = self
+            .orders
+            .get(&review.guide_dir)
+            .map(|(id, _)| id.to_owned());
+        let shown = match &review.order {
+            OrderChoice::Custom(id) => Some(id.clone()),
+            OrderChoice::Strategy(_) => None,
+        };
+        if let Some(id) = failed.or(shown) {
+            self.orders
+                .start(&review.guide_dir, &id, &self.cicerone, &self.waker);
+        }
+    }
+
+    fn drain_merge(&mut self) -> bool {
+        let merge_config = self
+            .home
+            .config
+            .as_ref()
+            .and_then(|r| r.config.merge.as_ref());
+        let Phase::Ready(review) = &mut self.phase else {
+            return false;
+        };
+        let Review {
+            dialog: Some(dialog),
+            guide_dir,
+            merged,
+            next_check,
+            ..
+        } = &mut **review
+        else {
+            return false;
+        };
+        let mut changed = dialog.asked.drain();
+        if let (true, merge::Asked::Known(options)) = (changed, &dialog.asked) {
+            let preferred = merge_config
+                .map(|m| m.method)
+                .filter(|m| options.methods.contains(m));
+            dialog.method = preferred.or(options.methods.first().copied());
+        }
+        let mut rejoin = false;
+        if dialog.merging.drain(&mut dialog.merge_warnings) {
+            changed = true;
+            match &dialog.merging {
+                Merging::Done(Merged::Now(record)) => {
+                    *merged = Some(record.clone());
+                    *next_check = None;
+                    rejoin = true;
+                }
+                Merging::Done(_) => rejoin = true,
+                Merging::Failed {
+                    code: ErrorCode::Usage,
+                    ..
+                } => dialog.asked = merge::Asked::start(guide_dir, &self.cicerone, &self.waker),
+                _ => {}
+            }
+        }
+        if dialog.cancel_auto.drain(&mut Vec::new()) {
+            changed = true;
+            if let Merging::Done(_) = dialog.cancel_auto {
+                dialog.cancel_auto = Merging::Idle;
+                dialog.asked = merge::Asked::start(guide_dir, &self.cicerone, &self.waker);
+                rejoin = true;
+            }
+        }
+        if rejoin {
+            self.home.rejoin(&self.cicerone, &self.waker);
+        }
+        changed
+    }
+
+    fn drain_orders(&mut self) -> bool {
+        let drained = self.orders.drain();
+        let changed = drained.changed || !drained.done.is_empty();
+        for (guide_dir, id) in drained.done {
+            let Phase::Ready(review) = &mut self.phase else {
+                break;
+            };
+            if review.guide_dir != guide_dir {
+                continue;
+            }
+            match orders::reload(&mut review.guide, &guide_dir) {
+                Ok(()) => review.set_order(OrderChoice::Custom(id)),
+                Err(why) => review.notice = Some(why),
+            }
+        }
+        changed
+    }
+
+    fn tidy_due(&mut self, now: f64) {
+        let tidy = self
+            .home
+            .config
+            .as_ref()
+            .and_then(|r| r.config.tidy.as_ref());
+        if tidy.is_some_and(|t| t.after_days.is_none()) {
+            return;
+        }
+        let keep = self.open_row();
+        self.tidy
+            .due(keep.as_ref(), &self.cicerone, &self.waker, now);
+    }
+
+    fn drain_tidy(&mut self) -> bool {
+        let mut changed = false;
+        while let Some((job, result)) = self.tidy.drain() {
+            changed = true;
+            match (job, result) {
+                (TidyJob::Guide(dir), Ok(_)) => self.removed(&dir),
+                (TidyJob::Guide(dir), Err(why)) => {
+                    if let Phase::Ready(review) = &mut self.phase
+                        && review.guide_dir == dir
+                        && let Some(dialog) = &mut review.removing
+                    {
+                        dialog.removing = false;
+                        dialog.refusal = Some(why);
+                    }
+                }
+                (TidyJob::Due, Ok(report)) if !report.removed.is_empty() => {
+                    self.toasts.tidied(&report);
+                    self.home.rejoin(&self.cicerone, &self.waker);
+                }
+                (TidyJob::Now | TidyJob::Clone(_), Ok(_)) => {
+                    self.home.rejoin(&self.cicerone, &self.waker);
+                }
+                _ => {}
+            }
+        }
+        changed
+    }
+
+    fn removed(&mut self, guide_dir: &Path) {
+        let Phase::Ready(review) = &self.phase else {
+            return;
+        };
+        if review.guide_dir != guide_dir {
+            return;
+        }
+        let (row, title) = (review.row(), review.guide.change.title.clone());
+        self.phase = Phase::Home;
+        self.home.arrive(&self.cicerone, &self.waker);
+        self.home.rejoin(&self.cicerone, &self.waker);
+        self.toasts.guide_removed(&row, &title);
+    }
+
+    fn cancel_moved_auto_merges(&mut self) {
+        let rows = self.home.data.as_ref().map_or(&[][..], |d| &d.rows[..]);
+        let planned = match (&self.phase, self.pending_plan()) {
+            (Phase::Ready(review), Some(plan)) => Some((review.row(), plan.to_head.to_string())),
+            _ => None,
+        };
+        for (row, head) in moved_auto_merges(rows, planned, &self.auto_cancels) {
+            self.start_auto_cancel(&row, head);
+        }
+    }
+
+    fn start_auto_cancel(&mut self, row: &RowId, head: String) {
+        let from_home = self.home.row(row).and_then(|r| r.guide.as_ref());
+        let guide_dir = match (from_home, &self.phase) {
+            (Some(guide), _) => PathBuf::from(guide.dir.as_str()),
+            (None, Phase::Ready(review)) if review.row() == *row => review.guide_dir.clone(),
+            (None, _) => return,
+        };
+        let merging = Merging::cancel_auto(&guide_dir, &self.cicerone, &self.waker);
+        let live = merging.is_live();
+        let cancel = AutoCancel {
+            head,
+            merging,
+            dismissed: false,
+        };
+        self.auto_cancels.insert(row.clone(), cancel);
+        if !live {
+            self.auto_cancel_ended(row);
+        }
+    }
+
+    fn drain_auto_cancels(&mut self) -> bool {
+        let ended: Vec<RowId> = self
+            .auto_cancels
+            .iter_mut()
+            .filter_map(|(row, c)| c.merging.drain(&mut Vec::new()).then(|| row.clone()))
+            .collect();
+        for row in &ended {
+            self.auto_cancel_ended(row);
+        }
+        !ended.is_empty()
+    }
+
+    fn auto_cancel_ended(&mut self, row: &RowId) {
+        let failure = match self.auto_cancels.get(row).map(|c| &c.merging) {
+            Some(Merging::Failed { message, .. }) => Some(message.clone()),
+            _ => None,
+        };
+        if self.open_row().as_ref() != Some(row) {
+            let title = self
+                .home
+                .row(row)
+                .map(|r| r.title.clone())
+                .unwrap_or_default();
+            self.toasts.auto_cancelled(row, &title, failure.as_deref());
+        }
+        self.home.rejoin(&self.cicerone, &self.waker);
+    }
+
     /// For views and handlers below the shell, which exist only while a guide is loaded.
     pub fn review(&self) -> &Review {
         match &self.phase {
@@ -1018,6 +1564,42 @@ impl State {
             _ => panic!("no guide is loaded"),
         }
     }
+}
+
+/// GitHub's own word on auto-merge plays no part: cancelling what is already off removes the record.
+fn moved_auto_merges<P>(
+    rows: &[HomeRow],
+    planned: Option<(RowId, String)>,
+    cancels: &BTreeMap<RowId, AutoCancel<P>>,
+) -> Vec<(RowId, String)> {
+    let listed = rows.iter().filter_map(|row| {
+        let head = row.head_sha.as_ref()?;
+        Some((RowId(row.id.to_string()), head.to_string()))
+    });
+    let mut moved: Vec<(RowId, String)> = Vec::new();
+    for (id, head) in listed.chain(planned) {
+        let row = rows.iter().find(|r| r.id.as_str() == id.0);
+        let ours = row
+            .and_then(|r| r.guide.as_ref())
+            .and_then(|g| g.auto_merge.as_ref());
+        let done = |c: &AutoCancel<P>| c.head == head;
+        if ours.is_some_and(|record| record.commit_id.as_str() != head)
+            && !cancels.get(&id).is_some_and(done)
+            && !moved.contains(&(id.clone(), head.clone()))
+        {
+            moved.push((id, head));
+        }
+    }
+    moved
+}
+
+fn start_merge(dialog: &mut SubmitDialog, guide_dir: &Path, cicerone: &Cicerone, waker: &Waker) {
+    let (Some(auto), Some(method)) = (dialog.merge_wanted(), dialog.method) else {
+        return;
+    };
+    dialog.merge_warnings.clear();
+    let delete_branch = dialog.delete_branch && !auto;
+    dialog.merging = Merging::start(guide_dir, method, auto, delete_branch, cicerone, waker);
 }
 
 fn open(dir: &Path, waker: &Waker) -> Phase {
@@ -1060,6 +1642,8 @@ impl Review {
     ) -> Review {
         let strategy = guide.guide.ordering.strategy;
         let at = guide.order(strategy)[0];
+        let merged = merge::merged(&paths.guide_dir);
+        let checks = is_latest && merged.is_none();
         let mut review = Review {
             guide,
             guide_dir: paths.guide_dir,
@@ -1067,7 +1651,7 @@ impl Review {
             marks,
             writer,
             notice,
-            strategy,
+            order: OrderChoice::Strategy(strategy),
             screen: Screen::Overview,
             reader: Reader {
                 at,
@@ -1076,6 +1660,7 @@ impl Review {
                 tags: Vec::new(),
                 cards: Vec::new(),
                 draft_cards: Vec::new(),
+                tests_open: false,
             },
             auto_collapse: true,
             threads,
@@ -1086,8 +1671,10 @@ impl Review {
             draft_text: TextEdit::default(),
             dialog: None,
             is_latest,
-            next_check: is_latest.then_some(OPENING),
+            next_check: checks.then_some(OPENING),
             updated: None,
+            merged,
+            removing: None,
         };
         review.reader = review.reader_for(at);
         review
@@ -1172,6 +1759,15 @@ impl Review {
         self.reader.diff.scroll_to_line(file, line, tx);
     }
 
+    pub fn open_fragment(&mut self, section: SectionRef, file: usize, tx: &mut Tx) {
+        self.enter(section, tx);
+        self.reader.diff.scroll_to_file(file, tx);
+    }
+
+    pub fn set_tests_open(&mut self, open: bool) {
+        self.reader.tests_open = open;
+    }
+
     pub fn set_fragment_read(&mut self, file: usize, read: bool) {
         let fragment = &self.guide.fragments(self.reader.at)[file].fragment;
         let keys = line_keys(fragment).map(str::to_owned).collect();
@@ -1197,7 +1793,7 @@ impl Review {
         if !read {
             return;
         }
-        let order = self.guide.order(self.strategy);
+        let order = self.sections();
         let next = next_unread(order, section, |s| {
             let (read, all) = self.section_progress(s);
             read == all
@@ -1258,7 +1854,7 @@ impl Review {
     }
 
     pub fn section_ref(&self, id: &str) -> Option<SectionRef> {
-        let order = self.guide.order(self.strategy);
+        let order = self.sections();
         order.iter().copied().find(|&s| self.guide.id(s) == id)
     }
 
@@ -1331,8 +1927,23 @@ impl Review {
         saved.chain(asked)
     }
 
+    pub fn sections(&self) -> &[SectionRef] {
+        orders::sections(&self.guide, &self.order)
+    }
+
+    pub fn strategy(&self) -> Strategy {
+        match &self.order {
+            OrderChoice::Strategy(strategy) => *strategy,
+            OrderChoice::Custom(_) => self.guide.guide.ordering.strategy,
+        }
+    }
+
     pub fn set_strategy(&mut self, strategy: Strategy) {
-        self.strategy = strategy;
+        self.set_order(OrderChoice::Strategy(strategy));
+    }
+
+    pub fn set_order(&mut self, order: OrderChoice) {
+        self.order = order;
     }
 
     pub fn drain_writer(&mut self) -> bool {
@@ -1350,8 +1961,7 @@ impl Review {
     }
 
     pub fn progress(&self) -> (usize, usize) {
-        self.guide
-            .order(self.strategy)
+        self.sections()
             .iter()
             .map(|&section| self.section_progress(section))
             .fold((0, 0), |(read, all), (r, a)| (read + r, all + a))
@@ -1385,6 +1995,7 @@ impl Review {
             tags: shown.tags,
             cards: shown.cards,
             draft_cards: shown.draft_cards,
+            tests_open: false,
         }
     }
 
@@ -1540,9 +2151,15 @@ fn looks_like_test(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{looks_like_test, next_unread};
+    use std::collections::BTreeMap;
+
+    use serde_json::{Value, json};
+
+    use super::{AutoCancel, looks_like_test, moved_auto_merges, next_unread};
     use crate::guide::SectionRef::{self, Guide, Tool};
-    use crate::schema::ToolSection;
+    use crate::home::RowId;
+    use crate::merge::Merging;
+    use crate::schema::{HomeRow, ToolSection};
 
     const ORDER: [SectionRef; 4] = [Guide(2), Guide(0), Guide(1), Tool(ToolSection::Unexplained)];
 
@@ -1595,5 +2212,86 @@ mod tests {
     #[test]
     fn with_every_section_read_nothing_opens() {
         assert_eq!(next_unread(&ORDER, Guide(1), read_except(&[])), None);
+    }
+
+    const ENABLED_AT: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    const PUSHED: &str = "b7e9f10000000000000000000000000000000000";
+    const PUSHED_AGAIN: &str = "c0ffee0000000000000000000000000000000000";
+
+    fn row(n: u64, head: &str, ours: bool, on_github: bool) -> HomeRow {
+        let url = format!("https://github.com/acme/tools/pull/{n}");
+        let record =
+            json!({ "commitId": ENABLED_AT, "method": "squash", "at": "2026-12-02T21:40:00Z" });
+        let github = json!({ "by": "octocat", "method": "squash" });
+        serde_json::from_value(json!({
+            "id": format!("github/acme__tools/pr-{n}"),
+            "source": { "kind": "pr", "host": "github", "repo": "acme/tools", "number": n, "url": url },
+            "title": "t", "author": null, "updatedAt": null, "isDraft": false, "state": "open",
+            "headSha": head, "files": null, "additions": null, "deletions": null, "checks": null,
+            "conflicts": null, "ticketKey": null, "lists": [], "closedAt": null,
+            "autoMerge": if on_github { github } else { Value::Null },
+            "guide": {
+                "dir": format!("/guides/github/acme__tools/pr-{n}/{ENABLED_AT}"), "headSha": ENABLED_AT,
+                "generatedAt": "2026-12-01T09:00:00Z", "provider": "claude", "model": "opus",
+                "sectionCount": 1, "criteriaMet": 0, "criteriaTotal": 0, "commitsBehind": null,
+                "review": null, "merged": null, "workingCopy": true,
+                "autoMerge": if ours { record } else { Value::Null }
+            }
+        }))
+        .unwrap()
+    }
+
+    fn id(n: u64) -> RowId {
+        RowId(format!("github/acme__tools/pr-{n}"))
+    }
+
+    fn none() -> BTreeMap<RowId, AutoCancel<()>> {
+        BTreeMap::new()
+    }
+
+    fn cancelled(n: u64, head: &str) -> BTreeMap<RowId, AutoCancel<()>> {
+        let cancel = AutoCancel {
+            head: head.to_owned(),
+            merging: Merging::Idle,
+            dismissed: false,
+        };
+        BTreeMap::from([(id(n), cancel)])
+    }
+
+    #[test]
+    fn auto_merge_cicerone_enabled_is_cancelled_once_the_head_moves() {
+        let rows = [row(7, PUSHED, true, true), row(8, ENABLED_AT, true, true)];
+        let moved = moved_auto_merges(&rows, None, &none());
+        assert_eq!(moved, [(id(7), PUSHED.to_owned())]);
+    }
+
+    #[test]
+    fn auto_merge_another_login_enabled_is_left_alone() {
+        let rows = [row(7, PUSHED, false, true)];
+        assert!(moved_auto_merges(&rows, None, &cancelled(9, PUSHED)).is_empty());
+    }
+
+    #[test]
+    fn a_record_github_already_switched_off_is_still_cancelled() {
+        let rows = [row(7, PUSHED, true, false)];
+        let moved = moved_auto_merges(&rows, None, &none());
+        assert_eq!(moved, [(id(7), PUSHED.to_owned())]);
+    }
+
+    #[test]
+    fn each_head_is_cancelled_for_once() {
+        let rows = [row(7, PUSHED, true, true)];
+        assert!(moved_auto_merges(&rows, None, &cancelled(7, PUSHED)).is_empty());
+        let rows = [row(7, PUSHED_AGAIN, true, true)];
+        let moved = moved_auto_merges(&rows, None, &cancelled(7, PUSHED));
+        assert_eq!(moved, [(id(7), PUSHED_AGAIN.to_owned())]);
+    }
+
+    #[test]
+    fn the_open_guides_plan_check_sees_the_head_move_before_the_list() {
+        let rows = [row(7, ENABLED_AT, true, true)];
+        let planned = Some((id(7), PUSHED.to_owned()));
+        let moved = moved_auto_merges(&rows, planned, &none());
+        assert_eq!(moved, [(id(7), PUSHED.to_owned())]);
     }
 }

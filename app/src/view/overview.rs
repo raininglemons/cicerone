@@ -143,7 +143,7 @@ fn lost(review: &Review, k: &Kit) -> Option<El> {
 }
 
 fn ordering(review: &Review, k: &Kit) -> El {
-    let other = match review.strategy {
+    let other = match review.strategy() {
         Strategy::ConsumersFirst => Strategy::DefinitionsFirst,
         Strategy::DefinitionsFirst => Strategy::ConsumersFirst,
     };
@@ -152,7 +152,7 @@ fn ordering(review: &Review, k: &Kit) -> El {
         .on_press(move |s: &mut State| s.review_mut().set_strategy(other))
         .build(k)
         .key("switch-order");
-    let title = format!("Reading order: {}", strategy_name(review.strategy));
+    let title = format!("Reading order: {}", strategy_name(review.strategy()));
     let body = col()
         .w_full()
         .gap(8.0)
@@ -280,7 +280,7 @@ fn evidence(review: &Review, span: &LineSpan, k: &Kit) -> El {
     } else {
         format!("{}–{}", span.start, span.end)
     };
-    let Some((section, index, line)) = review.guide.locate_span(span, review.strategy) else {
+    let Some((section, index, line)) = review.guide.locate_span(span, review.strategy()) else {
         return text(format!("{file} {lines}"))
             .font(k.ty.text_small.lh(21.0))
             .color(k.c.text_muted)
@@ -288,8 +288,7 @@ fn evidence(review: &Review, span: &LineSpan, k: &Kit) -> El {
             .w_full();
     };
     let n = review
-        .guide
-        .order(review.strategy)
+        .sections()
         .iter()
         .position(|&s| s == section)
         .map_or(0, |i| i + 1);

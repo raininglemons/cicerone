@@ -7,6 +7,7 @@ mod markdown_text;
 mod pill;
 mod ring;
 mod tabs;
+mod tests_strip;
 mod thread_card;
 mod title_bar;
 
@@ -19,5 +20,6 @@ pub use markdown_text::markdown_text;
 pub use pill::pill;
 pub use ring::ring;
 pub use tabs::{TabItem, tabs};
+pub use tests_strip::{tested, tests_strip};
 pub use thread_card::{glance, thread_card};
 pub use title_bar::{back_link, title_bar};

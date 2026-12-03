@@ -7,6 +7,8 @@ pub mod panel_edge;
 pub mod problem;
 pub mod progress;
 pub mod reader;
+pub mod remove_guide;
+pub mod settings;
 pub mod setup;
 pub mod shell;
 pub mod sidebar;

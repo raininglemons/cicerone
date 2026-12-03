@@ -5,6 +5,7 @@ use rune::Tx;
 
 use crate::home::RowId;
 use crate::runs::{Finished, Outcome};
+use crate::schema::TidyReport;
 
 pub const SHOWN: usize = 3;
 const READY_FOR: f64 = 8.0;
@@ -46,6 +47,12 @@ impl Toasts {
             leaves_at: None,
         });
     }
+
+    pub fn tidied(&mut self, _report: &TidyReport) {}
+
+    pub fn guide_removed(&mut self, _id: &RowId, _title: &str) {}
+
+    pub fn auto_cancelled(&mut self, _id: &RowId, _title: &str, _failure: Option<&str>) {}
 
     pub fn shown(&self) -> &[Toast] {
         &self.all[self.all.len().saturating_sub(SHOWN)..]

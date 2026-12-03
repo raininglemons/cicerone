@@ -226,7 +226,7 @@ fn tone_button(label: &str, tone: StateColors, k: &Kit) -> El {
 fn unread(review: &Review) -> Option<String> {
     let (mut unread, mut total, mut others) = (0, 0, 0);
     let mut listed = Vec::new();
-    for (i, &at) in review.guide.order(review.strategy).iter().enumerate() {
+    for (i, &at) in review.sections().iter().enumerate() {
         let (read, all) = review.section_progress(at);
         let left = all - read;
         unread += left;

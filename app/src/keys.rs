@@ -16,11 +16,27 @@ enum Command {
 
 // No focus check: a text field takes letters, arrows, Return and Escape before on_key.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.is_command(',') {
+        if s.settings.open {
+            s.close_settings();
+        } else {
+            s.open_settings(None);
+        }
+        return true;
+    }
+    if s.settings.open {
+        let plain = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt);
+        if plain && matches!(ev.key, Key::Escape) {
+            s.close_settings();
+            return true;
+        }
+        return false;
+    }
     match s.phase {
         Phase::Home => home_key(s, ev, tx),
         Phase::Ready(_) if ev.is_command('[') => {
             // Only the open Review drops what a post sent from drafts.json, so it stays until the post ends.
-            if !s.is_posting() {
+            if !s.is_posting() && !s.is_merging() {
                 s.go_home(tx);
             }
             true
@@ -125,7 +141,7 @@ fn review_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match command {
         Command::Section { forward } => {
             let at = reading.then_some(review.reader.at);
-            let Some(next) = neighbour(review.guide.order(review.strategy), at, forward) else {
+            let Some(next) = neighbour(review.sections(), at, forward) else {
                 return false;
             };
             review.open(next, tx);

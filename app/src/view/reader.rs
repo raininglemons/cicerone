@@ -61,7 +61,7 @@ pub fn reader(s: &State, k: &Kit) -> El {
 
 /// The section with this id and its number as displayed, counting from 1.
 pub fn numbered(review: &Review, id: &str) -> Option<(SectionRef, usize)> {
-    let order = review.guide.order(review.strategy);
+    let order = review.sections();
     let i = order.iter().position(|&s| review.guide.id(s) == id)?;
     Some((order[i], i + 1))
 }
@@ -297,7 +297,7 @@ fn questions(threads: &[(String, String, String)], k: &Kit) -> El {
 
 fn position(review: &Review, k: &Kit) -> El {
     let at = review.reader.at;
-    let order = review.guide.order(review.strategy);
+    let order = review.sections();
     let n = order.iter().position(|&s| s == at).map_or(0, |i| i + 1);
     let uses: Vec<El> = match at {
         SectionRef::Guide(i) => review.guide.guide.sections[i]

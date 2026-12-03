@@ -15,7 +15,7 @@ pub use target::parse_target;
 use crate::plans::{PlanState, Plans};
 use crate::process::{Answer, Cicerone, Job};
 use crate::schema::{
-    AgentChoice, ChangeSource, ChecksState, Config, ConfigReport, HomeData, HomeRow,
+    AgentChoice, AgentProvider, ChangeSource, ChecksState, Config, ConfigReport, HomeData, HomeRow,
     HomeRowListsItem, HomeRowState,
 };
 use progress::{Counted, Unplanned, read_progress};
@@ -140,6 +140,9 @@ pub struct Home {
     answer: Answer<HomeData>,
     config_job: Option<Job>,
     config_answer: Answer<ConfigReport>,
+    loaded: Option<ConfigReport>,
+    fetching: bool,
+    fetched: bool,
     wants_init: bool,
     wants_cached: bool,
     wants_fetch: bool,
@@ -246,6 +249,31 @@ impl Home {
         self.wants_fetch = true;
     }
 
+    /// A report replaces the config; the picker keeps its entry unless the default agent changed.
+    pub fn set_config(&mut self, report: ConfigReport) {
+        let default_moved = self
+            .config
+            .as_ref()
+            .is_none_or(|old| default_agent(&old.config) != default_agent(&report.config));
+        let kept = self
+            .agent_choice()
+            .filter(|_| !default_moved)
+            .and_then(|picked| {
+                let choices = &report.config.agent_choices;
+                choices.iter().position(|c| same_agent(c, picked))
+            });
+        self.agent = kept.unwrap_or_else(|| preselect(&report.config));
+        self.config = Some(report);
+    }
+
+    pub fn take_config(&mut self) -> Option<ConfigReport> {
+        self.loaded.take()
+    }
+
+    pub fn take_fetched(&mut self) -> bool {
+        std::mem::take(&mut self.fetched)
+    }
+
     /// rune opens no `file:` URL, so "Edit" shows the config path once the file exists.
     pub fn edit_config(&mut self) {
         self.show_config_path = true;
@@ -288,6 +316,7 @@ impl Home {
 
     fn start_prs(&mut self, args: &[&str], cicerone: &Cicerone, waker: &Waker) {
         self.answer = Answer::default();
+        self.fetching = args == FETCH;
         self.fetch = match cicerone.spawn(args, None, waker.clone()) {
             Ok(job) => Fetch::Running(job),
             Err(why) => Fetch::Failed(format!("could not start cicerone: {why}")),
@@ -312,6 +341,7 @@ impl Home {
         match answer {
             Ok(data) => {
                 self.fetch = Fetch::Idle;
+                self.fetched |= self.fetching;
                 self.data = Some(data);
                 self.count_progress(waker);
             }
@@ -329,12 +359,7 @@ impl Home {
         };
         self.config_job = None;
         match answer {
-            Ok(report) => {
-                if self.config.is_none() {
-                    self.agent = preselect(&report.config);
-                }
-                self.config = Some(report);
-            }
+            Ok(report) => self.loaded = Some(report),
             Err(why) => eprintln!("cicerone-app: config not read: {why}"),
         }
         true
@@ -377,6 +402,16 @@ fn matches(row: &HomeRow, needle: &str) -> bool {
         .any(|field| field.to_lowercase().contains(needle))
 }
 
+fn default_agent(config: &Config) -> Option<(AgentProvider, Option<&str>)> {
+    let agent = config.agent.as_ref()?;
+    Some((agent.provider, agent.model.as_ref().map(|m| m.as_str())))
+}
+
+fn same_agent(a: &AgentChoice, b: &AgentChoice) -> bool {
+    a.provider == b.provider
+        && a.model.as_ref().map(|m| m.as_str()) == b.model.as_ref().map(|m| m.as_str())
+}
+
 fn preselect(config: &Config) -> usize {
     let Some(agent) = &config.agent else {
         return 0;
@@ -394,7 +429,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{Group, Home, Tab};
-    use crate::schema::{HomeData, HomeRow};
+    use crate::schema::{ConfigReport, HomeData, HomeRow};
 
     fn guide_row(id: &str, state: &str, source: Value) -> Value {
         json!({
@@ -528,5 +563,36 @@ mod tests {
             5,
             "grouping leaves the count alone"
         );
+    }
+
+    fn report(default: &str, choices: &[&str]) -> ConfigReport {
+        let choice = |model: &str| json!({ "provider": "claude", "model": model });
+        let choices: Vec<Value> = choices.iter().map(|m| choice(m)).collect();
+        serde_json::from_value(json!({
+            "path": "/home/.cicerone/config.json",
+            "config": {
+                "agent": { "provider": "claude", "model": default, "effort": null },
+                "agentChoices": choices
+            },
+            "limits": { "instructions": 4000, "readingOrders": 6, "orderName": 40, "orderPrompt": 1000 },
+            "problems": []
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_picker_keeps_its_entry_unless_the_default_agent_changed() {
+        let mut home = Home::default();
+        home.set_config(report("sonnet", &["opus", "sonnet", "haiku"]));
+        assert_eq!(home.agent, 1, "the first config preselects the default");
+
+        home.agent = 2;
+        home.set_config(report("sonnet", &["sonnet", "haiku"]));
+        assert_eq!(home.agent, 1, "haiku stays picked at its new place");
+
+        home.set_config(report("haiku", &["sonnet", "haiku", "opus"]));
+        assert_eq!(home.agent, 1, "a new default is preselected");
+        home.set_config(report("opus", &["sonnet", "haiku", "opus"]));
+        assert_eq!(home.agent, 2, "and again");
     }
 }

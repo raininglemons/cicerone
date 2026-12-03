@@ -503,6 +503,42 @@ custom: z.array(z.strictObject({ id: z.string(), sections: z.array(z.string()) }
 
 An order job waits out `busy` as an update does, and is cancelled by its lifeline at quit.
 
+```rust
+// orders.rs
+pub enum OrderChoice { Strategy(Strategy), Custom(String) }   // a built-in strategy, or a config.readingOrders id
+pub enum OrderJob<P = Job> { Running(P), Failed(String) }
+pub struct OrdersDrain { pub changed: bool, pub done: Vec<(PathBuf, String)> }   // guide dir and order id of each order written
+pub struct Orders<P: Process = Job> { /* one job per guide directory */ }
+impl<P: Process> Orders<P> {
+    pub fn start(&mut self, guide_dir: &Path, id: &str, cicerone: &Cicerone, waker: &Waker);   // `order <guide_dir> --order=<id> --events --lifeline`
+    pub fn cancel(&mut self, guide_dir: &Path);
+    pub fn get(&self, guide_dir: &Path) -> Option<(&str, &OrderJob<P>)>;
+    pub fn drain(&mut self) -> OrdersDrain;
+    pub fn is_running(&self) -> bool;
+    pub fn close_all(&mut self);
+    pub fn kill_all(&mut self);
+}
+pub fn sections<'a>(guide: &'a Loaded, order: &OrderChoice) -> &'a [SectionRef];   // what the reader lists
+pub fn has(guide: &Loaded, id: &str) -> bool;
+pub fn reload(guide: &mut Loaded, guide_dir: &Path) -> Result<(), String>;      // guide.json's orders again, after `order` wrote it
+// state.rs
+pub struct State { /* … */ pub orders: Orders }
+pub struct Review { /* … */ pub order: OrderChoice }
+impl Review {
+    pub fn sections(&self) -> &[SectionRef];    // every view and key lists sections through this
+    pub fn strategy(&self) -> Strategy;         // the built-in order shown, or the guide's own under a custom one
+    pub fn set_strategy(&mut self, strategy: Strategy);
+    pub fn set_order(&mut self, order: OrderChoice);   // the open section stays open
+}
+impl State {
+    pub fn pick_order(&mut self, choice: OrderChoice);   // a custom order the guide lacks starts a job when `can_send`
+    pub fn cancel_order(&mut self);
+    pub fn order_again(&mut self);   // "Try again" for the failed id, else "Work it out again" for the custom order shown
+}
+```
+
+`poll` applies each order in `OrdersDrain.done` to the open guide when it is that guide's: `reload`, then `set_order`. Quitting closes the jobs' lifelines with the asks' and plans', within the same 2 s.
+
 ### 8.4 Tests beside their code: the core (owner, 2026-12-02)
 
 Today a test is its own `test` section, placed right after the last section it uses (invariant 3). A test section that exercises sections 2 and 5 lands after 5, far from 2, and the reviewer of section 2 does not see that it is tested.
@@ -556,6 +592,18 @@ So `tests` is always a subset of `uses`, by code. `uses` itself is checked as it
 - The diffs are built when the strip is first expanded, from the `FragmentView`s the guide already holds.
 - A draft comment or a question on a test line shows as a card only in the owning section; the entry says "1 comment" or "2 questions" beside its state when there are any, so they are not hidden.
 - The strip's row has a fixed height and is closed when a section opens, so opening a section lays out as it does today (spec risk 14).
+
+```rust
+// components/tests_strip.rs
+pub fn tests_strip(review: &Review, k: &Kit) -> Option<El>;   // the open section's strip; None when nothing names it
+pub fn tested(review: &Review, k: &Kit) -> Option<El>;        // a test section's "Tests §…" line
+// state.rs
+pub struct Reader { /* … */ pub tests_open: bool }   // false whenever a section opens
+impl Review {
+    pub fn set_tests_open(&mut self, open: bool);
+    pub fn open_fragment(&mut self, section: SectionRef, file: usize, tx: &mut Tx);   // an entry's "in §7 …" link
+}
+```
 
 ## 9. rune-kit
 
@@ -627,7 +675,7 @@ States of the whole screen:
 
 ```rust
 // settings.rs
-pub enum Group { Appearance, Watched, Agents, Instructions, Orders, Interval, Merging, Tickets }
+pub enum Group { Appearance, Watched, Agents, Instructions, Orders, Interval, Merging, Tickets, Storage }
 pub struct Patch { pub group: Group, pub line: String }       // one top-level key of Config, as the JSON line `--set` reads
 pub enum Save<P = Job> { Idle, Running { job: P, patch: Patch, next: Option<Patch> }, Failed(String) }
 pub struct Settings<P: Process = Job> {
@@ -656,7 +704,8 @@ pub fn peek_appearance(home: &Path) -> Appearance;      // config.json's `appear
 - The patch travels as the first stdin line of `Cicerone::spawn`, as an ask's question does; a patch over `MAX_FIRST_LINE` fails at once with "Too long to save". The app then closes stdin: `config` takes no lifeline.
 - `Settings` reads the answer line itself, not through `process::Answer`, which treats a non-zero exit as a failure with no value: a refused save exits 2 and still carries the report.
 - One save at a time. A change made while one runs waits; a second one waiting replaces the first when both are of the same group (two clicks on Appearance send the last), else it queues behind it.
-- **`State::apply_config(report)`** is the only place a report takes effect, for a load and for a save alike: `home.config` is replaced (`Home::set_config`, which keeps the picker's entry when it still exists); `State.appearance` is set; when `watchedRepos` differs, `home.refresh()` is asked for, so the fetch runs at the next arrival on Home; when `newCommitCheckMinutes` differs and a latest guide is open, its `next_check` is counted again from now.
+- `poll` redraws on every wake while `loading` or `is_saving()` holds, and once more when `drain` returns a report, so `Settings` keeps `loading` true while a load or a reset runs; a refused save or a failure shows from that redraw without a report of its own.
+- **`State::apply_config(report)`** is the only place a report takes effect, for a load and for a save alike, Home's own `config --json` at launch included (`Home::take_config` hands it over): `home.config` is replaced (`Home::set_config`, which keeps the picker's entry when it still exists, unless the default agent changed: then the new default is preselected, as ST6 asks); `State.appearance` is set; when `watchedRepos` differs, `home.refresh()` is asked for, and `poll` holds Home's fetches while Settings is open, so the fetch runs when it closes; when `newCommitCheckMinutes` differs and a latest guide is open, its `next_check` is counted again from now.
 - Typed and unsaved text stays in `fields` for the app's lifetime, so leaving Settings and coming back shows it with its Save still offered. It is lost at quit; there is no prompt.
 
 ### 10.4 Appearance
@@ -680,18 +729,27 @@ On the Overview, under the "Updated" card when there is one, while `guide.instru
 pub struct State { /* … */ pub settings: Settings, pub appearance: Appearance }
 impl State {
     pub fn open_settings(&mut self, at: Option<Group>);   // refused while a post or merge is live
-    pub fn close_settings(&mut self);                     // asks Home for a fetch when the watched list changed while it was open
+    pub fn close_settings(&mut self);                     // the fetch a changed watched list asked for runs now
+    pub fn save_settings(&mut self, patch: Patch);        // `settings.send` with the state's cicerone and waker
+    pub fn reset_settings(&mut self);
     pub fn apply_config(&mut self, report: ConfigReport);
     pub fn dark(&self, system_dark: bool) -> bool;
     pub fn old_voice(&self) -> bool;                      // §10.5
 }
 // home/mod.rs
-impl Home { pub fn set_config(&mut self, report: ConfigReport); }   // `edit_config` and `show_config_path` go
+impl Home {
+    pub fn set_config(&mut self, report: ConfigReport);
+    pub fn take_config(&mut self) -> Option<ConfigReport>;   // Home's own `config --json` answer, for `apply_config`
+    pub fn take_fetched(&mut self) -> bool;                  // once after each fetch from GitHub that answered
+}
+// `edit_config` and `show_config_path` go when SP4 points the "Edit" links at Settings: the M3b test that taps `problem-edit` asserts `config-path` until SP9 changes it
 // view/settings.rs
 pub fn settings(s: &State, k: &Kit, cx: &mut Cx<State>) -> El;
+// view/remove_guide.rs: pushes the confirmation into the review screen's overlay layer, as `submit_dialog` does
+pub fn remove_guide(s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>);
 ```
 
-`poll` drains `settings` after `setup`. `keys::on_key` handles ⌘, before it dispatches on `Phase`, and routes nothing else to the screen underneath while Settings is open.
+`poll` drains `settings` after `setup`. `keys::on_key` handles ⌘, before it dispatches on `Phase`, and routes nothing else to the screen underneath while Settings is open but Escape, which closes it.
 
 ### 10.7 Local clean-up (owner, 2026-12-02)
 
@@ -704,7 +762,7 @@ The rules are the core's (§5.6); the app decides when to ask, and asks the revi
 | A guide whose working copy is gone  | On its Overview, under the other notes: "The working copy for this guide was removed to save space. Whole files and hidden lines can't be shown here; asking a question or updating the guide brings it back." Fragments have no fold controls and no "Whole file", as today when a worktree file cannot be read                                                                                                                                            | `no-working-copy`                                                                                                                                                               |
 | "Remove this guide…"                | A quiet link at the foot of every guide's Overview. It opens a confirmation and removes nothing itself                                                                                                                                                                                                                                                                                                                                                      | `remove-guide`                                                                                                                                                                  |
 | The confirmation                    | A `Dialog`, "Remove this guide?": "This removes the guide for #42 from this Mac: its sections, your ticks, 3 questions, 2 draft comments that were not posted, and its working copy. Nothing on GitHub changes." The counts are this guide's, and a clause with a count of 0 is left out. For an open PR it adds "The pull request is still open; you can generate a guide for it again from Home." Buttons "Cancel" and "Remove guide" (the danger colour) | `remove-dialog` holding `what`, `cancel`, `confirm`                                                                                                                             |
-| Removing                            | `tidy <guide_dir> --json --guide`. The Review is flushed and dropped first, then Home shows, re-joined, and a toast: "Guide removed · #42 Make ConnectionManager a process-wide singleton". A refusal (`busy`: a question is being answered) keeps the guide open and shows the core's sentence in the dialog                                                                                                                                               | `remove-error`, `toast-<key_id>`                                                                                                                                                |
+| Removing                            | `tidy <guide_dir> --json --guide`. The Review is flushed first, so no write lands in the directory the core removes, and dropped when the core answers; then Home shows, re-joined, and a toast: "Guide removed · #42 Make ConnectionManager a process-wide singleton". A refusal (`busy`: a question is being answered) keeps the guide open and shows the core's sentence in the dialog                                                                   | `remove-error`, `toast-<key_id>`                                                                                                                                                |
 | Managed clones, sizes, the interval | Settings' Storage card (§10.2)                                                                                                                                                                                                                                                                                                                                                                                                                              | —                                                                                                                                                                               | —            |
 
 - **Nothing of the reviewer's goes without being named.** The automatic part removes only checkouts Cicerone made and can make again, says so every time, and can be switched off ("Keep them"). Ticks, questions, comments and guides go only through the confirmation that counts them.
@@ -714,6 +772,7 @@ The rules are the core's (§5.6); the app decides when to ask, and asks the revi
 
 ```rust
 // tidy.rs
+pub enum TidyJob { Due, Now, Usage, Clone(String), Guide(PathBuf) }   // which form a report answers, so State knows where it shows
 pub struct Tidy<P: Process = Job> { /* the running job, when the last automatic run started, the last report */ }
 impl<P: Process> Tidy<P> {
     pub fn due(&mut self, keep: Option<&RowId>, cicerone: &Cicerone, waker: &Waker, now: f64);   // after a fetch; nothing within a day of the last
@@ -721,12 +780,30 @@ impl<P: Process> Tidy<P> {
     pub fn usage(&mut self, cicerone: &Cicerone, waker: &Waker);
     pub fn remove_clone(&mut self, repo: &str, cicerone: &Cicerone, waker: &Waker);
     pub fn remove_guide(&mut self, guide_dir: &Path, cicerone: &Cicerone, waker: &Waker);
-    pub fn drain(&mut self) -> Option<Result<TidyReport, String>>;
+    pub fn drain(&mut self) -> Option<(TidyJob, Result<TidyReport, String>)>;
+    pub fn is_running(&self) -> bool;
+}
+// toasts.rs
+impl Toasts {
+    pub fn tidied(&mut self, report: &TidyReport);                                // nothing when nothing was removed
+    pub fn guide_removed(&mut self, id: &RowId, title: &str);
+    pub fn auto_cancelled(&mut self, id: &RowId, title: &str, failure: Option<&str>);   // §11.5, a row that is not open
 }
 // state.rs
-pub struct Review { /* … */ pub removing: Option<RemoveDialog> }   // the confirmation: its counts, and the core's refusal when there is one
-impl State { pub fn ask_remove_guide(&mut self); pub fn remove_guide(&mut self, tx: &mut Tx); }
+pub struct RemoveDialog { pub questions: usize, pub drafts: usize, pub working_copy: bool, pub open_pr: bool, pub removing: bool, pub refusal: Option<String> }
+pub struct Review { /* … */ pub removing: Option<RemoveDialog> }
+impl State {
+    pub fn ask_remove_guide(&mut self);
+    pub fn close_remove_guide(&mut self);                // not while the core is removing
+    pub fn remove_guide(&mut self, tx: &mut Tx);
+    pub fn open_row(&self) -> Option<RowId>;             // the open guide's row: `--keep`
+    pub fn tidy_now(&mut self);
+    pub fn tidy_usage(&mut self);
+    pub fn remove_clone(&mut self, repo: &str);
+}
 ```
+
+`State::poll` starts `Tidy::due` when `Home::take_fetched` says a fetch answered, unless `config.tidy.afterDays` is `null`. A `Due` report that removed something shows `toast-tidy` and re-joins Home; `Now` and `Clone` re-join it; `Guide` drops the Review and shows Home, or puts the refusal in the dialog. `questions` counts the reviewer's messages over the guide's threads; `open_pr` and `working_copy` come from the Home row.
 
 ## 11. App: merging from the submit dialog
 
@@ -769,7 +846,11 @@ impl<P: Process> Merging<P> {
 pub fn merged(guide_dir: &Path) -> Option<MergeRecord>;   // merge.json, for the header and at load
 
 // state.rs
-pub struct SubmitDialog { /* … */ pub asked: Asked, pub want_merge: bool, pub method: Option<MergeMethod>, pub delete_branch: bool, pub merging: Merging, pub merge_warnings: Vec<String> }
+pub struct SubmitDialog { /* … */ pub asked: Asked, pub want_merge: bool, pub method: Option<MergeMethod>, pub delete_branch: bool, pub merging: Merging, pub merge_warnings: Vec<String>, pub cancel_auto: Merging }
+impl SubmitDialog {
+    pub fn merge_wanted(&self) -> Option<bool>;     // Some(auto) while ticked, not Request changes, and `asked` offers a merge with no block
+    pub fn is_silent(&self, drafts: &Drafts) -> bool; // nothing for `submit` to post
+}
 impl State { pub fn merge(&mut self); pub fn ask_merge_again(&mut self); pub fn is_merging(&self) -> bool; }
 ```
 
@@ -792,6 +873,7 @@ impl State { pub fn merge(&mut self); pub fn ask_merge_again(&mut self); pub fn 
 - **Quitting** during a post or a merge leaves the `cicerone` process to finish, as today. A quit after the post and before the merge starts merges nothing; the next launch shows the review as posted and the PR as open, and the dialog offers "Merge pull request".
 - ⌘[ and ⌘, do nothing while either runs.
 - The app never calls `merge` unless the reviewer pressed the button with the tick on, in this dialog, in this run of the app.
+- `method` is set when `asked` becomes `Known`: `config.merge.method` when allowed, else the first allowed; `delete_branch` starts at `config.merge.deleteBranch`. `--delete-branch` is never sent with `--auto`.
 
 ### 11.3 After a merge
 
@@ -801,7 +883,7 @@ impl State { pub fn merge(&mut self); pub fn ask_merge_again(&mut self); pub fn 
 | Header                      | "Merged 21:42" from `merge.json`, right of "Reviewed · …" when both show. "Submit review" stays: a comment can still be posted                                                                                                                                                                                                                                    | `merged`                                                                               |
 | Submit dialog, opened again | The merge block reads "You merged this pull request on 2 Dec at 21:42."                                                                                                                                                                                                                                                                                           | `merge/merged`                                                                         |
 | Home                        | The row is in All guides only, under "Merged and closed" once that is shown; its first line ends "merged" and its detail gains "· merged by you 21:42" from `guide.merged`                                                                                                                                                                                        | `row-<key_id>`                                                                         |
-| New-commit checks           | None for a guide with `merge.json`, or whose Home row is `merged` or `closed`                                                                                                                                                                                                                                                                                     | —                                                                                      |
+| New-commit checks           | None for a guide with `merge.json` (`Review.merged`, read at open by `merge::merged`), or whose Home row is `merged` or `closed`                                                                                                                                                                                                                                  | —                                                                                      |
 
 ### 11.4 A guide whose PR was merged or closed elsewhere
 
@@ -861,8 +943,13 @@ impl<P: Process> Merging<P> {
     pub fn cancel_auto(guide_dir: &Path, cicerone: &Cicerone, waker: &Waker) -> Merging<P>;
 }
 // state.rs
-pub struct State { /* … */ pub auto_cancels: BTreeMap<RowId, AutoCancel> }   // per row: the head it was cancelled for, the running job, a failure
-impl State { pub fn cancel_auto_merge(&mut self, row: &RowId); }
+pub struct AutoCancel<P = Job> { pub head: String, pub merging: Merging<P>, pub dismissed: bool }   // a failure is `Merging::Failed`; `dismissed` by the banner's close or "Open updated guide"
+pub struct State { /* … */ pub auto_cancels: BTreeMap<RowId, AutoCancel> }
+impl State {
+    pub fn cancel_auto_merge(&mut self, row: &RowId);   // the rule's cancel, and "Cancel auto-merge" after a failure
+    pub fn dismiss_auto_cancel(&mut self, row: &RowId);
+    pub fn cancel_auto_in_dialog(&mut self);            // the dialog's "Cancel auto-merge", into `SubmitDialog.cancel_auto`, then `--check` again
+}
 ```
 
 ## 12. Tests

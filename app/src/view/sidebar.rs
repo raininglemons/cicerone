@@ -3,6 +3,7 @@ use rune_kit::{Kit, SegmentedControl, Sidebar, SidebarRow};
 
 use crate::components::{pill, ring};
 use crate::guide::SectionRef;
+use crate::orders::OrderChoice;
 use crate::schema::{SectionRole, Strategy, TicketCheckVerdict};
 use crate::state::{Review, Screen, State};
 use crate::theme;
@@ -11,8 +12,7 @@ const STRATEGIES: [Strategy; 2] = [Strategy::ConsumersFirst, Strategy::Definitio
 
 pub fn sidebar(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
     let rows = review
-        .guide
-        .order(review.strategy)
+        .sections()
         .iter()
         .enumerate()
         .map(|(i, &section)| section_row(review, section, i + 1, k));
@@ -72,7 +72,9 @@ fn overview_row(review: &Review, k: &Kit) -> El {
 }
 
 fn order(review: &Review, k: &Kit) -> El {
-    let selected = STRATEGIES.iter().position(|&s| s == review.strategy);
+    let selected = STRATEGIES
+        .iter()
+        .position(|&s| review.order == OrderChoice::Strategy(s));
     let toggle = SegmentedControl::new(&["Consumers first", "Definitions first"], selected)
         .label("Reading order")
         .width(None)

@@ -10,6 +10,8 @@ use super::panel_edge::{panel_edge, panel_width};
 use super::problem::problem;
 use super::progress::progress;
 use super::reader::reader;
+use super::remove_guide::remove_guide;
+use super::settings::settings;
 use super::setup::setup;
 use super::sidebar::sidebar;
 use super::submit_dialog::submit_dialog;
@@ -19,8 +21,9 @@ use crate::state::{Panel, Phase, Review, Screen, State};
 use crate::theme;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let k = theme::kit(cx.system_dark());
+    let k = theme::kit(s.dark(cx.system_dark()));
     let screen = match &s.phase {
+        _ if s.settings.open => settings(s, &k, cx),
         Phase::Setup => setup(s, &k, cx),
         Phase::Home => home(s, &k, cx),
         Phase::Progress(id) => progress(s, id, &k, cx),
@@ -61,6 +64,7 @@ fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El 
     };
     let mut layer = Vec::new();
     submit_dialog(s, review, k, &mut layer);
+    remove_guide(s, review, k, &mut layer);
     let screen = col()
         .w_full()
         .h_full()
