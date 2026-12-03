@@ -51,16 +51,18 @@ const USAGE = `usage:
   cicerone order    <guide> --order ID [--events] [--lifeline]
   cicerone tidy     --json [--after-days N] [--keep ROW]... [--dry-run]
   cicerone tidy     <guide> --json [--guide]
-  cicerone tidy     --json --clone github:owner/repo
+  cicerone tidy     --json --clone github:owner/repo|azure:org/project/repo
   cicerone tidy     --json --usage
 
-<target> is a GitHub PR URL or base..head; <guide> is a guide directory or a <target>.
+<target> is a GitHub or Azure DevOps PR URL, or base..head; <guide> is a guide directory or a
+<target>. An Azure DevOps PR URL is https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<n>.
 ask reads the question from stdin. With --lifeline, generate, refresh, ask and order cancel when
 their stdin closes, and ask's question is the first stdin line as {"question": "..."}.
 refresh --plan writes what would change and runs no agent; --no-agent marks stale sections.
 config --set reads a partial config as one JSON line on stdin and replaces each key it names;
 --reset keeps an unreadable config.json beside it as config.json.bad and writes the defaults.
-merge merges at the guide's head; --auto enables GitHub's auto-merge when the PR cannot merge yet.
+merge merges at the guide's head; --auto enables auto-merge (Azure DevOps: auto-complete) when the
+PR cannot merge yet.
 tidy removes the working copies of merged and closed PRs after config.tidy.afterDays days;
 <guide> --guide removes that guide too; --clone removes a managed clone no working copy uses.
 `;

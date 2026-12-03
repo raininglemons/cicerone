@@ -91,7 +91,7 @@ it.each([
   ['{ "watchedRepos": ["not a repo"] }\n', 'watchedRepos.0: not a repo is not a repository'],
   [
     '{ "repos": { "gitlab:acme/widgets": "/src/widgets" } }\n',
-    'repos.gitlab:acme/widgets: gitlab:acme/widgets names the unknown host gitlab; accepted hosts: github'
+    'repos.gitlab:acme/widgets: gitlab:acme/widgets names the unknown host gitlab; accepted hosts: github, azure'
   ],
   [
     '{ "newCommitCheckMinutes": 0 }\n',
@@ -183,6 +183,44 @@ describe('config --set and --reset', () => {
 
     expect(report.config.watchedRepos).toEqual(['github:acme/tools']);
     expect((await readConfig()).watchedRepos).toEqual(['github:acme/tools']);
+  });
+
+  it('--set stores Azure keys and the organisation in their one canonical spelling', async () => {
+    const report = reportOf(
+      await set({
+        watchedRepos: [
+          'https://dev.azure.com/Contoso/My%20Project%20(Old)/_git/Web-App',
+          "https://dev.azure.com/contoso/O'Brien's/_git/API.v2",
+          'https://dev.azure.com/contoso/Caf%C3%A9/_git/Caf%c3%a9',
+          'azure:contoso/caf%c3%a9/x'
+        ],
+        azure: { organization: 'https://dev.azure.com/Contoso', projects: ['Haystack (Web)'] }
+      })
+    );
+    const written = await readConfig();
+
+    expect(written.watchedRepos).toEqual([
+      'azure:contoso/my%20project%20%28old%29/web-app',
+      'azure:contoso/o%27brien%27s/api.v2',
+      'azure:contoso/caf%C3%A9/caf%C3%A9',
+      'azure:contoso/caf%C3%A9/x'
+    ]);
+    expect(written.azure).toEqual({ organization: 'contoso', projects: ['Haystack (Web)'] });
+    expect(report.config).toEqual(written);
+  });
+
+  it('--set refuses an Azure key without its project, naming the three forms', async () => {
+    const run = await set({ watchedRepos: ['azure:a/b'] });
+
+    expect(run.exitCode).toBe(2);
+    expect(answerOf(run).problems).toEqual([
+      {
+        key: 'watchedRepos.0',
+        message:
+          'azure:a/b is not a repository; write it as owner/repo, github:owner/repo or azure:org/project/repo'
+      }
+    ]);
+    expect(existsSync(configFile)).toBe(false);
   });
 
   it('a config.json that still holds jira is read and rewritten without it', async () => {

@@ -194,6 +194,7 @@ async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<
     title: entry.title,
     author: entry.author,
     updatedAt: entry.updatedAt,
+    createdAt: null,
     isDraft: entry.isDraft,
     state: PrState.OPEN,
     headSha: null,
@@ -231,6 +232,7 @@ async function unlistedRow(
         title,
         author: null,
         updatedAt: null,
+        createdAt: null,
         isDraft: false,
         state: PrState.UNCHECKED,
         headSha: null,
@@ -254,7 +256,8 @@ async function unlistedRow(
   if (!detail) {
     return old;
   }
-  return { id, source, checks: old.checks, conflicts: old.conflicts, lists: [], ...detail };
+  const { checks, conflicts, createdAt } = old;
+  return { id, source, checks, conflicts, createdAt, lists: [], ...detail };
 }
 
 const NOT_FOUND = Symbol('not found');

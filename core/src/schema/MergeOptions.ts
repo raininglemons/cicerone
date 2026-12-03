@@ -10,6 +10,7 @@ export enum MergeBlockCode {
   HEAD_MOVED = 'head-moved',
   NO_PERMISSION = 'no-permission',
   CONFLICTS = 'conflicts',
+  MERGE_FAILED = 'merge-failed',
   BEHIND = 'behind',
   CHECKS = 'checks'
 }
@@ -38,6 +39,9 @@ export const MergeOptions = z.strictObject({
   methods: z.array(MergeMethodSchema),
   deletesBranch: z.boolean(),
   canDeleteBranch: z.boolean(),
+  autoDeletesBranch: z.boolean().default(false),
+  holdsOnComments: z.boolean().default(false),
+  waiting: z.array(z.string()).default([]),
   mergedBy: z.string().nullable(),
   mergedAt: z.iso.datetime().nullable(),
   blocks: z.array(z.strictObject({ code: z.enum(MergeBlockCode), message: z.string() })),

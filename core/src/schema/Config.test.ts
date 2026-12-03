@@ -21,7 +21,8 @@ describe('Config', () => {
       instructions: '',
       readingOrders: [],
       merge: { method: MergeMethod.MERGE, deleteBranch: false },
-      tidy: { afterDays: 7 }
+      tidy: { afterDays: 7 },
+      azure: { organization: null, projects: [] }
     });
   });
 
@@ -51,6 +52,21 @@ describe('Config', () => {
     expect(
       problems({ readingOrders: [order('o-1', 'Risk'), order('o-2', 'consumers first')] })
     ).toEqual([{ key: 'readingOrders.1.name', message: 'that name is taken by a built-in order' }]);
+  });
+
+  it.each([
+    ['Contoso', 'contoso'],
+    ['https://dev.azure.com/Contoso/', 'contoso'],
+    ['https://ada@dev.azure.com/contoso-2', 'contoso-2'],
+    ['  ', null]
+  ])('reads the Azure organisation %j as %j', (organization, name) => {
+    expect(Config.parse({ azure: { organization } }).azure.organization).toBe(name);
+  });
+
+  it('refuses an Azure organisation that is not a name', () => {
+    expect(problems({ azure: { organization: 'https://dev.azure.com/contoso/web' } })).toEqual([
+      { key: 'azure.organization', message: 'is not an Azure DevOps organisation name' }
+    ]);
   });
 
   it('trims instructions and order text before it checks their length', () => {

@@ -365,7 +365,7 @@ fn new_commits_block_the_merge_as_they_block_the_post() {
     .unwrap();
     rt.update_if(move |s, _| {
         let dialog = s.review_mut().dialog.as_mut().unwrap();
-        (dialog.asked, dialog.want_merge) = (Asked::Known(options), true);
+        (dialog.asked, dialog.want_merge) = (Asked::Known(Box::new(options)), true);
         dialog.method = Some(MergeMethod::Merge);
         true
     });

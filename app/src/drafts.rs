@@ -625,7 +625,7 @@ mod tests {
             commit_id: OLD.parse().unwrap(),
             draft_ids: vec!["d-a".to_owned()],
             body: body.clone(),
-            id: 1.try_into().unwrap(),
+            id: Some(1.try_into().unwrap()),
             url: "https://github.com/acme/tools/pull/7#pullrequestreview-1"
                 .parse()
                 .unwrap(),
@@ -660,7 +660,7 @@ mod tests {
             commit_id: OLD.parse().unwrap(),
             draft_ids: Vec::new(),
             body: body.clone(),
-            id: 1.try_into().unwrap(),
+            id: Some(1.try_into().unwrap()),
             url: "https://github.com/acme/tools/pull/7#pullrequestreview-1"
                 .parse()
                 .unwrap(),
@@ -754,8 +754,12 @@ mod tests {
         assert_eq!(listed(&drafts.draft), ["d-left [new:20-20] left [] false"]);
         assert_eq!(listed(&on_disk(&guide.join(DRAFTS))), listed(&drafts.draft));
         assert_eq!(
-            drafts.posted.iter().map(|r| r.id.get()).collect::<Vec<_>>(),
-            [9]
+            drafts
+                .posted
+                .iter()
+                .map(|r| r.id.map(|id| id.get()))
+                .collect::<Vec<_>>(),
+            [Some(9)]
         );
     }
 

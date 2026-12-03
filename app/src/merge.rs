@@ -19,7 +19,7 @@ pub const METHODS: [(MergeMethod, &str); 3] = [
 
 pub enum Asked<P = Job> {
     Asking(P),
-    Known(MergeOptions),
+    Known(Box<MergeOptions>),
     Failed(String),
 }
 

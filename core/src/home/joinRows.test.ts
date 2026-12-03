@@ -30,6 +30,7 @@ const listed = (
   title: `title ${id}`,
   author: 'ada',
   updatedAt,
+  createdAt: null,
   isDraft: false,
   state: PrState.OPEN,
   headSha: HEAD,

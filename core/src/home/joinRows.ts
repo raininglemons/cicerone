@@ -76,6 +76,7 @@ function fromDisk(guide: GuideOnDisk): ListedPr {
     title: guide.title,
     author: null,
     updatedAt: null,
+    createdAt: null,
     isDraft: false,
     state: PrState.UNCHECKED,
     headSha: null,

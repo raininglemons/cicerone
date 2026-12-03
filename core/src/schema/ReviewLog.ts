@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ReviewVerdictSchema } from './ReviewDraft.js';
 
 export const PostedReview = z.strictObject({
-  id: z.int().positive(),
+  id: z.int().positive().nullable(),
   url: z.string().min(1),
   verdict: ReviewVerdictSchema,
   commitId: z.string().regex(/^[0-9a-f]{40}$/),

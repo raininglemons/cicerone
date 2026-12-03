@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { RepoHost } from '../schema/RepoRef.js';
-import { changeDir, cloneDir, worktreeDir } from './guidePaths.js';
+import { changeDir, changeSegments, cloneDir, worktreeDir } from './guidePaths.js';
 
 describe('guidePaths', () => {
   const saved = process.env.CICERONE_HOME;
@@ -28,6 +28,26 @@ describe('guidePaths', () => {
       join('/tmp/cicerone-home/worktrees/github/raininglemons__cicerone/pr-7')
     );
     expect(cloneDir(source)).toBe(join('/tmp/cicerone-home/repos/github/raininglemons__cicerone'));
+  });
+
+  it.each([
+    [
+      'contoso/my%20project%20%28old%29/web-app',
+      42,
+      'azure/contoso__my-20project-20-28old-29__web-app/pr-42'
+    ],
+    ['contoso/o%27brien%27s/api.v2', 7, 'azure/contoso__o-27brien-27s__api.v2/pr-7'],
+    ['contoso/caf%C3%A9/caf%C3%A9', 7, 'azure/contoso__caf-C3-A9__caf-C3-A9/pr-7']
+  ])('names the Azure key %s, number %i, as the row %s', (repo, number, id) => {
+    const source = {
+      kind: ChangeSourceKind.PR,
+      host: RepoHost.AZURE,
+      repo,
+      number,
+      url: ''
+    } as const;
+    expect(changeSegments(source).join('/')).toBe(id);
+    expect(cloneDir(source)).toBe(join('/tmp/cicerone-home/repos', id.replace(/\/pr-\d+$/, '')));
   });
 
   it('keys a range local and encodes its head ref into a single path segment', () => {

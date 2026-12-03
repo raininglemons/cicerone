@@ -6,7 +6,13 @@ import { AskRequest } from './AskRequest.js';
 import { ChangedFile } from './ChangedFile.js';
 import { ChangeSet, ChangeSource } from './ChangeSet.js';
 import { AutoMergeRecord } from './AutoMergeRecord.js';
-import { AgentChoice, AgentProviderSchema, AppearanceSchema, Config } from './Config.js';
+import {
+  AgentChoice,
+  AgentProviderSchema,
+  AppearanceSchema,
+  AzureConfig,
+  Config
+} from './Config.js';
 import { ConfigLimits, ConfigProblem, ConfigReport } from './ConfigReport.js';
 import { DiffLine } from './DiffLine.js';
 import { DoctorReport, ToolReport } from './DoctorReport.js';
@@ -15,7 +21,7 @@ import { Fragment } from './Fragment.js';
 import { FragmentSet } from './FragmentSet.js';
 import { Guide, GuideUpdate } from './Guide.js';
 import { GuideDraft } from './GuideDraft.js';
-import { ChecksStateSchema, HomeData, HomeRow, ListStatus } from './HomeData.js';
+import { ChecksStateSchema, HomeData, HomeRow, HostStatus, ListStatus } from './HomeData.js';
 import { Hunk } from './Hunk.js';
 import { LatestGuide } from './LatestGuide.js';
 import { LineRange } from './LineRange.js';
@@ -73,11 +79,13 @@ const SHARED = {
   AgentProvider: AgentProviderSchema,
   RepoHost: RepoHostSchema,
   AgentChoice,
+  AzureConfig,
   Config,
   ConfigReport,
   LatestGuide,
   ChecksState: ChecksStateSchema,
   HomeRow,
+  HostStatus,
   ListStatus,
   HomeData,
   ToolReport,

@@ -532,7 +532,7 @@ All additive; every new field has a default or is optional, so stored guides, `c
 | `HomeRow`                         | + `createdAt` (nullable, default null)                                                                                             | ZK1        |
 | `ListStatus`                      | + `hosts` (optional, §6.6)                                                                                                         | ZK1        |
 | `MergeOptions`                    | + `waiting: string[]` (default `[]`), `autoDeletesBranch` and `holdsOnComments` (default false); `MergeBlockCode` + `merge-failed` | ZK1        |
-| `AutoMergeRecord`                 | + `by: string \| null` (default null)                                                                                              | ZK1        |
+| `AutoMergeRecord`                 | + `by?: string` (absent on GitHub's records, which keep their shape)                                                               | ZK1        |
 | `PostedReview`                    | `id` becomes nullable (a vote alone has no thread)                                                                                 | ZK1        |
 | `ToolName`                        | + `az`, `az-devops`                                                                                                                | ZD1        |
 | `ReviewVerdict`                   | + `approve-with-suggestions`, `reject`                                                                                             | ZS1        |

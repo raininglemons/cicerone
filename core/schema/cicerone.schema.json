@@ -1443,9 +1443,16 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "integer",
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "url": {
           "type": "string",
@@ -1692,7 +1699,8 @@
     "RepoHost": {
       "type": "string",
       "enum": [
-        "github"
+        "github",
+        "azure"
       ]
     },
     "AgentChoice": {
@@ -1717,6 +1725,28 @@
         "provider",
         "model"
       ],
+      "additionalProperties": false
+    },
+    "AzureConfig": {
+      "type": "object",
+      "properties": {
+        "organization": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "projects": {
+          "default": [],
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
       "additionalProperties": false
     },
     "Config": {
@@ -1881,6 +1911,10 @@
             }
           },
           "additionalProperties": false
+        },
+        "azure": {
+          "default": {},
+          "$ref": "#/$defs/AzureConfig"
         }
       },
       "additionalProperties": false
@@ -1954,6 +1988,19 @@
           ]
         },
         "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "default": null,
           "anyOf": [
             {
               "type": "string",
@@ -2260,6 +2307,58 @@
       ],
       "additionalProperties": false
     },
+    "HostStatus": {
+      "type": "object",
+      "properties": {
+        "fetchedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "signed-out",
+                    "rate-limited",
+                    "offline",
+                    "not-found",
+                    "failed"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "fetchedAt",
+        "problem"
+      ],
+      "additionalProperties": false
+    },
     "ListStatus": {
       "type": "object",
       "properties": {
@@ -2304,6 +2403,15 @@
               "type": "null"
             }
           ]
+        },
+        "hosts": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/RepoHost"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/HostStatus"
+          }
         }
       },
       "required": [
@@ -2568,6 +2676,21 @@
         "canDeleteBranch": {
           "type": "boolean"
         },
+        "autoDeletesBranch": {
+          "default": false,
+          "type": "boolean"
+        },
+        "holdsOnComments": {
+          "default": false,
+          "type": "boolean"
+        },
+        "waiting": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "mergedBy": {
           "type": [
             "string",
@@ -2600,6 +2723,7 @@
                   "head-moved",
                   "no-permission",
                   "conflicts",
+                  "merge-failed",
                   "behind",
                   "checks"
                 ]
@@ -2710,6 +2834,9 @@
           "type": "string",
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "by": {
+          "type": "string"
         }
       },
       "required": [

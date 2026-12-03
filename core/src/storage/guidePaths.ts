@@ -50,8 +50,8 @@ export function changeSegments(source: ChangeSource): [string, string, string] {
 
 const LOCAL = 'local';
 
-function repoSegment(repo: string): string {
-  return segment(repo.replace('/', '__'));
+export function repoSegment(repo: string): string {
+  return segment(repo.replaceAll('/', '__'));
 }
 
 function segment(text: string): string {

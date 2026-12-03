@@ -85,6 +85,29 @@ export const TidyConfig = z.strictObject({
 });
 export type TidyConfig = z.infer<typeof TidyConfig>;
 
+const ORGANIZATION_URL = /^https:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/?#]+)\/?$/i;
+
+function organizationName(text: string): string | null {
+  const name = text.trim();
+  return name === '' ? null : (ORGANIZATION_URL.exec(name)?.[1] ?? name).toLowerCase();
+}
+
+export const AzureConfig = z.strictObject({
+  organization: z
+    .string()
+    .transform(organizationName)
+    .pipe(
+      z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,49}$/, 'is not an Azure DevOps organisation name')
+        .nullable()
+    )
+    .nullable()
+    .default(null),
+  projects: z.array(z.string().trim().min(1).max(64)).max(20).default([])
+});
+export type AzureConfig = z.infer<typeof AzureConfig>;
+
 // Every file written before the Jira field was retired holds `jira`; strict keys would refuse it.
 function withoutJira(value: unknown): unknown {
   if (typeof value !== 'object' || value === null || !('jira' in value)) {
@@ -113,7 +136,8 @@ const ConfigObject = z.strictObject({
   instructions: z.string().trim().max(CONFIG_LIMITS.instructions).default(''),
   readingOrders: ReadingOrders.default([]),
   merge: MergeConfig.prefault({}),
-  tidy: TidyConfig.prefault({})
+  tidy: TidyConfig.prefault({}),
+  azure: AzureConfig.prefault({})
 });
 
 export const Config = z.preprocess(withoutJira, ConfigObject);

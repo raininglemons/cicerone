@@ -3,6 +3,7 @@ import { AutoMergeRecord } from './AutoMergeRecord.js';
 import { ChangeSource } from './ChangeSet.js';
 import { AgentProviderSchema } from './Config.js';
 import { MergeMethodSchema } from './MergeMethod.js';
+import { RepoHostSchema } from './RepoRef.js';
 import { ReviewVerdictSchema } from './ReviewDraft.js';
 import { sha } from './Sha.js';
 
@@ -65,6 +66,7 @@ export const HomeRow = z.strictObject({
   title: z.string(),
   author: z.string().nullable(),
   updatedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime().nullable().default(null),
   isDraft: z.boolean(),
   state: z.enum(PrState),
   headSha: sha.nullable(),
@@ -84,9 +86,15 @@ export const HomeRow = z.strictObject({
 });
 export type HomeRow = z.infer<typeof HomeRow>;
 
-export const ListStatus = z.strictObject({
+export const HostStatus = z.strictObject({
   fetchedAt: z.iso.datetime().nullable(),
   problem: z.strictObject({ code: z.enum(ListProblemCode), message: z.string() }).nullable()
+});
+export type HostStatus = z.infer<typeof HostStatus>;
+
+// The top level summarises the hosts; `hosts` is written only when more than one took part.
+export const ListStatus = HostStatus.extend({
+  hosts: z.partialRecord(RepoHostSchema, HostStatus).optional()
 });
 export type ListStatus = z.infer<typeof ListStatus>;
 
