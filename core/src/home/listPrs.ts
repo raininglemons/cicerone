@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { parseGhJson } from '../runners/parseGhJson.js';
 import type { Collected } from '../runners/spawnCollect.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import type { Config } from '../schema/Config.js';
+import { MergeMethodSchema } from '../schema/MergeMethod.js';
 import { HomeList, ListProblemCode, PrState } from '../schema/HomeData.js';
 import type { HomeData, HomeRow, ListStatus } from '../schema/HomeData.js';
 import { parseRepoRef, RepoHost } from '../schema/RepoRef.js';
@@ -23,7 +25,7 @@ const SEARCH_FIELDS = 'number,title,repository,author,updatedAt,url,isDraft';
 const WATCHED_JQ =
   '.[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}';
 const DETAIL_JQ =
-  '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions}';
+  '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}';
 
 const GhListEntry = z.object({
   number: z.int().positive(),
@@ -51,7 +53,14 @@ const GhDetail = GhListEntry.omit({ number: true, url: true }).extend({
   merged: z.boolean(),
   files: z.int().nonnegative(),
   additions: z.int().nonnegative(),
-  deletions: z.int().nonnegative()
+  deletions: z.int().nonnegative(),
+  autoMerge: z
+    .object({
+      enabled_by: z.object({ login: z.string() }).nullable(),
+      merge_method: MergeMethodSchema
+    })
+    .nullable(),
+  closedAt: z.iso.datetime().nullable()
 });
 
 export function cachedPrs(cache: HomeData): { rows: ListedPr[]; lists: Lists } {
@@ -153,7 +162,10 @@ async function search(who: string): Promise<ListResult> {
   if (result.exitCode !== 0) {
     return { problem: problem(result) };
   }
-  const entries = z.array(GhSearchEntry).parse(JSON.parse(result.stdout));
+  const entries = parseGhJson(result.stdout, z.array(GhSearchEntry));
+  if (entries === null) {
+    return { problem: unreadable() };
+  }
   return {
     listings: entries.map(({ repository, author, ...entry }) => ({
       ref: { host: RepoHost.GITHUB, repo: repository.nameWithOwner.toLowerCase() },
@@ -172,9 +184,11 @@ async function pulls(ref: RepoRef): Promise<ListResult> {
   if (result.exitCode !== 0) {
     return { problem: problem(result, ref.repo) };
   }
-  return {
-    listings: jsonLines(result.stdout).map((line) => ({ ref, entry: GhListEntry.parse(line) }))
-  };
+  const entries = lines(result.stdout).map((line) => parseGhJson(line, GhListEntry));
+  if (entries.some((entry) => entry === null)) {
+    return { problem: unreadable(ref.repo) };
+  }
+  return { listings: entries.filter((entry) => entry !== null).map((entry) => ({ ref, entry })) };
 }
 
 async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<ListedPr> {
@@ -198,8 +212,8 @@ async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<
     closedAt: null
   };
   if (cached && cached.updatedAt === entry.updatedAt && cached.headSha !== null) {
-    const { headSha, state, files, additions, deletions } = cached;
-    return { ...base, headSha, state, files, additions, deletions };
+    const { headSha, state, files, additions, deletions, autoMerge, closedAt } = cached;
+    return { ...base, headSha, state, files, additions, deletions, autoMerge, closedAt };
   }
   const detail = await fetchDetail(ref.repo, entry.number);
   if (detail === NOT_FOUND) {
@@ -244,16 +258,7 @@ async function unlistedRow(
   if (!detail) {
     return old;
   }
-  return {
-    id,
-    source,
-    checks: old.checks,
-    conflicts: old.conflicts,
-    lists: [],
-    autoMerge: null,
-    closedAt: null,
-    ...detail
-  };
+  return { id, source, checks: old.checks, conflicts: old.conflicts, lists: [], ...detail };
 }
 
 const NOT_FOUND = Symbol('not found');
@@ -267,10 +272,19 @@ async function fetchDetail(repo: string, number: number) {
     process.stderr.write(`could not read ${repo}#${number}: ${firstLine(result.stderr)}\n`);
     return null;
   }
-  const { merged, state, ...detail } = GhDetail.parse(JSON.parse(result.stdout));
+  const parsed = parseGhJson(result.stdout, GhDetail);
+  if (parsed === null) {
+    process.stderr.write(`could not read ${repo}#${number}: ${unreadable().message}\n`);
+    return null;
+  }
+  const { merged, state, autoMerge, ...detail } = parsed;
   return {
     ...detail,
-    state: merged ? PrState.MERGED : state === 'open' ? PrState.OPEN : PrState.CLOSED
+    state: merged ? PrState.MERGED : state === 'open' ? PrState.OPEN : PrState.CLOSED,
+    autoMerge: autoMerge && {
+      by: autoMerge.enabled_by?.login ?? null,
+      method: autoMerge.merge_method
+    }
   };
 }
 
@@ -294,11 +308,16 @@ function idOf(listing: Listing): string {
   return rowId(prSource(listing));
 }
 
-function jsonLines(text: string): unknown[] {
-  return text
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .map((line) => JSON.parse(line) as unknown);
+function unreadable(repo?: string): Problem {
+  const what = repo ? ` for ${repo}` : '';
+  return {
+    code: ListProblemCode.FAILED,
+    message: `gh printed something other than GitHub's JSON${what}`
+  };
+}
+
+function lines(text: string): string[] {
+  return text.split('\n').filter((line) => line.trim() !== '');
 }
 
 function firstLine(text: string): string {

@@ -31,39 +31,12 @@ export function joinRows(
     if (!guide && row.lists.length === 0) {
       continue;
     }
-    rows.push({
-      ...row,
-      files: row.files ?? guide?.files ?? null,
-      additions: row.additions ?? guide?.additions ?? null,
-      deletions: row.deletions ?? guide?.deletions ?? null,
-      ticketKey: guide?.ticketKey ?? null,
-      guide: guide ? { ...guide.summary, commitsBehind: behind.get(row.id) ?? null } : null
-    });
+    rows.push(joined(row, guide, behind.get(row.id) ?? null));
   }
   for (const guide of guides) {
-    if (merged.has(guide.id)) {
-      continue;
+    if (!merged.has(guide.id)) {
+      rows.push(joined(fromDisk(guide), guide, null));
     }
-    rows.push({
-      id: guide.id,
-      source: guide.source,
-      title: guide.title,
-      author: null,
-      updatedAt: null,
-      isDraft: false,
-      state: PrState.UNCHECKED,
-      headSha: null,
-      files: guide.files,
-      additions: guide.additions,
-      deletions: guide.deletions,
-      checks: null,
-      conflicts: null,
-      ticketKey: guide.ticketKey,
-      lists: [],
-      guide: { ...guide.summary, commitsBehind: null },
-      autoMerge: null,
-      closedAt: null
-    });
   }
   return rows.sort(
     (a, b) =>
@@ -71,6 +44,50 @@ export function joinRows(
       time(b.guide?.generatedAt ?? null) - time(a.guide?.generatedAt ?? null) ||
       a.id.localeCompare(b.id)
   );
+}
+
+function joined(row: ListedPr, guide: GuideOnDisk | undefined, behind: number | null): HomeRow {
+  const github = {
+    ...row,
+    files: row.files ?? guide?.files ?? null,
+    additions: row.additions ?? guide?.additions ?? null,
+    deletions: row.deletions ?? guide?.deletions ?? null,
+    ticketKey: guide?.ticketKey ?? null,
+    guide: guide ? { ...guide.summary, commitsBehind: behind } : null
+  };
+  if (!guide?.summary.merged) {
+    return github;
+  }
+  // merge.json is ours and immediate; GitHub's search can list a merged PR as open for a while.
+  return {
+    ...github,
+    state: PrState.MERGED,
+    checks: null,
+    conflicts: null,
+    lists: [],
+    autoMerge: null
+  };
+}
+
+function fromDisk(guide: GuideOnDisk): ListedPr {
+  return {
+    id: guide.id,
+    source: guide.source,
+    title: guide.title,
+    author: null,
+    updatedAt: null,
+    isDraft: false,
+    state: PrState.UNCHECKED,
+    headSha: null,
+    files: guide.files,
+    additions: guide.additions,
+    deletions: guide.deletions,
+    checks: null,
+    conflicts: null,
+    lists: [],
+    autoMerge: null,
+    closedAt: null
+  };
 }
 
 function time(iso: string | null): number {

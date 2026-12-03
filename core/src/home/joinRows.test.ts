@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AgentProvider } from '../schema/AgentSession.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
-import { HomeList, PrState } from '../schema/HomeData.js';
+import { ChecksState, HomeList, PrState } from '../schema/HomeData.js';
+import { MergeMethod } from '../schema/MergeMethod.js';
 import { RepoHost } from '../schema/RepoRef.js';
 import type { ListedPr } from './joinRows.js';
 import { joinRows } from './joinRows.js';
@@ -130,6 +131,57 @@ describe('joinRows', () => {
       new Map()
     );
     expect(rows.map((row) => row.id)).toEqual(['pr-2']);
+  });
+
+  it('makes a guide merged here a merged row whatever the GitHub fields say, listed or not', () => {
+    const mergedHere = (id: string) => {
+      const disk = guide(id, '2026-11-30T08:00:00Z');
+      return {
+        ...disk,
+        summary: {
+          ...disk.summary,
+          merged: { at: '2026-12-02T21:42:00Z', method: MergeMethod.SQUASH }
+        }
+      };
+    };
+    const rows = joinRows(
+      [
+        listed('pr-1', [HomeList.MINE, HomeList.WATCHED], '2026-11-30T10:00:00Z', {
+          checks: ChecksState.PENDING,
+          conflicts: false,
+          autoMerge: { by: 'ada', method: MergeMethod.SQUASH }
+        })
+      ],
+      [mergedHere('pr-1'), mergedHere('pr-2')],
+      new Map()
+    );
+    expect(
+      rows.map(({ id, state, lists, checks, conflicts, autoMerge }) => ({
+        id,
+        state,
+        lists,
+        checks,
+        conflicts,
+        autoMerge
+      }))
+    ).toEqual([
+      {
+        id: 'pr-1',
+        state: PrState.MERGED,
+        lists: [],
+        checks: null,
+        conflicts: null,
+        autoMerge: null
+      },
+      {
+        id: 'pr-2',
+        state: PrState.MERGED,
+        lists: [],
+        checks: null,
+        conflicts: null,
+        autoMerge: null
+      }
+    ]);
   });
 
   it('orders by updatedAt, newest first, then by guide age, with unknown times last', () => {

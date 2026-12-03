@@ -1,13 +1,17 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { z } from 'zod';
+import { AutoMergeRecord } from '../schema/AutoMergeRecord.js';
 import { ChangeSet } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
 import { Guide } from '../schema/Guide.js';
 import type { GuideSummary } from '../schema/HomeData.js';
 import { LatestGuide } from '../schema/LatestGuide.js';
+import { MergeRecord } from '../schema/MergeRecord.js';
 import { ReviewLog } from '../schema/ReviewLog.js';
 import { Verdict } from '../schema/TicketCheck.js';
+import { TidyRecord } from '../schema/TidyRecord.js';
 import { readJson } from '../storage/readJson.js';
 import { rowId } from './rowId.js';
 
@@ -53,10 +57,13 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
       return null;
     }
     const headDir = join(dir, latest.headSha);
-    const [change, guide, review] = await Promise.all([
+    const [change, guide, log, merge, autoMerge, tidy] = await Promise.all([
       readJson(join(headDir, 'change.json'), ChangeSet),
       readJson(join(headDir, 'guide.json'), Guide),
-      lastReview(headDir)
+      readRecord(join(headDir, 'reviews.json'), ReviewLog),
+      readRecord(join(headDir, 'merge.json'), MergeRecord),
+      readRecord(join(dir, 'auto-merge.json'), AutoMergeRecord),
+      readRecord(join(dir, 'tidy.json'), TidyRecord)
     ]);
     if (!change || !guide) {
       throw new Error(
@@ -64,6 +71,7 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
       );
     }
     const source = { ...change.source, repo: change.source.repo.toLowerCase() };
+    const review = log?.reviews.at(-1);
     const lines = change.files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
     return {
       id: rowId(source),
@@ -82,10 +90,10 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
         sectionCount: guide.sections.length,
         criteriaMet: guide.ticketCheck.filter((check) => check.verdict === Verdict.MET).length,
         criteriaTotal: guide.ticketCheck.length,
-        review,
-        merged: null,
-        workingCopy: true,
-        autoMerge: null
+        review: review ? { verdict: review.verdict, at: review.at, url: review.url } : null,
+        merged: merge && { at: merge.at, method: merge.method },
+        workingCopy: tidy === null,
+        autoMerge
       }
     };
   } catch (error) {
@@ -96,14 +104,15 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
   }
 }
 
-// An unreadable log must not hide the guide from Home; it only hides the review.
-async function lastReview(headDir: string): Promise<GuideSummary['review']> {
-  const log = await readJson(join(headDir, 'reviews.json'), ReviewLog).catch((error: unknown) => {
+// An unreadable record must not hide the guide from Home; it only hides what the record says.
+async function readRecord<S extends z.ZodType>(
+  path: string,
+  schema: S
+): Promise<z.output<S> | null> {
+  return readJson(path, schema).catch((error: unknown) => {
     process.stderr.write(
-      `ignoring ${headDir}/reviews.json: ${error instanceof Error ? error.message : String(error)}\n`
+      `ignoring ${path}: ${error instanceof Error ? error.message : String(error)}\n`
     );
     return null;
   });
-  const last = log?.reviews.at(-1);
-  return last ? { verdict: last.verdict, at: last.at, url: last.url } : null;
 }

@@ -260,7 +260,7 @@ export const MergeOptions = z.strictObject({
 ### 5.4 Home after a merge
 
 - `scanGuides` reads the latest guide's `merge.json` into `GuideSummary.merged`.
-- `joinRows`: a row whose guide has `merged` set is `state: merged`, with `checks` and `conflicts` null and `lists` empty, whatever the cached GitHub fields say. That holds under `--cached` too, so the app re-joins the disk after a merge as it does after a generation, without a fetch.
+- `joinRows`: a row whose guide has `merged` set is `state: merged`, with `checks`, `conflicts` and `autoMerge` null and `lists` empty, whatever the cached GitHub fields say (a merged PR has no auto-merge on; GitHub's answer is null too). That holds under `--cached` too, so the app re-joins the disk after a merge as it does after a generation, without a fetch.
 - The row therefore leaves Review requested, Mine and Watched at once and sits in All guides' "Merged and closed" group, hidden until "Show merged and closed" is ticked (home-architecture §7). Its state and action are whatever its read progress and review give (rules 5a to 6); the first line ends "merged", as today.
 - **Merged elsewhere.** Nothing new in the core: `prs`' detail call already turns a guide's PR `merged` or `closed` (home-architecture §3.1 step 4), and rule 3 still fires when its head moved first. What M7 adds is in the reader (§11.4).
 
