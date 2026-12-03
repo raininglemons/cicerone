@@ -21,6 +21,17 @@ export const PULL_JQ =
 export const REPO_JQ =
   '{merge: .allow_merge_commit, squash: .allow_squash_merge, rebase: .allow_rebase_merge, deletesBranch: .delete_branch_on_merge, autoMerge: .allow_auto_merge, canPush: .permissions.push}';
 
+export const GhAutoMerge = z
+  .object({
+    enabled_by: z.object({ login: z.string() }).nullish(),
+    merge_method: MergeMethodSchema
+  })
+  .nullable();
+
+export function autoMergeOf(gh: NonNullable<z.infer<typeof GhAutoMerge>>) {
+  return { by: gh.enabled_by?.login ?? null, method: gh.merge_method };
+}
+
 export const PullAnswer = z.object({
   state: z.enum(['open', 'closed']),
   merged: z.boolean(),
@@ -31,12 +42,7 @@ export const PullAnswer = z.object({
   baseRef: z.string(),
   mergeableState: z.enum(MergeableState),
   nodeId: z.string().min(1),
-  autoMerge: z
-    .object({
-      enabled_by: z.object({ login: z.string() }).nullish(),
-      merge_method: MergeMethodSchema
-    })
-    .nullable(),
+  autoMerge: GhAutoMerge,
   mergedBy: z.string().nullable(),
   mergedAt: z.iso.datetime().nullable()
 });

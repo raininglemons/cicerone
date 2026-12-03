@@ -46,6 +46,7 @@ export type RunOptions = {
   absent?: string[];
   unrunnable?: string[];
   log?: string;
+  git?: string;
 };
 
 export class UnrecordedCall extends Error {
@@ -59,7 +60,7 @@ export class UnrecordedCall extends Error {
   }
 }
 
-function which(name: string): string {
+export function which(name: string): string {
   for (const dir of (process.env.PATH ?? '').split(delimiter)) {
     try {
       accessSync(join(dir, name), constants.X_OK);
@@ -71,10 +72,13 @@ function which(name: string): string {
   throw new Error(`${name} is not on PATH`);
 }
 
-async function makeBin(dir: string, absent: string[], unrunnable: string[]): Promise<string> {
+async function makeBin(
+  dir: string,
+  { absent = [], unrunnable = [], git }: RunOptions
+): Promise<string> {
   const bin = join(dir, 'bin');
   await mkdir(bin);
-  await symlink(which('git'), join(bin, 'git'));
+  await symlink(git ?? which('git'), join(bin, 'git'));
   await symlink(process.execPath, join(bin, 'node'));
   for (const tool of FAKE_TOOLS.filter((name) => !absent.includes(name))) {
     if (unrunnable.includes(tool)) {
@@ -131,7 +135,7 @@ export async function runWithFakes(nodeArgs: string[], opts: RunOptions): Promis
   const varsPath = join(runDir, 'vars.json');
   await writeFile(varsPath, JSON.stringify({ ...opts.vars, home }));
   const env = {
-    PATH: await makeBin(runDir, opts.absent ?? [], opts.unrunnable ?? []),
+    PATH: await makeBin(runDir, opts),
     HOME: runDir,
     CICERONE_HOME: home,
     ...gitEnv,

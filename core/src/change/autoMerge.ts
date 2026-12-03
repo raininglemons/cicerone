@@ -11,6 +11,11 @@ const ENABLE = `mutation ($id: ID!, $method: PullRequestMergeMethod!, $head: Git
   }
 }`;
 
+const ASK = `query ($id: ID!) {
+  viewer { login }
+  node(id: $id) { ... on PullRequest { autoMergeRequest { enabledAt enabledBy { login } } } }
+}`;
+
 const DISABLE = `mutation ($id: ID!) {
   disablePullRequestAutoMerge(input: { pullRequestId: $id }) {
     pullRequest { id }
@@ -26,10 +31,26 @@ const METHODS: Record<MergeMethod, string> = {
 const Enabled = z.object({
   data: z.object({
     enablePullRequestAutoMerge: z.object({
-      pullRequest: z.object({ autoMergeRequest: z.object({ enabledAt: z.string() }) })
+      pullRequest: z.object({ autoMergeRequest: z.object({ enabledAt: z.iso.datetime() }) })
     })
   })
 });
+
+const Asked = z.object({
+  data: z.object({
+    viewer: z.object({ login: z.string() }),
+    node: z.object({
+      autoMergeRequest: z
+        .object({
+          enabledAt: z.iso.datetime(),
+          enabledBy: z.object({ login: z.string() }).nullable()
+        })
+        .nullable()
+    })
+  })
+});
+
+export type AutoMergeRequest = { enabledAt: string; by: string | null; isViewer: boolean };
 
 const Disabled = z.object({
   data: z.object({ disablePullRequestAutoMerge: z.object({ pullRequest: z.unknown() }) })
@@ -40,9 +61,20 @@ export async function enableAutoMerge(pull: {
   nodeId: string;
   method: MergeMethod;
   head: string;
-}): Promise<void> {
+}): Promise<string> {
   const variables = { id: pull.nodeId, method: METHODS[pull.method], head: pull.head };
-  expectAnswer(await graphql(ENABLE, variables), Enabled, 'enabling auto-merge');
+  const answer = expectAnswer(await graphql(ENABLE, variables), Enabled, 'enabling auto-merge');
+  return answer.data.enablePullRequestAutoMerge.pullRequest.autoMergeRequest.enabledAt;
+}
+
+export async function askAutoMerge(nodeId: string): Promise<AutoMergeRequest | null> {
+  const answer = expectAnswer(await graphql(ASK, { id: nodeId }), Asked, 'asking about auto-merge');
+  const request = answer.data.node.autoMergeRequest;
+  if (request === null) {
+    return null;
+  }
+  const by = request.enabledBy?.login ?? null;
+  return { enabledAt: request.enabledAt, by, isViewer: by === answer.data.viewer.login };
 }
 
 export async function disableAutoMerge(nodeId: string): Promise<void> {
@@ -53,11 +85,13 @@ function graphql(query: string, variables: Record<string, string>): Promise<stri
   return runGh(['api', 'graphql', '--input', '-'], { stdin: JSON.stringify({ query, variables }) });
 }
 
-function expectAnswer(stdout: string, schema: z.ZodType, doing: string): void {
-  if (parseGhJson(stdout, schema) === null) {
+function expectAnswer<S extends z.ZodType>(stdout: string, schema: S, doing: string): z.output<S> {
+  const answer = parseGhJson(stdout, schema);
+  if (answer === null) {
     throw new CiceroneError(
       ErrorCode.EXTERNAL,
       `gh answered ${doing} with ${JSON.stringify(stdout.slice(0, 200))}; check the pull request on GitHub`
     );
   }
+  return answer;
 }

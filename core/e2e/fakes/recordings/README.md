@@ -364,7 +364,11 @@ One pull request answer per directory, with `merge`'s repository call, `PUT` and
 
 ## merge-auto-cancel
 
-- The pull request call → `files/pull-auto-on.json`: `blocked`, `auto_merge` enabled by raininglemons; `graphql` → `files/disabled.json`: `disablePullRequestAutoMerge` answering `autoMergeRequest: null`.
+- The pull request call → `files/pull-auto-on.json`: `blocked`, `auto_merge` enabled by raininglemons; `graphql` with `viewer` in its stdin → `files/asked.json`: the viewer raininglemons, `autoMergeRequest` enabled by raininglemons at `merge-auto`'s `enabledAt`, so it is Cicerone's; `graphql` with `disablePullRequestAutoMerge` → `files/disabled.json`: answering `autoMergeRequest: null`.
+
+## merge-auto-others
+
+- `merge-auto-cancel` with someone else's auto-merge: the pull request call → `auto_merge` enabled by octocat; `graphql` with `viewer` → `files/asked.json`: the viewer raininglemons, `autoMergeRequest` enabled by octocat 25 minutes after `merge-auto`'s `enabledAt`; the disable mutation as in `merge-auto-cancel`, for a cancel with no `auto-merge.json`.
 
 ## merge-auto-gone
 
@@ -424,7 +428,7 @@ Every `home` recording, and the merge calls the app makes from the submit dialog
 ## home/auto-merge
 
 - `home/merge`, with #7's pull request call `blocked` in a repository that allows auto-merge, answered in turn: the 1st and 2nd calls (the dialog's `--check`, then `merge --auto`) with `auto_merge` null, the 3rd and 4th (the dialog opened again, then `--cancel-auto`) with `auto_merge` enabled by raininglemons, any later with null again.
-- `gh api graphql --input -` whose stdin holds `enablePullRequestAutoMerge` → `files/auto-merge-enabled.json`; holding `disablePullRequestAutoMerge` → `files/auto-merge-disabled.json` (both with `stdinIncludes`, ahead of the checks entry, which still answers every other query).
+- `gh api graphql --input -` whose stdin holds `enablePullRequestAutoMerge` → `files/auto-merge-enabled.json`; holding `disablePullRequestAutoMerge` → `files/auto-merge-disabled.json`; holding `viewer` (`--cancel-auto`'s question) → `files/auto-merge-asked.json`: enabled by the viewer raininglemons at the mutation's `enabledAt`, so Cicerone's (all with `stdinIncludes`, ahead of the checks entry, which still answers every other query).
 - #7's `updatedAt` in the lists moves to 2026-12-02T21:45:00Z, so the next fetch asks its detail again, which answers `auto_merge` enabled by raininglemons (GitHub's word for Home's row).
 
 ## home/auto-merge-moved

@@ -1,10 +1,10 @@
 import { z } from 'zod';
+import { autoMergeOf, GhAutoMerge } from '../guide/mergeBlocks.js';
 import { parseGhJson } from '../runners/parseGhJson.js';
 import type { Collected } from '../runners/spawnCollect.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import type { Config } from '../schema/Config.js';
-import { MergeMethodSchema } from '../schema/MergeMethod.js';
 import { HomeList, ListProblemCode, PrState } from '../schema/HomeData.js';
 import type { HomeData, HomeRow, ListStatus } from '../schema/HomeData.js';
 import { parseRepoRef, RepoHost } from '../schema/RepoRef.js';
@@ -54,12 +54,7 @@ const GhDetail = GhListEntry.omit({ number: true, url: true }).extend({
   files: z.int().nonnegative(),
   additions: z.int().nonnegative(),
   deletions: z.int().nonnegative(),
-  autoMerge: z
-    .object({
-      enabled_by: z.object({ login: z.string() }).nullable(),
-      merge_method: MergeMethodSchema
-    })
-    .nullable(),
+  autoMerge: GhAutoMerge,
   closedAt: z.iso.datetime().nullable()
 });
 
@@ -248,7 +243,8 @@ async function unlistedRow(
         autoMerge: null,
         closedAt: null
       };
-  if (old.state === PrState.MERGED) {
+  // A merge is final, but a row cached before closedAt was asked for still needs it to become due.
+  if (old.state === PrState.MERGED && old.closedAt !== null) {
     return old;
   }
   const detail = await fetchDetail(source.repo, source.number);
@@ -281,10 +277,7 @@ async function fetchDetail(repo: string, number: number) {
   return {
     ...detail,
     state: merged ? PrState.MERGED : state === 'open' ? PrState.OPEN : PrState.CLOSED,
-    autoMerge: autoMerge && {
-      by: autoMerge.enabled_by?.login ?? null,
-      method: autoMerge.merge_method
-    }
+    autoMerge: autoMerge && autoMergeOf(autoMerge)
   };
 }
 

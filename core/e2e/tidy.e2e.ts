@@ -8,6 +8,7 @@ import { HomeData } from '../src/schema/HomeData.js';
 import { TidyReport } from '../src/schema/TidyReport.js';
 import { git } from './harness/git.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
+import { which } from './harness/runWithFakes.js';
 import { writeHomeFixture, type HomeFixture } from './writeHomeFixture.js';
 
 const TOOLS = 'github/acme__tools/pr-5';
@@ -84,6 +85,38 @@ async function writeConfig(patch: object): Promise<void> {
   const path = join(fixture.home, 'config.json');
   const config = JSON.parse(await readFile(path, 'utf8')) as object;
   await writeFile(path, JSON.stringify({ ...config, ...patch }));
+}
+
+// Stands for a gather that found the clone earlier and adds its worktree right after tidy's nth listing.
+async function racedClone(nth: 1 | 2): Promise<{ added: string; run: CiceroneRun }> {
+  await fetchEnded();
+  const head = (await git(worktree(TOOLS), ['rev-parse', 'HEAD'])).trim();
+  report(await tidy());
+  const dir = await mkdtemp(join(tmpdir(), 'cicerone-tidy-race-'));
+  const added = join(dir, 'pr-9');
+  const mark = join(dir, 'listed');
+  const wrapper = join(dir, 'git');
+  const real = which('git');
+  await writeFile(
+    wrapper,
+    [
+      '#!/bin/sh',
+      'if [ "$1" = worktree ] && [ "$2" = list ]; then',
+      `  '${real}' "$@" || exit $?`,
+      `  if [ -e '${mark}' ]; then n=2; else n=1; : > '${mark}'; fi`,
+      `  if [ "$n" = ${nth} ]; then`,
+      `    '${real}' -C '${toolsClone()}' worktree add --no-checkout --detach --quiet '${added}' ${head} >/dev/null 2>&1`,
+      '  fi',
+      '  exit 0',
+      'fi',
+      `exec '${real}' "$@"`,
+      ''
+    ].join('\n'),
+    { mode: 0o755 }
+  );
+  const args = ['tidy', '--json', '--clone', 'github:acme/tools'];
+  const options = { scenario: 'tidy', vars, cwd: fixture.home, home: fixture.home, log };
+  return { added, run: await runCicerone(args, { ...options, git: wrapper }) };
 }
 
 describe('cicerone tidy', () => {
@@ -204,6 +237,46 @@ describe('cicerone tidy', () => {
     expectExit(yours, 2);
     expect(yours.stderr).toContain('yours');
     expect(existsSync(join(fixture.repoDir, '.git'))).toBe(true);
+  });
+
+  it('a merged row cached without closedAt is asked again, so it becomes due', async () => {
+    await fetchEnded();
+    const cachePath = join(fixture.home, 'cache', 'home.json');
+    const cache = HomeData.parse(JSON.parse(await readFile(cachePath, 'utf8')));
+    const rows = cache.rows.map((row) => (row.id === TOOLS ? { ...row, closedAt: null } : row));
+    await writeFile(cachePath, JSON.stringify({ ...cache, rows }));
+    await fetchEnded();
+
+    expect(report(await tidy()).removed).toEqual([{ id: TOOLS, kind: 'working-copy' }]);
+    expect(existsSync(worktree(TOOLS))).toBe(false);
+  });
+
+  it('--guide is refused while auto-merge Cicerone enabled is on', async () => {
+    const record = { commitId: vars.headSha, method: 'squash', at: '2026-12-02T21:45:00Z' };
+    await writeFile(join(changeDir(TOOLS), 'auto-merge.json'), JSON.stringify(record));
+    const before = await snapshot(changeDir(TOOLS));
+    const run = await cicerone(['tidy', guideDir(TOOLS), '--json', '--guide'], 'tidy');
+
+    expectExit(run, 2);
+    expect(run.stderr).toContain('cancel it first');
+    expect(await snapshot(changeDir(TOOLS))).toEqual(before);
+    expect(existsSync(join(worktree(TOOLS), '.git'))).toBe(true);
+  });
+
+  it('a working copy added while --clone takes its locks keeps the clone', async () => {
+    const { added, run } = await racedClone(1);
+
+    expectExit(run, 2);
+    expect(run.stderr).toContain(await realpath(added));
+    expect(await worktreesOf(toolsClone())).toContain(await realpath(added));
+  });
+
+  it('a working copy added after the last check finds no clone to use', async () => {
+    const { added, run } = await racedClone(2);
+
+    expect(report(run).removed).toEqual([{ id: 'github:acme/tools', kind: 'clone' }]);
+    expect(existsSync(toolsClone())).toBe(false);
+    expect(existsSync(added)).toBe(false);
   });
 
   it('--dry-run removes nothing', async () => {

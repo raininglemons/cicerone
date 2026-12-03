@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readdir, realpath } from 'node:fs/promises';
+import { readdir, realpath, rename } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { removeOwned, removeWorkingCopy } from '../change/removeWorkingCopy.js';
@@ -128,6 +129,12 @@ async function tidyChange(arg: string, withGuide: boolean, report: TidyReport): 
   }
   const id = idOf(source);
   await underLock(owner, async () => {
+    if (withGuide && existsSync(join(owner, 'auto-merge.json'))) {
+      throw new CiceroneError(
+        ErrorCode.USAGE,
+        'auto-merge Cicerone enabled is still on for this pull request; cancel it first'
+      );
+    }
     if (await removeWorkingCopy(source)) {
       report.removed.push({ id, kind: TidyKind.WORKING_COPY });
     }
@@ -152,20 +159,36 @@ async function tidyClone(ref: RepoRef, report: TidyReport): Promise<void> {
   if (!existsSync(dir)) {
     throw new CiceroneError(ErrorCode.USAGE, `Cicerone keeps no clone of ${key}`);
   }
-  const used = await linkedWorktrees(dir);
+  await refuseUsed(dir, key);
+  const locks = await lockAll(join(ciceroneHome(), 'guides', ref.host, basename(dir)));
+  try {
+    // Moved aside first: a gather that found the clone before now fails at its path instead of using it.
+    const aside = join(
+      dirname(dir),
+      `.${basename(dir)}-${process.pid}-${randomUUID().slice(0, 6)}`
+    );
+    await rename(dir, aside);
+    try {
+      await refuseUsed(aside, key);
+    } catch (error) {
+      await rename(aside, dir);
+      throw error;
+    }
+    await removeOwned(aside);
+  } finally {
+    locks.forEach((lock) => lock.release());
+  }
+  report.removed.push({ id: key, kind: TidyKind.CLONE });
+}
+
+async function refuseUsed(clone: string, key: string): Promise<void> {
+  const used = await linkedWorktrees(clone);
   if (used.length > 0) {
     throw new CiceroneError(
       ErrorCode.USAGE,
       `the clone of ${key} is used by ${used.length} working cop${used.length === 1 ? 'y' : 'ies'} (${used.join(', ')}); remove them first`
     );
   }
-  const locks = await lockAll(join(ciceroneHome(), 'guides', ref.host, basename(dir)));
-  try {
-    await removeOwned(dir);
-  } finally {
-    locks.forEach((lock) => lock.release());
-  }
-  report.removed.push({ id: key, kind: TidyKind.CLONE });
 }
 
 async function lockAll(repoGuides: string): Promise<ChangeLock[]> {

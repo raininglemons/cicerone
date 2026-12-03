@@ -1,0 +1,15 @@
+{
+  "data": {
+    "viewer": {
+      "login": "raininglemons"
+    },
+    "node": {
+      "autoMergeRequest": {
+        "enabledAt": "2026-12-02T21:45:00Z",
+        "enabledBy": {
+          "login": "raininglemons"
+        }
+      }
+    }
+  }
+}

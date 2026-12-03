@@ -2,11 +2,12 @@ import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { disableAutoMerge, enableAutoMerge } from '../change/autoMerge.js';
+import { askAutoMerge, disableAutoMerge, enableAutoMerge } from '../change/autoMerge.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import {
   allowedMethods,
+  autoMergeOf,
   MergeableState,
   mergeBlocks,
   PULL_JQ,
@@ -108,14 +109,10 @@ async function check(dir: string, guideHead: string, source: PrSource): Promise<
   const options = MergeOptions.parse({
     state: pull.merged ? PrState.MERGED : pull.state === 'open' ? PrState.OPEN : PrState.CLOSED,
     ...mergeBlocks({ pull, repo, repoName: source.repo, guideHead }),
-    autoMerge:
-      pull.autoMerge === null
-        ? null
-        : {
-            by: pull.autoMerge.enabled_by?.login ?? null,
-            method: pull.autoMerge.merge_method,
-            byCicerone: record?.commitId === pull.headSha
-          },
+    autoMerge: pull.autoMerge && {
+      ...autoMergeOf(pull.autoMerge),
+      byCicerone: record?.commitId === pull.headSha
+    },
     headSha: pull.headSha,
     headRef: pull.headRef,
     baseRef: pull.baseRef,
@@ -141,8 +138,9 @@ async function merge(merging: Merging, auto: boolean): Promise<void> {
       stage: Stage.MERGE,
       message: `enabling auto-merge on ${source.url} at ${short(head)}`
     });
-    if (await enableOrCleared(merging, pull.nodeId)) {
-      const record = { commitId: head, method, at: new Date().toISOString() };
+    const enabledAt = await enableOrCleared(merging, pull.nodeId);
+    if (enabledAt !== null) {
+      const record = { commitId: head, method, at: enabledAt };
       await writeJson(join(dirname(dir), 'auto-merge.json'), AutoMergeRecord, record);
       return;
     }
@@ -151,11 +149,10 @@ async function merge(merging: Merging, auto: boolean): Promise<void> {
 }
 
 // GitHub refuses auto-merge on a PR it would merge now, so a refusal is checked against a fresh answer.
-async function enableOrCleared(merging: Merging, nodeId: string): Promise<boolean> {
+async function enableOrCleared(merging: Merging, nodeId: string): Promise<string | null> {
   const { head, source, method } = merging;
   try {
-    await enableAutoMerge({ nodeId, method, head });
-    return true;
+    return await enableAutoMerge({ nodeId, method, head });
   } catch (error) {
     if (!(error instanceof GhFailed)) {
       throw error;
@@ -165,7 +162,7 @@ async function enableOrCleared(merging: Merging, nodeId: string): Promise<boolea
       throw new CiceroneError(ErrorCode.STALE_GUIDE, STALE, { cause: error });
     }
     if (isClean(again)) {
-      return false;
+      return null;
     }
     throw new CiceroneError(ErrorCode.EXTERNAL, ghRefusal(error.stderr), { cause: error });
   }
@@ -255,8 +252,18 @@ async function deleteBranch(pull: PullAnswer, source: PrSource, emit: Emit): Pro
 }
 
 async function cancelAuto(dir: string, source: PrSource, emit: Emit): Promise<void> {
-  const pull = await askPull(source, false);
+  const recordPath = join(dirname(dir), 'auto-merge.json');
+  const [pull, record] = await Promise.all([
+    askPull(source, false),
+    readJson(recordPath, AutoMergeRecord)
+  ]);
   if (pull.autoMerge !== null) {
+    const others = record === null ? null : await othersAutoMerge(pull.nodeId, record);
+    if (others !== null) {
+      await rm(recordPath, { force: true });
+      emit({ kind: EventKind.WARNING, code: WarningCode.AUTO_MERGE_NOT_OURS, message: others });
+      return;
+    }
     emit({
       kind: EventKind.PROGRESS,
       stage: Stage.MERGE,
@@ -271,7 +278,21 @@ async function cancelAuto(dir: string, source: PrSource, emit: Emit): Promise<vo
       throw new CiceroneError(ErrorCode.EXTERNAL, ghRefusal(error.stderr), { cause: error });
     }
   }
-  await rm(join(dirname(dir), 'auto-merge.json'), { force: true });
+  await rm(recordPath, { force: true });
+}
+
+// GitHub's own enabledAt is the record's `at`; one enabled later, or by another login, is not Cicerone's.
+async function othersAutoMerge(nodeId: string, record: AutoMergeRecord): Promise<string | null> {
+  const request = await askAutoMerge(nodeId);
+  if (request === null) {
+    return null;
+  }
+  const isOurs = request.isViewer && Date.parse(request.enabledAt) <= Date.parse(record.at);
+  if (isOurs) {
+    return null;
+  }
+  const by = request.by === null ? '' : ` by ${request.by}`;
+  return `the auto-merge on GitHub is not the one Cicerone enabled (it was enabled${by} at ${request.enabledAt}); it is left on`;
 }
 
 function refuseUnmergeable(pull: PullAnswer, head: string, auto: boolean): void {

@@ -34,7 +34,8 @@ export enum WarningCode {
   DRAFT_LEFT_BEHIND = 'draft-left-behind',
   DRAFT_NOT_POSTED = 'draft-not-posted',
   BRANCH_NOT_DELETED = 'branch-not-deleted',
-  ORDER_EDGES_DROPPED = 'order-edges-dropped'
+  ORDER_EDGES_DROPPED = 'order-edges-dropped',
+  AUTO_MERGE_NOT_OURS = 'auto-merge-not-ours'
 }
 
 export enum ErrorCode {

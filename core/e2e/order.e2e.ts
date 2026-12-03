@@ -183,6 +183,13 @@ describe('cicerone order', () => {
     expectExit(run, 0);
     const guide = await readGuide(fixture.vars.headSha);
 
+    const edges = guide.customOrders[0]?.edges ?? [];
+    expect(edges).not.toContainEqual({ section: 'connection-manager', after: 'retry-helper' });
+    expect(edges).not.toContainEqual({ section: 'exports', after: 'exports' });
+    expect(edges).toContainEqual({
+      section: 'token-refresh-call-site',
+      after: 'auth-client-call-site'
+    });
     const [broken, ...more] = guide.customOrders[0]?.brokenEdges ?? [];
     expect(more).toEqual([]);
     expect(new Set([broken?.from, broken?.to])).toEqual(

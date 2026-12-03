@@ -12,6 +12,14 @@
   },
   {
     "argv": ["api", "graphql", "--input", "-"],
+    "stdinIncludes": "viewer",
+    "stdoutFile": "asked.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "graphql", "--input", "-"],
+    "stdinIncludes": "disablePullRequestAutoMerge",
     "stdoutFile": "disabled.json",
     "stderr": "",
     "exitCode": 0

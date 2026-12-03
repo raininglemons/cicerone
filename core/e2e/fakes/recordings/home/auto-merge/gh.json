@@ -341,6 +341,13 @@
   },
   {
     "argv": ["api", "graphql", "--input", "-"],
+    "stdinIncludes": "viewer",
+    "stdoutFile": "auto-merge-asked.json",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": ["api", "graphql", "--input", "-"],
     "stdoutFile": "checks.json",
     "stderr": "",
     "exitCode": 0

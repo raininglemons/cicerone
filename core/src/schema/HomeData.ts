@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AutoMergeRecord } from './AutoMergeRecord.js';
 import { ChangeSource } from './ChangeSet.js';
 import { AgentProviderSchema } from './Config.js';
 import { MergeMethodSchema } from './MergeMethod.js';
@@ -54,10 +55,7 @@ export const GuideSummary = z.strictObject({
     .nullable()
     .default(null),
   workingCopy: z.boolean().default(true),
-  autoMerge: z
-    .strictObject({ commitId: sha, method: MergeMethodSchema, at: z.iso.datetime() })
-    .nullable()
-    .default(null)
+  autoMerge: AutoMergeRecord.nullable().default(null)
 });
 export type GuideSummary = z.infer<typeof GuideSummary>;
 

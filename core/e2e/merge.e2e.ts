@@ -21,6 +21,7 @@ const DELETE_ARGV = [
   'DELETE'
 ];
 const GRAPHQL_ARGV = ['api', 'graphql', '--input', '-'];
+const ENABLED_AT = '2026-12-02T21:45:00Z';
 
 let fixture: Fixture;
 let home: string;
@@ -62,6 +63,8 @@ const puts = (run: CiceroneRun) => ghCalls(run).filter((call) => call.argv[1] ==
 const deletes = (run: CiceroneRun) => ghCalls(run).filter((call) => call.argv.includes('DELETE'));
 const graphqlCalls = (run: CiceroneRun) =>
   ghCalls(run).filter((call) => call.argv[1] === 'graphql');
+const disables = (run: CiceroneRun) =>
+  graphqlCalls(run).filter((call) => call.stdin.includes('disablePullRequestAutoMerge'));
 
 function only(calls: FakeCall[], what: string): FakeCall {
   const [call, ...rest] = calls;
@@ -226,14 +229,18 @@ describe('cicerone merge', () => {
       unknown: []
     };
 
+    const lock = join(changeDir(), '.lock');
+    const held = `${process.pid} 0e1d merge`;
     for (const [state, codes] of Object.entries(blocked)) {
+      // A held lock would make --check exit 10 if it took one.
+      await writeFile(lock, held);
       const { run, options } = await check(`merge-states/${state}`);
       expect(
         options.blocks.map((block) => block.code),
         state
       ).toEqual(codes);
       expect(puts(run), state).toEqual([]);
-      expect(existsSync(join(changeDir(), '.lock')), state).toBe(false);
+      expect(await readFile(lock, 'utf8'), state).toBe(held);
       if (state === 'merged') {
         expect(options.blocks[0]?.message).toContain('octocat');
       }
@@ -327,9 +334,11 @@ describe('cicerone merge', () => {
     expect(query).toContain('expectedHeadOid');
     expect(query).not.toContain('SQUASH');
     expect(query).not.toContain(fixture.vars.headSha);
-    expect(
-      AutoMergeRecord.parse(JSON.parse(await readFile(autoMergePath(), 'utf8')))
-    ).toMatchObject({ commitId: fixture.vars.headSha, method: 'squash' });
+    expect(AutoMergeRecord.parse(JSON.parse(await readFile(autoMergePath(), 'utf8')))).toEqual({
+      commitId: fixture.vars.headSha,
+      method: 'squash',
+      at: ENABLED_AT
+    });
     expect(puts(run)).toEqual([]);
     expect(existsSync(mergePath())).toBe(false);
   });
@@ -374,11 +383,9 @@ describe('cicerone merge', () => {
     const cancelled = await merge('merge-auto-cancel', ['--cancel-auto']);
     expectExit(cancelled, 0);
 
-    const call = only(graphqlCalls(cancelled), 'disable mutation');
+    const call = only(disables(cancelled), 'disable mutation');
     expect(call.argv).toEqual(GRAPHQL_ARGV);
-    const { query, variables } = graphqlRequest(call);
-    expect(query).toContain('disablePullRequestAutoMerge');
-    expect(variables).toEqual({ id: NODE_ID });
+    expect(graphqlRequest(call).variables).toEqual({ id: NODE_ID });
     expect(existsSync(autoMergePath())).toBe(false);
 
     expectExit(await merge('merge-auto', ['--method', 'squash', '--auto']), 0);
@@ -386,5 +393,24 @@ describe('cicerone merge', () => {
     expectExit(gone, 0);
     expect(graphqlCalls(gone)).toEqual([]);
     expect(existsSync(autoMergePath())).toBe(false);
+  });
+
+  it("someone else's auto-merge is left on unless cancelled with no record", async () => {
+    await generateGuide();
+    expectExit(await merge('merge-auto', ['--method', 'squash', '--auto']), 0);
+    const stale = await merge('merge-auto-others', ['--cancel-auto']);
+    expectExit(stale, 0);
+
+    const asked = only(graphqlCalls(stale), 'auto-merge query');
+    expect(graphqlRequest(asked).variables).toEqual({ id: NODE_ID });
+    expect(disables(stale)).toEqual([]);
+    const [warning, ...rest] = warnings(stale, WarningCode.AUTO_MERGE_NOT_OURS);
+    expect(rest).toEqual([]);
+    expect(warning?.kind === EventKind.WARNING && warning.message).toContain('octocat');
+    expect(existsSync(autoMergePath())).toBe(false);
+
+    const chosen = await merge('merge-auto-others', ['--cancel-auto']);
+    expectExit(chosen, 0);
+    expect(only(disables(chosen), 'disable mutation').stdin).toContain(NODE_ID);
   });
 });
