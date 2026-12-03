@@ -5,10 +5,11 @@ use rune::Tx;
 
 use crate::home::RowId;
 use crate::runs::{Finished, Outcome};
-use crate::schema::TidyReport;
+use crate::schema::{TidyReport, TidyReportRemovedItemKind};
 
 pub const SHOWN: usize = 3;
-const READY_FOR: f64 = 8.0;
+pub const TIDY: &str = "tidy";
+const PASSES_AFTER: f64 = 8.0;
 
 pub struct Toast {
     pub id: RowId,
@@ -21,9 +22,18 @@ pub struct Toast {
 pub enum ToastKind {
     Ready { guide_dir: PathBuf },
     Failed,
+    Tidied { count: usize },
+    Removed,
+    AutoCancelled { failure: Option<String> },
 }
 
-/// Oldest first; a Ready toast's 8 s start when it shows, so one waiting behind newer ones is not missed.
+impl ToastKind {
+    fn lasts(&self) -> bool {
+        matches!(self, ToastKind::Failed | ToastKind::AutoCancelled { .. })
+    }
+}
+
+/// Oldest first; a passing toast's 8 s start when it shows, so one waiting behind newer ones is not missed.
 #[derive(Default)]
 pub struct Toasts {
     all: Vec<Toast>,
@@ -38,21 +48,42 @@ impl Toasts {
             Outcome::Failed => ToastKind::Failed,
             Outcome::Cancelled => return,
         };
-        self.take(&finished.id);
+        let (id, title) = (finished.id.clone(), finished.title.clone());
+        self.add(id, title, kind, finished.update);
+    }
+
+    pub fn tidied(&mut self, report: &TidyReport) {
+        let count = report
+            .removed
+            .iter()
+            .filter(|r| r.kind == TidyReportRemovedItemKind::WorkingCopy)
+            .count();
+        if count > 0 {
+            let id = RowId(TIDY.to_owned());
+            self.add(id, String::new(), ToastKind::Tidied { count }, false);
+        }
+    }
+
+    pub fn guide_removed(&mut self, id: &RowId, title: &str) {
+        self.add(id.clone(), title.to_owned(), ToastKind::Removed, false);
+    }
+
+    pub fn auto_cancelled(&mut self, id: &RowId, title: &str, failure: Option<&str>) {
+        let failure = failure.map(str::to_owned);
+        let kind = ToastKind::AutoCancelled { failure };
+        self.add(id.clone(), title.to_owned(), kind, false);
+    }
+
+    fn add(&mut self, id: RowId, title: String, kind: ToastKind, update: bool) {
+        self.take(&id);
         self.all.push(Toast {
-            id: finished.id.clone(),
-            title: finished.title.clone(),
+            id,
+            title,
             kind,
-            update: finished.update,
+            update,
             leaves_at: None,
         });
     }
-
-    pub fn tidied(&mut self, _report: &TidyReport) {}
-
-    pub fn guide_removed(&mut self, _id: &RowId, _title: &str) {}
-
-    pub fn auto_cancelled(&mut self, _id: &RowId, _title: &str, _failure: Option<&str>) {}
 
     pub fn shown(&self) -> &[Toast] {
         &self.all[self.all.len().saturating_sub(SHOWN)..]
@@ -69,11 +100,10 @@ impl Toasts {
         let first_shown = self.all.len().saturating_sub(SHOWN);
         let mut next: Option<f64> = None;
         for (i, toast) in self.all.iter_mut().enumerate() {
-            let ready = matches!(toast.kind, ToastKind::Ready { .. });
             toast.leaves_at = match toast.leaves_at {
-                _ if i < first_shown || !ready => None,
+                _ if i < first_shown || toast.kind.lasts() => None,
                 Some(at) => Some(at),
-                None => Some(now + READY_FOR),
+                None => Some(now + PASSES_AFTER),
             };
             if let Some(at) = toast.leaves_at {
                 next = Some(next.map_or(at, |n| n.min(at)));

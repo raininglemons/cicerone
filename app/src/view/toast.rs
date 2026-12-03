@@ -1,7 +1,11 @@
-use rune::{Color, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
-use rune_kit::{IconButton, IconButtonVariant, Kit};
+use std::path::PathBuf;
 
+use rune::{Color, Cursor, Cx, El, TextStyle, Tx, col, el, row, text};
+use rune_kit::{IconButton, IconButtonVariant, Kit, StateColors};
+
+use crate::components::link;
 use crate::home::{RowId, key_id};
+use crate::settings::Group;
 use crate::state::{Phase, State};
 use crate::theme;
 use crate::toasts::{Toast, ToastKind};
@@ -19,48 +23,96 @@ pub fn toasts(s: &State, k: &Kit, _cx: &mut Cx<State>) -> Option<El> {
             .gap(10.0)
             .pin(None, None, Some(24.0), Some(24.0))
             .role("status")
-            .children(shown.iter().map(|t| toast(t, k))),
+            .children(shown.iter().map(|t| toast(s, t, k))),
     )
 }
 
-fn toast(toast: &Toast, k: &Kit) -> El {
-    let (tone, heading, hint) = match (&toast.kind, toast.update) {
-        (ToastKind::Ready { .. }, false) => (k.c.success, "Guide ready", "Open the guide"),
-        (ToastKind::Ready { .. }, true) => (k.c.success, "Guide updated", "Open the guide"),
+enum Look {
+    Tone(StateColors),
+    Neutral,
+}
+
+fn toast(s: &State, toast: &Toast, k: &Kit) -> El {
+    let headline = match number(&toast.id) {
+        Some(n) => format!("#{n} {}", toast.title),
+        None => toast.title.clone(),
+    };
+    let (look, heading, body, hint) = match (&toast.kind, toast.update) {
+        (ToastKind::Ready { .. }, update) => (
+            Look::Tone(k.c.success),
+            if update {
+                "Guide updated"
+            } else {
+                "Guide ready"
+            }
+            .to_owned(),
+            headline,
+            Some(text("Open the guide").color(k.c.success.fg)),
+        ),
         (ToastKind::Failed, update) => (
-            k.c.danger,
+            Look::Tone(k.c.danger),
             if update {
                 "Update failed"
             } else {
                 "Generation failed"
-            },
-            "Stays until you close it · open for details",
+            }
+            .to_owned(),
+            headline,
+            Some(text("Stays until you close it · open for details").color(k.c.danger.fg)),
         ),
-    };
-    let headline = match number(&toast.id) {
-        Some(n) => format!("#{n} {}", toast.title),
-        None => toast.title.clone(),
+        (ToastKind::Tidied { count: 1 }, _) => (
+            Look::Tone(k.c.success),
+            "Removed the working copy of 1 merged pull request".to_owned(),
+            "its guide is kept".to_owned(),
+            None,
+        ),
+        (ToastKind::Tidied { count }, _) => (
+            Look::Tone(k.c.success),
+            format!("Removed the working copies of {count} merged pull requests"),
+            "their guides are kept".to_owned(),
+            None,
+        ),
+        (ToastKind::Removed, _) => (
+            Look::Tone(k.c.success),
+            "Guide removed".to_owned(),
+            headline,
+            None,
+        ),
+        (ToastKind::AutoCancelled { failure: None }, _) => (
+            Look::Neutral,
+            "Auto-merge cancelled".to_owned(),
+            headline,
+            Some(text("new commits were pushed").color(k.c.text_muted)),
+        ),
+        (ToastKind::AutoCancelled { failure: Some(why) }, _) => (
+            Look::Tone(k.c.danger),
+            "Auto-merge is still on".to_owned(),
+            headline,
+            Some(still_on(s, &toast.id, why, k)),
+        ),
     };
     let what = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(3.0)
         .child(
-            text(heading)
+            text(heading.clone())
                 .font(TextStyle {
                     weight: 600.0,
                     ..k.ty.text_small
                 })
-                .color(k.c.text_base),
+                .color(k.c.text_base)
+                .wrap()
+                .w_full(),
         )
         .child(
-            text(headline.clone())
+            text(body.clone())
                 .font(k.ty.text_small)
                 .color(k.c.text_weak)
                 .wrap()
                 .w_full(),
         )
-        .child(text(hint).font(k.ty.text_xsmall).color(tone.fg));
+        .children(hint.map(|h| h.font(k.ty.text_xsmall).wrap().w_full()));
     let (opened, closed) = (toast.id.clone(), toast.id.clone());
     let close = IconButton::new(k.glyph.close)
         .variant(IconButtonVariant::GhostMuted)
@@ -70,6 +122,18 @@ fn toast(toast: &Toast, k: &Kit) -> El {
         })
         .build(k)
         .key("close");
+    let (fill, border, dot) = match look {
+        Look::Tone(tone) => (
+            k.c.layer_02.mix(tone.bg, 0.2),
+            tone.bg.mix(tone.icon, 0.05),
+            tone.icon,
+        ),
+        Look::Neutral => (
+            k.c.layer_02,
+            k.c.border_strong,
+            theme::c(theme::extra(k).attention),
+        ),
+    };
     let card = row()
         .key(format!("toast-{}", key_id(&toast.id.0)))
         .w_full()
@@ -78,17 +142,39 @@ fn toast(toast: &Toast, k: &Kit) -> El {
         .px(14.0)
         .py(12.0)
         .radius(10.0)
-        .fill(k.c.layer_02.mix(tone.bg, 0.2))
-        .border(1.0, tone.bg.mix(tone.icon, 0.05))
+        .fill(fill)
+        .border(1.0, border)
         .shadow(8.0, 24.0, Color::BLACK.alpha(theme::extra(k).shadow))
         .cursor(Cursor::Pointer)
-        .child(el().size(10.0, 10.0).mt(4.0).radius(5.0).fill(tone.icon))
+        .child(el().size(10.0, 10.0).mt(4.0).radius(5.0).fill(dot))
         .child(what)
         .child(close)
         .role("button")
-        .label(format!("{heading}, {headline}"))
+        .label(format!("{heading}, {body}"))
         .on_press_tx(move |s: &mut State, tx: &mut Tx| open(s, &opened, tx));
     k.interactive(card)
+}
+
+fn still_on(s: &State, id: &RowId, why: &str, k: &Kit) -> El {
+    let reason = text(format!(
+        "New commits were pushed. GitHub may merge them unread: {why}"
+    ))
+    .color(k.c.danger.fg);
+    let retrying = s.auto_cancels.get(id).is_some_and(|c| c.merging.is_live());
+    let action = if retrying {
+        text("Cancelling…")
+            .font(k.ty.text_small)
+            .color(k.c.text_muted)
+    } else {
+        let row = id.clone();
+        link("Cancel auto-merge", k, move |s, _| {
+            s.cancel_auto_merge(&row)
+        })
+    };
+    col()
+        .gap(6.0)
+        .child(reason.font(k.ty.text_xsmall).wrap().w_full())
+        .child(action.key("cancel-auto"))
 }
 
 fn open(s: &mut State, id: &RowId, tx: &mut Tx) {
@@ -100,6 +186,14 @@ fn open(s: &mut State, id: &RowId, tx: &mut Tx) {
         ToastKind::Failed => {
             s.flush_review();
             s.phase = Phase::Progress(toast.id);
+        }
+        ToastKind::Tidied { .. } => s.open_settings(Some(Group::Storage)),
+        ToastKind::Removed => {}
+        ToastKind::AutoCancelled { .. } => {
+            let guide = s.home.row(&toast.id).and_then(|r| r.guide.as_ref());
+            if let Some(dir) = guide.map(|g| PathBuf::from(g.dir.as_str())) {
+                s.open_guide(&dir, tx);
+            }
         }
     }
 }
