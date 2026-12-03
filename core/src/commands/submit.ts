@@ -7,6 +7,7 @@ import type { Emit } from '../events/eventSink.js';
 import { draftTarget } from '../guide/draftTarget.js';
 import type { DraftTarget } from '../guide/draftTarget.js';
 import { findFile } from '../guide/hunkSpans.js';
+import { ghRefusal } from '../runners/ghRefusal.js';
 import { parseGhJson } from '../runners/parseGhJson.js';
 import { GhFailed, runGh } from '../runners/runGh.js';
 import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
@@ -118,15 +119,7 @@ async function post(path: string, request: string): Promise<string> {
     if (!(error instanceof GhFailed)) {
       throw error;
     }
-    // The dialog shows this to the reviewer, so it is GitHub's words without the gh command line.
-    const [status = '', ...reasons] = error.stderr
-      .trim()
-      .replace(/^gh: /, '')
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== '');
-    const message = reasons.length === 0 ? status : `${status}: ${reasons.join('; ')}`;
-    throw new CiceroneError(ErrorCode.EXTERNAL, message || error.message, { cause: error });
+    throw new CiceroneError(ErrorCode.EXTERNAL, ghRefusal(error.stderr), { cause: error });
   }
 }
 
