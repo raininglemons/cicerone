@@ -3,6 +3,7 @@ pub mod components;
 pub mod drafts;
 pub mod guide;
 pub mod home;
+pub mod host;
 pub mod keys;
 pub mod merge;
 pub mod orders;

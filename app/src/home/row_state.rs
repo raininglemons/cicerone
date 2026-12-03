@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 
 use super::ReadProgress;
+use crate::host;
 use crate::runs::{Run, RunStatus, StepState, WAITING};
-use crate::schema::{ChangeSource, ErrorCode, HomeRow, HomeRowState, ReviewVerdict};
+use crate::schema::{ChangeSource, ErrorCode, HomeRow, HomeRowState, RepoHost, ReviewVerdict};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowState {
@@ -26,7 +27,7 @@ pub enum RowState {
         failed: Option<String>,
         gone: bool,
     },
-    NotOnGitHub,
+    NotOnHost(RepoHost),
     Reviewed {
         total: usize,
         verdict: ReviewVerdict,
@@ -92,7 +93,7 @@ pub fn row_state(
         };
     }
     if row.state == HomeRowState::Unknown {
-        return RowState::NotOnGitHub;
+        return RowState::NotOnHost(host::of(&row.source));
     }
     let review = guide.review.as_ref();
     match (progress, review) {
@@ -166,7 +167,7 @@ pub fn action(state: &RowState) -> Action {
         RowState::Generating { .. } => Action::ViewProgress,
         RowState::NewCommits { .. } => Action::UpdateGuide,
         RowState::AllRead { submit: true, .. } => Action::SubmitReview,
-        RowState::NotOnGitHub
+        RowState::NotOnHost(_)
         | RowState::Reviewed { .. }
         | RowState::AllRead { .. }
         | RowState::Ready { .. } => Action::Continue,
@@ -181,7 +182,7 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use super::{Action, Ending, ReadProgress, RowState, action, ending, row_state};
+    use super::{Action, Ending, ReadProgress, RepoHost, RowState, action, ending, row_state};
     use crate::runs::{Run, RunKind, RunStatus, StepState, WAITING};
     use crate::schema::{ErrorCode, HomeRow, ReviewVerdict};
 
@@ -449,12 +450,12 @@ mod tests {
     }
 
     #[test]
-    fn a_pr_github_no_longer_has_wins_over_its_read_progress() {
+    fn a_pr_its_host_no_longer_has_wins_over_its_read_progress() {
         let gone = row(json!({ "state": "unknown", "headSha": null, "lists": [] }));
 
         let state = row_state(&gone, Some(&ALL), None, Instant::now());
 
-        assert_eq!(state, RowState::NotOnGitHub);
+        assert_eq!(state, RowState::NotOnHost(RepoHost::Github));
         assert_eq!(action(&state), Action::Continue);
     }
 

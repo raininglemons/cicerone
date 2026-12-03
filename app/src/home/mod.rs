@@ -12,8 +12,9 @@ use chrono::{DateTime, Utc};
 use rune::{TextEdit, Tx, Waker};
 
 pub use row_state::{Action, Ending, RowState, action, ending, row_state};
-pub use target::parse_target;
+pub use target::{Pull, parse_pull, parse_target};
 
+use crate::host;
 use crate::plans::{PlanState, Plans};
 use crate::process::{Answer, Cicerone, Job};
 use crate::schema::{
@@ -29,8 +30,9 @@ const FETCH: &[&str] = &["prs", "--json"];
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RowId(pub String);
 
-/// When GitHub's fields on `row` were asked for: the fetch of its lists, or of any list for a row in none.
+/// When `row`'s host was asked for its fields: the fetch of its lists, or of any list for a row in none.
 fn read_at(data: &HomeData, row: &HomeRow) -> Option<DateTime<Utc>> {
+    let host = host::of(&row.source);
     let lists = &data.lists;
     let status = |list: &HomeRowListsItem| match list {
         HomeRowListsItem::ReviewRequested => &lists.review_requested,
@@ -43,7 +45,8 @@ fn read_at(data: &HomeData, row: &HomeRow) -> Option<DateTime<Utc>> {
     } else {
         row.lists.iter().map(status).collect()
     };
-    asked.iter().filter_map(|s| s.fetched_at).max()
+    let at = |s: &&ListStatus| s.hosts.get(&host).map_or(s.fetched_at, |h| h.fetched_at);
+    asked.iter().filter_map(at).max()
 }
 
 /// A row id inside an element key: rune's key paths split on '/', which every row id holds.
@@ -206,7 +209,7 @@ impl Home {
         data.rows.iter().filter(|row| hides(row)).count()
     }
 
-    /// Both times are this Mac's: when `prs` asked GitHub, and when Cicerone wrote `auto-merge.json`.
+    /// Both times are this Mac's: when `prs` asked the row's host, and when Cicerone wrote `auto-merge.json`.
     pub fn asked_since_record(&self, row: &HomeRow) -> bool {
         let (Some(data), Some(written)) = (&self.data, self.recorded.get(row.id.as_str())) else {
             return false;
@@ -423,12 +426,13 @@ fn recorded(data: &HomeData) -> BTreeMap<String, DateTime<Utc>> {
 }
 
 fn matches(row: &HomeRow, needle: &str) -> bool {
-    let (repo, number) = match &row.source {
-        ChangeSource::Pr { repo, number, .. } => (repo.as_str(), format!("#{number}")),
-        ChangeSource::Branch { repo, .. } => (repo.as_str(), String::new()),
+    let number = match &row.source {
+        ChangeSource::Pr { number, .. } => format!("#{number}"),
+        ChangeSource::Branch { .. } => String::new(),
     };
+    let repo = host::repo_label(&row.source);
     let author = row.author.as_deref().unwrap_or_default();
-    [number.as_str(), row.title.as_str(), repo, author]
+    [number.as_str(), row.title.as_str(), repo.as_str(), author]
         .iter()
         .any(|field| field.to_lowercase().contains(needle))
 }
@@ -459,7 +463,9 @@ fn preselect(config: &Config) -> usize {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{Group, Home, Tab};
+    use chrono::{DateTime, Utc};
+
+    use super::{Group, Home, RowId, Tab};
     use crate::schema::{ConfigReport, HomeData, HomeRow};
 
     fn guide_row(id: &str, state: &str, source: Value) -> Value {
@@ -625,5 +631,58 @@ mod tests {
         assert_eq!(home.agent, 1, "a new default is preselected");
         home.set_config(report("opus", &["sonnet", "haiku", "opus"]));
         assert_eq!(home.agent, 2, "and again");
+    }
+
+    #[test]
+    fn each_host_s_own_time_says_whether_it_was_asked_since_the_record() {
+        let at = |t: &str| t.parse::<DateTime<Utc>>().unwrap();
+        let (old, record, new) = (
+            "2026-12-03T09:00:00Z",
+            "2026-12-03T10:00:00Z",
+            "2026-12-03T11:00:00Z",
+        );
+        let azure_source = json!({
+            "kind": "pr", "host": "azure", "repo": "contoso/haystack%20%28web%29/web", "number": 42,
+            "url": "https://dev.azure.com/contoso/haystack%20%28web%29/_git/web/pullrequest/42"
+        });
+        let mut azure = guide_row(
+            "azure/contoso__haystack-20-28web-29__web/pr-42",
+            "open",
+            azure_source,
+        );
+        let mut github = pr(7, "open");
+        for row in [&mut azure, &mut github] {
+            row["lists"] = json!(["watched"]);
+        }
+        let status = |github: &str, azure: &str| {
+            json!({ "fetchedAt": github.min(azure), "problem": null, "hosts": {
+                "github": { "fetchedAt": github, "problem": null },
+                "azure": { "fetchedAt": azure, "problem": null }
+            } })
+        };
+        let asked = |github_at: &str, azure_at: &str| {
+            let s = status(github_at, azure_at);
+            let data = json!({
+                "rows": [azure.clone(), github.clone()],
+                "lists": { "review-requested": s, "mine": s, "watched": s },
+                "watchedRepos": []
+            });
+            let mut home = home_of(vec![]);
+            home.data = Some(serde_json::from_value::<HomeData>(data).unwrap());
+            home.recorded = [&azure, &github]
+                .map(|row| (row["id"].as_str().unwrap().to_owned(), at(record)))
+                .into_iter()
+                .collect();
+            let row = |id: &str| home.row(&RowId(id.to_owned())).unwrap().clone();
+            let azure_row = row("azure/contoso__haystack-20-28web-29__web/pr-42");
+            let github_row = row("github/acme__tools/pr-7");
+            (
+                home.asked_since_record(&azure_row),
+                home.asked_since_record(&github_row),
+            )
+        };
+
+        assert_eq!(asked(new, old), (false, true));
+        assert_eq!(asked(old, new), (true, false));
     }
 }

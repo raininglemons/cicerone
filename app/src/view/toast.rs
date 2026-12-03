@@ -5,6 +5,7 @@ use rune_kit::{IconButton, IconButtonVariant, Kit, StateColors};
 
 use crate::components::link;
 use crate::home::{RowId, key_id};
+use crate::host;
 use crate::settings::Group;
 use crate::state::{Phase, State};
 use crate::theme;
@@ -166,8 +167,9 @@ fn toast(s: &State, toast: &Toast, k: &Kit) -> El {
 }
 
 fn still_on(s: &State, id: &RowId, why: &str, k: &Kit) -> El {
+    let on = host::name(host::of_row(id));
     let reason = text(format!(
-        "New commits were pushed. GitHub may merge them unread: {why}"
+        "New commits were pushed. {on} may merge them unread: {why}"
     ))
     .color(k.c.danger.fg);
     let retrying = s.auto_cancels.get(id).is_some_and(|c| c.merging.is_live());

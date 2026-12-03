@@ -2,6 +2,7 @@ use rune::{Cx, El, Tx, col, el, row, text};
 use rune_kit::{Kit, TextArea};
 
 use super::thread_panel::{Look, PAD_X, button, panel_column, panel_head, press, subject, waits};
+use crate::host;
 use crate::schema::{DraftComment, NoteOrigin};
 use crate::state::{DRAFT_TEXT, Panel, Review, State};
 use crate::theme;
@@ -43,8 +44,9 @@ fn editor(
     waiting: Option<&'static str>,
     k: &Kit,
 ) -> El {
+    let to = host::name(host::of(&review.guide.change.source));
     let subtitle =
-        text("Draft · posted to GitHub when you submit the review").color(k.c.text_muted);
+        text(format!("Draft · posted to {to} when you submit the review")).color(k.c.text_muted);
     let field = TextArea::new(&review.draft_text)
         .rows(8)
         .width(None)

@@ -3,6 +3,7 @@ use rune::{El, HelpKey, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress, StateColors};
 
 use crate::components::{back_link, link, pill, title_bar};
+use crate::host;
 use crate::schema::{ChangeSource, DiffLineKind, HomeRow, HomeRowState, ReviewVerdict};
 use crate::state::{Review, Screen, State};
 
@@ -108,11 +109,15 @@ fn ask(s: &State, review: &Review, k: &Kit) -> El {
 }
 
 fn submit(s: &State, review: &Review, k: &Kit) -> El {
-    let is_pr = matches!(review.guide.change.source, ChangeSource::Pr { .. });
+    let source = &review.guide.change.source;
+    let is_pr = matches!(source, ChangeSource::Pr { .. });
     let waits = s.is_updating() || (review.updated.is_some() && !review.is_latest);
     let why = match (is_pr, waits) {
-        (false, _) => Some("Only a pull request can be reviewed on GitHub"),
-        (true, true) => Some(WAITS),
+        (false, _) => Some(format!(
+            "Only a pull request can be reviewed on {}",
+            host::name(host::of(source))
+        )),
+        (true, true) => Some(WAITS.to_owned()),
         (true, false) => None,
     };
     let drafts = review.drafts.with_lines().count();
@@ -173,7 +178,7 @@ fn pr_state(review: &Review, row: Option<&HomeRow>, k: &Kit) -> Option<El> {
     Some(pill(label, tone, k).key("pr-state"))
 }
 
-/// Cicerone's record, which it cancels when the head moves, unless GitHub, asked since, says it is off.
+/// Cicerone's record, which it cancels when the head moves, unless the host, asked since, says it is off.
 fn merge_state(s: &State, review: &Review, row: Option<&HomeRow>, k: &Kit) -> Option<El> {
     if let Some(merged) = &review.merged {
         let at = merged.at.with_timezone(&Local).format("%H:%M");
@@ -190,10 +195,11 @@ fn merge_state(s: &State, review: &Review, row: Option<&HomeRow>, k: &Kit) -> Op
     if off || matches!(row.state, HomeRowState::Merged | HomeRowState::Closed) {
         return None;
     }
-    let on = link("Auto-merge on", k, |s: &mut State, _: &mut Tx| {
+    let words = host::words(host::of(&review.guide.change.source));
+    let on = link(words.auto_on, k, |s: &mut State, _: &mut Tx| {
         s.open_submit()
     })
-    .help("Merges when checks pass")
+    .help(words.auto_help)
     .single_line()
     .key("auto-merge");
     Some(on)

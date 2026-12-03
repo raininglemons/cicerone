@@ -8,6 +8,7 @@ use rune_kit::{
 use super::reader::numbered;
 use crate::components::{banner, banner_with, link};
 use crate::home::RowId;
+use crate::host;
 use crate::merge::{Merged, Merging};
 use crate::runs::{Run, RunKind, RunStatus, WAITING};
 use crate::schema::{ErrorCode, RefreshPlan};
@@ -69,8 +70,9 @@ fn closable(row: RowId, message: &str, tone: StateColors, k: &Kit) -> El {
 }
 
 fn auto_still_on(row: RowId, why: &str, k: &Kit) -> El {
+    let on = host::name(host::of_row(&row));
     let message = format!(
-        "Auto-merge is still on and new commits were pushed. GitHub may merge them unread: {why}"
+        "Auto-merge is still on and new commits were pushed. {on} may merge them unread: {why}"
     );
     let again = primary(
         "Cancel auto-merge",

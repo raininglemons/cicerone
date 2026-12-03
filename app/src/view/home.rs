@@ -11,6 +11,7 @@ use crate::components::{TabItem, banner, link, tabs, title_bar};
 use crate::home::{
     Action, Ending, Fetch, Group, Home, RowId, RowState, Tab, action, ending, key_id, row_state,
 };
+use crate::host;
 use crate::keys;
 use crate::schema::{
     AgentChoice, ChangeSource, ChecksState, HomeRow, HomeRowState, ListStatus,
@@ -647,9 +648,9 @@ fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
                 )
             }
         }
-        RowState::NotOnGitHub => plain(
+        RowState::NotOnHost(on) => plain(
             outline(c.text_faint.alpha(0.6)),
-            "Not on GitHub".to_owned(),
+            format!("Not on {}", host::name(*on)),
             c.text_muted,
             "PR not found; the guide still opens".to_owned(),
         ),
@@ -824,10 +825,7 @@ fn title(row: &HomeRow) -> String {
 }
 
 fn meta(row_data: &HomeRow, k: &Kit) -> El {
-    let repo = match &row_data.source {
-        ChangeSource::Pr { repo, .. } | ChangeSource::Branch { repo, .. } => repo.as_str(),
-    };
-    let mut lead = vec![repo.to_owned()];
+    let mut lead = vec![host::repo_label(&row_data.source)];
     if let Some(author) = &row_data.author {
         lead.push(format!("by {author}"));
     }

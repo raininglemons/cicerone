@@ -555,11 +555,17 @@ The app still starts only `cicerone`. It reads the host from `ChangeSource` and 
 ### 11.1 Host words — `host.rs` (new)
 
 ```rust
-pub struct HostWords { pub name: &'static str, pub verdicts: &'static [Verdict], pub methods: &'static [(MergeMethod, &'static str)], pub auto: AutoWords, pub votes_note: Option<&'static str>, pub refuses_own: bool }
-pub struct Verdict { pub verdict: ReviewVerdict, pub label: &'static str, pub done: &'static str, pub key: &'static str } // label: the radio; done: after "Reviewed ·"
-pub fn words(host: RepoHost) -> &'static HostWords;
+pub struct Words { pub name: &'static str, pub auto_on: &'static str, pub auto_help: &'static str } // ZV3 adds the verdicts and methods once ZS1 and ZM1 add their enum values
+pub fn words(host: RepoHost) -> &'static Words;
+pub fn of(source: &ChangeSource) -> RepoHost; // a branch range reads as GitHub's
+pub fn of_row(id: &RowId) -> RepoHost; // the row id's first segment
 pub fn repo_label(source: &ChangeSource) -> String; // GitHub: owner/repo; Azure: project/repo, percent-decoded, the organisation left out
+pub fn readable(key: &str) -> String; // the same for a config key (`github:`, bare or `azure:`)
+pub fn key_segment(name: &str) -> Option<String>; // §3.2's segment rule
+pub fn repo_segment(repo: &str) -> String; // §3.3's directory name
 ```
+
+The readable form is decoded from the key, which §3.2 lower-cases: `azure:contoso/haystack%20%28web%29/web` reads "haystack (web)/web", not Azure's "Haystack (Web)/web". Showing Azure's own case would need the names as Azure spells them in `HomeRow` (a core field); until the owner asks for that, the lower-cased form is what every screen shows.
 
 Every string in the app that says "GitHub" about a pull request takes `name` instead: the submit dialog's title and "View on …", the merge block's asking and failure lines, the draft panel's caption, the header's tooltip, the two auto-merge warnings (banner and toast), "Not on …" and the remove-guide confirmation. `RowState::NotOnGitHub` becomes `NotOnHost`. These are wording swaps on approved screens and are built directly. A GitHub guide reads exactly as today.
 
@@ -698,7 +704,7 @@ Unit tests that earn their place: `repoKey` (the table of §3.2 and the vectors 
 
 | Test                                                    | Asserts                                                                                                                                                                                                                                                           | Seen failing under                                        |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| An Azure row reads as Azure's                           | Under `home/azure`: the row for #42 holds the `host` marker, "Haystack (Web)/web", "by Ada Lovelace" and "opened"; it sits in Mergeable; a GitHub row of the same Home is unchanged from its reference                                                            | `repo_label` returning the key                            |
+| An Azure row reads as Azure's                           | Under `home/azure`: the row for #42 holds the `host` marker, "haystack (web)/web" (§11.1), "by Ada Lovelace" and "opened"; it sits in Mergeable; a GitHub row of the same Home is unchanged from its reference                                                    | `repo_label` returning the key                            |
 | A pasted Azure URL starts a generation on the right row | The three vectors of §3.3 give their row ids; pasting the first starts `generate` with that URL and the progress shows on its row; a `visualstudio.com` URL is not taken                                                                                          | Lower-casing after building the id; leaving `(` unencoded |
 | Each host's time decides what was asked                 | With `hosts.azure.fetchedAt` older than an Azure row's auto-merge record and `hosts.github.fetchedAt` newer: the Azure row's header still shows "Auto-complete on"; a GitHub row with the times swapped hides its own                                             | `read_at` using the list's top-level time                 |
 | The dialog shows Azure's verdicts                       | Five radios by key and label, no `own-pr` line on a row in Mine, the `votes-note`; a GitHub guide still shows three and its `own-pr` line                                                                                                                         | Using one verdict table                                   |

@@ -6,7 +6,8 @@ use rune::{Color, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::Kit;
 
 use super::setup::{Press, button, note, screen, title_font};
-use crate::home::RowId;
+use crate::home::{RowId, parse_pull};
+use crate::host;
 use crate::runs::{Run, RunKind, RunStatus, StepState, WAITING};
 use crate::schema::{AgentChoice, ChangeSource, ErrorCode};
 use crate::state::State;
@@ -79,13 +80,14 @@ struct Pr {
 impl Pr {
     fn of(s: &State, id: &RowId, run: Option<&Run>) -> Pr {
         let url = run.map(|r| r.url.clone()).unwrap_or_default();
-        let from_url = parse_url(&url);
         let row = s.home.row(id);
         let (number, repo) = match row.map(|r| &r.source) {
-            Some(ChangeSource::Pr { number, repo, .. }) => {
-                (Some(number.to_string()), Some(repo.as_str().to_owned()))
+            Some(source @ ChangeSource::Pr { number, .. }) => {
+                (Some(number.to_string()), Some(host::repo_label(source)))
             }
-            _ => from_url.unzip(),
+            _ => parse_pull(&url)
+                .map(|p| (p.number.to_string(), host::label(p.host, &p.repo)))
+                .unzip(),
         };
         let title = row
             .map(|r| r.title.clone())
@@ -116,14 +118,6 @@ fn guide_agent(s: &State, id: &RowId) -> Option<AgentChoice> {
         provider: guide.provider,
         model: guide.model.parse().ok(),
     })
-}
-
-/// `https://github.com/<o>/<r>/pull/<n>`, the only form `Runs` is given, as (number, repo).
-fn parse_url(url: &str) -> Option<(String, String)> {
-    let path = url.strip_prefix("https://github.com/")?;
-    let mut parts = path.split('/');
-    let (owner, repo, pull, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    (pull == "pull").then(|| (number.to_owned(), format!("{owner}/{repo}")))
 }
 
 fn started(run: &Run) -> Option<String> {
@@ -174,7 +168,7 @@ fn body(s: &State, id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
             .px(12.0)
             .radius(7.0);
             page.child(heading(what, Some(when), k))
-                .child(card(run, Mode::Running, k).child(el().pt(2.0).child(cancel)))
+                .child(card(run, pr, Mode::Running, k).child(el().pt(2.0).child(cancel)))
                 .child(note(
                     "Leaving this screen doesn't stop the run; its row on Home keeps the progress.",
                     k.ty.text_xsmall,
@@ -201,7 +195,7 @@ fn body(s: &State, id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
                 "Generation failed"
             };
             page.child(heading(failed, Some(after), k))
-                .child(card(run, Mode::Failed, k))
+                .child(card(run, pr, Mode::Failed, k))
                 .child(alert(message, *code, &run.stderr_tail, k))
                 .child(actions)
         }
@@ -215,7 +209,7 @@ fn body(s: &State, id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
                 Some(after),
                 k,
             ))
-            .child(card(run, Mode::Stopped, k))
+            .child(card(run, pr, Mode::Stopped, k))
             .child(
                 row()
                     .gap(10.0)
@@ -231,7 +225,7 @@ fn body(s: &State, id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
                 "Guide ready"
             };
             page.child(heading(ready, Some(after), k))
-                .child(card(run, Mode::Running, k))
+                .child(card(run, pr, Mode::Running, k))
                 .child(
                     row()
                         .gap(10.0)
@@ -322,7 +316,7 @@ fn heading(what: &str, when: Option<String>, k: &Kit) -> El {
         }))
 }
 
-fn card(run: &Run, mode: Mode, k: &Kit) -> El {
+fn card(run: &Run, pr: &Pr, mode: Mode, k: &Kit) -> El {
     let mut card = col()
         .key("progress-steps")
         .w_full()
@@ -343,7 +337,13 @@ fn card(run: &Run, mode: Mode, k: &Kit) -> El {
                 c(x.unreached),
                 labels[i].to_owned(),
             ),
-            (StepState::Done, _) => ("done", c(x.done), c(x.done), k.c.text_base, past(i, run)),
+            (StepState::Done, _) => (
+                "done",
+                c(x.done),
+                c(x.done),
+                k.c.text_base,
+                past(i, run, pr),
+            ),
             (StepState::Now, Mode::Running) => (
                 "now",
                 k.c.border_active,
@@ -438,12 +438,12 @@ fn card(run: &Run, mode: Mode, k: &Kit) -> El {
 }
 
 /// A finished step reads as done; the PR number is the only run fact the core's events don't bury in a detail.
-fn past(step: usize, run: &Run) -> String {
+fn past(step: usize, run: &Run, pr: &Pr) -> String {
     if run.is_update() {
         return REFRESHED[step].to_owned();
     }
-    match (step, parse_url(&run.url)) {
-        (0, Some((number, _))) => format!("Gathered PR #{number}"),
+    match (step, &pr.number) {
+        (0, Some(number)) => format!("Gathered PR #{number}"),
         (0, None) => "Gathered the PR".to_owned(),
         (1, _) => "Looked for a ticket".to_owned(),
         (2, _) => "Checked out the head read-only".to_owned(),
