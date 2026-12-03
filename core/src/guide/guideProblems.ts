@@ -14,6 +14,7 @@ import { breakCycles } from './breakCycles.js';
 import { claimedLines } from './claimedLines.js';
 import { findCycles } from './findCycles.js';
 import { findFile, hunkSpans, isValidSpan } from './hunkSpans.js';
+import { quoteInTicket } from './quoteInTicket.js';
 
 export enum ProblemKind {
   SCHEMA = 'schema',
@@ -27,7 +28,8 @@ export enum ProblemKind {
   CRITERION_UNKNOWN = 'criterion-unknown',
   CRITERION_MISSING = 'criterion-missing',
   CRITERION_REPEATED = 'criterion-repeated',
-  EVIDENCE_INVALID = 'evidence-invalid'
+  EVIDENCE_INVALID = 'evidence-invalid',
+  QUOTE_UNFOUND = 'quote-unfound'
 }
 
 export type Problem = {
@@ -160,11 +162,17 @@ function uncoveredProblems(changeSet: ChangeSet, claimed: Set<string>): Problem[
   });
 }
 
-function ticketProblems(draft: GuideDraft, changeSet: ChangeSet, ticket: Ticket | null): Problem[] {
+function ticketProblems(
+  draft: GuideDraft,
+  changeSet: ChangeSet,
+  ticket: Ticket | null,
+  quotes: boolean
+): Problem[] {
   const problems: Problem[] = [];
   const problem = (kind: ProblemKind, message: string, path: string | null = null) =>
     problems.push({ kind, sectionId: null, path, message });
   const listed = new Set(ticket?.criteria.map((criterion) => criterion.id));
+  const quoted = quotes && listed.size === 0 ? ticket : null;
   const assessed = new Set<string>();
   for (const check of draft.ticketCheck) {
     const id = check.criterionId;
@@ -179,6 +187,10 @@ function ticketProblems(draft: GuideDraft, changeSet: ChangeSet, ticket: Ticket 
       const message = `Evidence ${showSpan(span)} for criterion ${id} is not inside a changed hunk`;
       problem(ProblemKind.EVIDENCE_INVALID, message, span.path);
     }
+    if (quoted !== null && !quoteInTicket(check.quote, quoted)) {
+      const message = `Criterion ${id} has no quote that is word for word in the ticket`;
+      problem(ProblemKind.QUOTE_UNFOUND, message);
+    }
   }
   for (const id of listed) {
     if (!assessed.has(id)) {
@@ -192,7 +204,8 @@ export function guideProblems(
   draft: GuideDraft,
   changeSet: ChangeSet,
   ticket: Ticket | null,
-  pins: Pins = NO_PINS
+  pins: Pins = NO_PINS,
+  quotes = false
 ): Problem[] {
   const ids = new Set(draft.sections.map((section) => section.id));
   const claimed = new Set<string>();
@@ -214,6 +227,6 @@ export function guideProblems(
     ...perSection,
     ...cycleProblems,
     ...uncoveredProblems(changeSet, claimed),
-    ...ticketProblems(draft, changeSet, ticket)
+    ...ticketProblems(draft, changeSet, ticket, quotes)
   ];
 }

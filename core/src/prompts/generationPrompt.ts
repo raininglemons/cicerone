@@ -29,6 +29,11 @@ function ticketTag(ticket: Ticket | null): string {
   if (!ticket) {
     return quoteGroup(Tag.TICKET, [], { none: 'true' });
   }
+  const fields = ticket.fields.map(({ id, text }) => quoteData(Tag.TICKET_FIELD, text, { id }));
+  const comments = ticket.comments.map(({ author, date, text }) =>
+    quoteData(Tag.TICKET_COMMENT, text, date === null ? { author } : { author, date })
+  );
+  const omitted = ticket.omitted === null ? [] : [quoteData(Tag.TICKET_OMITTED, ticket.omitted)];
   const criteria = ticket.criteria.map((criterion) =>
     quoteData(Tag.CRITERION, criterion.text, { id: criterion.id })
   );
@@ -37,6 +42,9 @@ function ticketTag(ticket: Ticket | null): string {
     [
       quoteData(Tag.TICKET_TITLE, ticket.title),
       quoteData(Tag.TICKET_BODY, ticket.body),
+      ...fields,
+      ...comments,
+      ...omitted,
       quoteGroup(Tag.CRITERIA, criteria)
     ],
     { key: ticket.key, source: ticket.source }

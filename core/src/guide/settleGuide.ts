@@ -34,10 +34,11 @@ export function settleGuide(
   {
     changeSet,
     ticket,
-    pins = NO_PINS
-  }: { changeSet: ChangeSet; ticket: Ticket | null; pins?: Pins }
+    pins = NO_PINS,
+    quotes = false
+  }: { changeSet: ChangeSet; ticket: Ticket | null; pins?: Pins; quotes?: boolean }
 ): Settled {
-  const settled = settleDraft(draft, problems, brokenEdges, { changeSet, ticket });
+  const settled = settleDraft(draft, problems, brokenEdges, { changeSet, ticket, quotes });
   const { sections } = settled.draft;
   const { order } = deriveOrder(sections);
   const { owners, uncovered } = allocateLines(sections, changeSet, order.definitionsFirst, pins);
@@ -59,7 +60,7 @@ export function settleGuide(
       brokenEdges,
       unexplainedLines: uncovered.length,
       droppedTests: settled.droppedTests,
-      unquotedCriteria: []
+      unquotedCriteria: settled.unquoted
     }
   };
 }

@@ -22,7 +22,9 @@ const FIX: Record<ProblemKind, string> = {
   [ProblemKind.CRITERION_MISSING]: 'Add one ticketCheck entry for each missing criterion.',
   [ProblemKind.CRITERION_REPEATED]: 'Keep exactly one ticketCheck entry per criterion.',
   [ProblemKind.EVIDENCE_INVALID]:
-    'Evidence spans follow the range rules: point them at changed lines or remove them.'
+    'Evidence spans follow the range rules: point them at changed lines or remove them.',
+  [ProblemKind.QUOTE_UNFOUND]:
+    'Copy the quote word for word from one place in <ticket>. If no passage of the ticket states the criterion, remove the entry.'
 };
 
 const CLOSING =

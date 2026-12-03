@@ -11,7 +11,7 @@ import { withCustomOrders } from '../guide/customOrder.js';
 import { inputHash } from '../guide/inputHash.js';
 import { keepUnstale, keptLines } from '../guide/keepUnstale.js';
 import { changedContent, planRefresh } from '../guide/planRefresh.js';
-import { PROMPT_VERSION } from '../prompts/promptVersion.js';
+import { PROMPT_VERSION, QUOTES_SINCE } from '../prompts/promptVersion.js';
 import { refreshPrompt } from '../prompts/refreshPrompt.js';
 import { runGh } from '../runners/runGh.js';
 import type { AgentSession } from '../schema/AgentSession.js';
@@ -77,7 +77,8 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const newChange = gathered.changeSet;
 
   emit({ kind: EventKind.PROGRESS, stage: Stage.MATCH, message: 'matching lines with the guide' });
-  const planned = planRefresh({ guide: old, fragments, oldChange, newChange, ticket });
+  const quotes = keptVersion(old) >= QUOTES_SINCE;
+  const planned = planRefresh({ guide: old, fragments, oldChange, newChange, ticket, quotes });
   await writeJson(join(gathered.guideDir, 'plan.json'), RefreshPlan, planned.plan);
   if (args.plan) {
     // Unlocked, so it must not overwrite the ticket a generate holding the lock wrote for this head.
@@ -176,11 +177,13 @@ async function rewrite(
       schema: guideDraftJsonSchema()
     });
     const reply = await awaitReply(started, emit);
+    const promptVersion = keptVersion(old);
     return await validateAndRepair(reply, session, {
       adapter,
       changeSet,
       ticket,
-      inputHash: inputHash(changeSet, ticket, old.requested, old.instructions, PROMPT_VERSION),
+      promptVersion,
+      inputHash: inputHash(changeSet, ticket, old.requested, old.instructions, promptVersion),
       requested: old.requested,
       instructions: old.instructions,
       guideDir: gathered.guideDir,
@@ -213,6 +216,7 @@ function keep(
 ): { guide: Guide; fragments: Fragment[] } {
   const { changeSet, ticket } = gathered;
   const ids = new Set(settled.draft.sections.map(({ id }) => id));
+  const promptVersion = keptVersion(old);
   emit({
     kind: EventKind.PROGRESS,
     stage: Stage.AGENT,
@@ -223,8 +227,8 @@ function keep(
     changeHead: changeSet.headSha,
     ticketKey: ticket?.key ?? null,
     session,
-    promptVersion: PROMPT_VERSION,
-    inputHash: inputHash(changeSet, ticket, old.requested, old.instructions, PROMPT_VERSION),
+    promptVersion,
+    inputHash: inputHash(changeSet, ticket, old.requested, old.instructions, promptVersion),
     generatedAt: new Date().toISOString(),
     order: settled.order,
     staleSectionIds: stale.filter((id) => ids.has(id)),
@@ -235,6 +239,11 @@ function keep(
     customOrders: []
   };
   return { guide, fragments: settled.fragments };
+}
+
+// A session that was never asked for quotes keeps its version, so its guide is not checked for them.
+function keptVersion(old: Guide): number {
+  return old.promptVersion < QUOTES_SINCE ? old.promptVersion : PROMPT_VERSION;
 }
 
 async function checkLatest(source: ChangeSource, guide: Guide): Promise<void> {

@@ -14,6 +14,7 @@ import type { Edge } from './findCycles.js';
 import { ProblemKind } from './guideProblems.js';
 import type { Problem } from './guideProblems.js';
 import { findFile, isValidSpan } from './hunkSpans.js';
+import { quoteInTicket } from './quoteInTicket.js';
 import { settleTests } from './settleTests.js';
 
 const UNSETTLEABLE = new Set([ProblemKind.SCHEMA, ProblemKind.SECTION_ID]);
@@ -51,17 +52,29 @@ function settleSection(
 function settleTicketCheck(
   checks: TicketCheck[],
   changeSet: ChangeSet,
-  ticket: Ticket | null
-): TicketCheck[] {
-  const listed = new Set(ticket?.criteria.map((criterion) => criterion.id));
+  ticket: Ticket | null,
+  quotes: boolean
+): { ticketCheck: TicketCheck[]; unquoted: string[] } {
+  const listed = new Map(ticket?.criteria.map((criterion) => [criterion.id, criterion.text]));
+  const quoted = quotes && listed.size === 0 ? ticket : null;
+  const unquoted: string[] = [];
   const seen = new Set<string>();
-  const kept = checks.flatMap((check) => {
+  const kept = checks.flatMap((check): TicketCheck[] => {
     const id = check.criterionId;
     if (seen.has(id) || (listed.size > 0 && !listed.has(id))) {
       return [];
     }
     seen.add(id);
-    return [{ ...check, evidence: check.evidence.filter((span) => isValidSpan(changeSet, span)) }];
+    const evidence = check.evidence.filter((span) => isValidSpan(changeSet, span));
+    const text = listed.get(id);
+    if (text !== undefined) {
+      return [{ ...check, criterion: text, quote: null, evidence }];
+    }
+    if (quoted !== null && !quoteInTicket(check.quote, quoted)) {
+      unquoted.push(id);
+      return [{ ...check, quote: null, evidence }];
+    }
+    return [{ ...check, evidence }];
   });
   const missing = (ticket?.criteria ?? [])
     .filter((criterion) => !seen.has(criterion.id))
@@ -73,15 +86,20 @@ function settleTicketCheck(
       note: 'Not assessed.',
       evidence: []
     }));
-  return [...kept, ...missing];
+  return { ticketCheck: [...kept, ...missing], unquoted };
 }
 
 export function settleDraft(
   draft: GuideDraft,
   problems: Problem[],
   brokenEdges: Edge[],
-  { changeSet, ticket }: { changeSet: ChangeSet; ticket: Ticket | null }
-): { draft: GuideDraft; dropped: LineSpan[]; droppedTests: GuideValidation['droppedTests'] } {
+  { changeSet, ticket, quotes }: { changeSet: ChangeSet; ticket: Ticket | null; quotes: boolean }
+): {
+  draft: GuideDraft;
+  dropped: LineSpan[];
+  droppedTests: GuideValidation['droppedTests'];
+  unquoted: string[];
+} {
   const fatal = problems.find((problem) => UNSETTLEABLE.has(problem.kind));
   if (fatal) {
     throw new CiceroneError(
@@ -94,6 +112,6 @@ export function settleDraft(
   const { sections, droppedTests } = settleTests(
     draft.sections.map((section) => settleSection(section, ids, brokenEdges, changeSet, dropped))
   );
-  const ticketCheck = settleTicketCheck(draft.ticketCheck, changeSet, ticket);
-  return { draft: { ...draft, sections, ticketCheck }, dropped, droppedTests };
+  const { ticketCheck, unquoted } = settleTicketCheck(draft.ticketCheck, changeSet, ticket, quotes);
+  return { draft: { ...draft, sections, ticketCheck }, dropped, droppedTests, unquoted };
 }

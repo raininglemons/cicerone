@@ -14,6 +14,7 @@ import type { Ticket } from '../schema/Ticket.js';
 import { TicketSourceKind } from '../schema/Ticket.js';
 import type { TicketCheck } from '../schema/TicketCheck.js';
 import { Verdict } from '../schema/TicketCheck.js';
+import { NO_PINS } from './allocateLines.js';
 import { guideProblems, ProblemKind, schemaProblem } from './guideProblems.js';
 import { assignLineKeys } from './assignLineKeys.js';
 
@@ -240,5 +241,24 @@ describe('guideProblems', () => {
       problem(ProblemKind.EVIDENCE_INVALID, null, 'src/pool.ts', 'src/pool.ts:20-25'),
       problem(ProblemKind.EVIDENCE_INVALID, null, 'src/gone.ts', 'src/gone.ts:1-1')
     ]);
+  });
+
+  it('reports a quote not found in a ticket without a list, only under the quote rule', () => {
+    const unlisted = {
+      ...ticket(),
+      body: 'All clients must reuse a single connection per process.'
+    };
+    const ticketCheck = [
+      { ...check('ac-1'), quote: 'All clients must reuse a single connection' },
+      { ...check('ac-2'), quote: 'Reconnects must back off' }
+    ];
+    const quoting = { ...clean, ticketCheck };
+
+    expect(guideProblems(quoting, changeSet, unlisted, NO_PINS, true)).toEqual([
+      problem(ProblemKind.QUOTE_UNFOUND, null, null, 'ac-2')
+    ]);
+    expect(guideProblems(quoting, changeSet, unlisted, NO_PINS, false)).toEqual([]);
+    expect(guideProblems(quoting, changeSet, ticket('ac-1', 'ac-2'), NO_PINS, true)).toEqual([]);
+    expect(guideProblems(quoting, changeSet, null, NO_PINS, true)).toEqual([]);
   });
 });

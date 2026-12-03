@@ -16,6 +16,7 @@ import type { Ticket } from '../schema/Ticket.js';
 import { TicketSourceKind } from '../schema/Ticket.js';
 import type { TicketCheck } from '../schema/TicketCheck.js';
 import { Verdict } from '../schema/TicketCheck.js';
+import { NO_PINS } from './allocateLines.js';
 import { breakCycles } from './breakCycles.js';
 import { guideProblems, ProblemKind, schemaProblem } from './guideProblems.js';
 import { settleDraft } from './settleDraft.js';
@@ -58,8 +59,8 @@ const ticket: Ticket = {
   title: 't',
   body: '',
   criteria: [
-    { id: 'ac-1', text: 'first' },
-    { id: 'ac-2', text: 'second' }
+    { id: 'ac-1', text: 'text of ac-1' },
+    { id: 'ac-2', text: 'text of ac-2' }
   ],
   fields: [],
   comments: [],
@@ -104,11 +105,12 @@ const draft = (sections: Section[], ticketCheck = [check('ac-1'), check('ac-2')]
   sections
 });
 
-function settle(input: GuideDraft) {
-  const problems = guideProblems(input, changeSet, ticket);
+function settle(input: GuideDraft, against: Ticket | null = ticket, quotes = false) {
+  const problems = guideProblems(input, changeSet, against, NO_PINS, quotes);
   return settleDraft(input, problems, breakCycles(input.sections).brokenEdges, {
     changeSet,
-    ticket
+    ticket: against,
+    quotes
   });
 }
 
@@ -122,7 +124,7 @@ describe('settleDraft', () => {
     );
 
     for (const run of [
-      () => settleDraft(draft([section('pool')]), schema, [], { changeSet, ticket }),
+      () => settleDraft(draft([section('pool')]), schema, [], { changeSet, ticket, quotes: false }),
       () => settle(duplicated)
     ]) {
       expect(run).toThrow(CiceroneError);
@@ -176,7 +178,7 @@ describe('settleDraft', () => {
       ProblemKind.UNCOVERED
     ]);
 
-    expect(settle(input)).toEqual({ draft: input, dropped: [], droppedTests: [] });
+    expect(settle(input)).toEqual({ draft: input, dropped: [], droppedTests: [], unquoted: [] });
   });
 
   it('removes an unknown criterion and an invalid evidence span', () => {
@@ -207,12 +209,68 @@ describe('settleDraft', () => {
       check('ac-1'),
       {
         criterionId: 'ac-2',
-        criterion: 'second',
+        criterion: 'text of ac-2',
         quote: null,
         verdict: Verdict.UNCLEAR,
         note: 'Not assessed.',
         evidence: []
       }
     ]);
+  });
+
+  it("gives a listed criterion the ticket's text and no quote, whatever the agent wrote", () => {
+    const reworded = {
+      ...check('ac-1'),
+      criterion: 'reworded',
+      quote: 'a quote it was not asked for'
+    };
+    const { draft: settled, unquoted } = settle(
+      draft([section('pool')], [reworded, check('ac-2')]),
+      ticket,
+      true
+    );
+
+    expect(settled.ticketCheck).toEqual([check('ac-1'), check('ac-2')]);
+    expect(unquoted).toEqual([]);
+  });
+
+  describe('with a ticket that lists no criteria', () => {
+    const unlisted: Ticket = {
+      ...ticket,
+      criteria: [],
+      body: 'All clients must reuse a single connection per process.'
+    };
+    const quoted = (criterionId: string, quote: string | null) => ({
+      ...check(criterionId),
+      quote
+    });
+    const checks = [
+      quoted('ac-1', 'All clients must reuse a single connection'),
+      quoted('ac-2', 'Reconnects must back off'),
+      quoted('ac-3', null)
+    ];
+
+    it('keeps a quote found in the ticket and records the rest, keeping their entries', () => {
+      const { draft: settled, unquoted } = settle(draft([section('pool')], checks), unlisted, true);
+
+      expect(settled.ticketCheck).toEqual([checks[0], quoted('ac-2', null), quoted('ac-3', null)]);
+      expect(unquoted).toEqual(['ac-2', 'ac-3']);
+    });
+
+    it('touches no quote with the rule off or without a ticket', () => {
+      for (const [against, quotes] of [
+        [unlisted, false],
+        [null, true]
+      ] as const) {
+        const { draft: settled, unquoted } = settle(
+          draft([section('pool')], checks),
+          against,
+          quotes
+        );
+
+        expect(settled.ticketCheck).toEqual(checks);
+        expect(unquoted).toEqual([]);
+      }
+    });
   });
 });

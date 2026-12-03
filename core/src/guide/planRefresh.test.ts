@@ -79,7 +79,8 @@ describe('planRefresh', () => {
       fragments,
       oldChange: before,
       newChange: after,
-      ticket: null
+      ticket: null,
+      quotes: false
     });
     expect(plan).toEqual({
       fromHead: before.headSha,
@@ -103,7 +104,8 @@ describe('planRefresh', () => {
       fragments,
       oldChange: before,
       newChange: edged,
-      ticket: null
+      ticket: null,
+      quotes: false
     });
     expect(rebased.sections[0]?.ranges[0]).toMatchObject({ start: 2, end: 5 });
     expect(plan).toMatchObject({ staleSectionIds: [], newLines: 1, unplacedLines: 0 });

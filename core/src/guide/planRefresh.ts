@@ -6,6 +6,7 @@ import type { GuideDraft } from '../schema/GuideDraft.js';
 import type { RefreshPlan } from '../schema/RefreshPlan.js';
 import type { Ticket } from '../schema/Ticket.js';
 import { absorbBlankLines } from './absorbBlankLines.js';
+import { NO_PINS } from './allocateLines.js';
 import { changedSections } from './changedSections.js';
 import { deriveOrder } from './deriveOrder.js';
 import { guideProblems } from './guideProblems.js';
@@ -18,13 +19,15 @@ export function planRefresh({
   fragments,
   oldChange,
   newChange,
-  ticket
+  ticket,
+  quotes
 }: {
   guide: GuideDraft;
   fragments: Fragment[];
   oldChange: ChangeSet;
   newChange: ChangeSet;
   ticket: Ticket | null;
+  quotes: boolean;
 }): { plan: RefreshPlan; rebased: GuideDraft; settled: Settled } {
   const rebased = absorbBlankLines(rebaseRanges(guide, oldChange, newChange), newChange);
   const settled = settleGuide(
@@ -32,9 +35,9 @@ export function planRefresh({
       draft: rebased,
       clamped: [],
       brokenEdges: deriveOrder(rebased.sections).brokenEdges,
-      problems: guideProblems(rebased, newChange, ticket)
+      problems: guideProblems(rebased, newChange, ticket, NO_PINS, quotes)
     },
-    { changeSet: newChange, ticket }
+    { changeSet: newChange, ticket, quotes }
   );
   const { changed, removed } = changedContent(fragments, settled.fragments, [oldChange, newChange]);
   const oldKeys = new Set(oldChange.files.flatMap((file) => file.lineKeys));

@@ -9,10 +9,10 @@ import { NO_PINS } from '../guide/allocateLines.js';
 import type { Pins } from '../guide/allocateLines.js';
 import { clampRanges } from '../guide/clampRanges.js';
 import { deriveOrder } from '../guide/deriveOrder.js';
-import { guideProblems, schemaProblem } from '../guide/guideProblems.js';
+import { guideProblems, ProblemKind, schemaProblem } from '../guide/guideProblems.js';
 import { settleGuide } from '../guide/settleGuide.js';
 import type { Checked as Settleable } from '../guide/settleGuide.js';
-import { PROMPT_VERSION } from '../prompts/promptVersion.js';
+import { PROMPT_VERSION, QUOTES_SINCE } from '../prompts/promptVersion.js';
 import { repairPrompt } from '../prompts/repairPrompt.js';
 import type { AgentSession } from '../schema/AgentSession.js';
 import type { ChangeSet } from '../schema/ChangeSet.js';
@@ -39,6 +39,8 @@ type Context = {
   // refresh puts back the sections the reply may not change, and pins their lines
   adjust?: (reply: GuideDraft) => GuideDraft;
   pins?: Pins;
+  // refresh keeps the version of a guide whose session was never asked for quotes
+  promptVersion?: number;
 };
 
 type Checked = Omit<Settleable, 'draft'> & { draft: GuideDraft | null };
@@ -69,7 +71,8 @@ export async function validateAndRepair(
     await writeJson(join(debugDir, `round-${round}.json`), z.unknown(), current);
     emit({ kind: EventKind.PROGRESS, stage: Stage.VALIDATE, message: `checking reply ${round}` });
     const checked = check(current, ctx);
-    if (checked.problems.length === 0 || round === MAX_REPAIRS) {
+    const isSettled = checked.problems.every(({ kind }) => kind === ProblemKind.QUOTE_UNFOUND);
+    if (isSettled || round === MAX_REPAIRS) {
       return finish(checked, session, ctx);
     }
     const kinds = [...new Set(checked.problems.map((problem) => problem.kind))];
@@ -90,7 +93,10 @@ export async function validateAndRepair(
   }
 }
 
-function check(reply: unknown, { changeSet, ticket, adjust, pins = NO_PINS }: Context): Checked {
+function check(
+  reply: unknown,
+  { changeSet, ticket, adjust, pins = NO_PINS, promptVersion = PROMPT_VERSION }: Context
+): Checked {
   const parsed = GuideDraft.safeParse(reply);
   if (!parsed.success) {
     return { draft: null, clamped: [], brokenEdges: [], problems: [schemaProblem(parsed.error)] };
@@ -99,13 +105,28 @@ function check(reply: unknown, { changeSet, ticket, adjust, pins = NO_PINS }: Co
   const { draft: inHunks, clamped } = clampRanges(adjusted, changeSet);
   const draft = absorbBlankLines(inHunks, changeSet);
   const { brokenEdges } = deriveOrder(draft.sections);
-  return { draft, clamped, brokenEdges, problems: guideProblems(draft, changeSet, ticket, pins) };
+  const quotes = promptVersion >= QUOTES_SINCE;
+  return {
+    draft,
+    clamped,
+    brokenEdges,
+    problems: guideProblems(draft, changeSet, ticket, pins, quotes)
+  };
 }
 
 function finish(
   { draft, ...checked }: Checked,
   session: AgentSession,
-  { changeSet, ticket, inputHash, requested, instructions, emit, pins = NO_PINS }: Context
+  {
+    changeSet,
+    ticket,
+    inputHash,
+    requested,
+    instructions,
+    emit,
+    pins = NO_PINS,
+    promptVersion = PROMPT_VERSION
+  }: Context
 ): { guide: Guide; fragments: Fragment[] } {
   if (draft === null) {
     throw new CiceroneError(
@@ -113,7 +134,8 @@ function finish(
       `the agent's reply never matched the guide schema in ${MAX_REPAIRS} repair rounds; run again`
     );
   }
-  const settled = settleGuide({ draft, ...checked }, { changeSet, ticket, pins });
+  const quotes = promptVersion >= QUOTES_SINCE;
+  const settled = settleGuide({ draft, ...checked }, { changeSet, ticket, pins, quotes });
   const { unexplainedLines } = settled.validation;
   if (unexplainedLines > 0) {
     emit({
@@ -127,7 +149,7 @@ function finish(
     changeHead: changeSet.headSha,
     ticketKey: ticket?.key ?? null,
     session,
-    promptVersion: PROMPT_VERSION,
+    promptVersion,
     inputHash,
     generatedAt: new Date().toISOString(),
     order: settled.order,
