@@ -87,8 +87,8 @@ type Ticket = {
   key: string;                     // PROJ-123 or owner/repo#45
   title: string;
   body: string;                    // markdown; a Jira description is rendered from ADF in plain code
-  fields: { id: string; text: string }[];                             // Jira: parent, labels and every custom field that holds text, by shape (milestone 2c)
-  comments: { author: string; date: string | null; text: string }[];  // Jira: oldest first
+  fields: { id: string; text: string }[];                             // Jira: parent, labels, environment and every custom field that holds text, by shape (milestone 2c)
+  comments: { author: string; date: string | null; text: string }[];  // Jira: in the order acli returns them
   omitted: string | null;          // a fixed sentence when anything was left out for length
   criteria: { id: string; text: string }[];   // parsed if listed under a heading (GitHub), else [] and the agent finds them
 };
@@ -283,7 +283,7 @@ The biggest risk is that the agent's `uses` edges are wrong, which would make bo
 | 5 | Assigning each line once can hide a line from a second section that needs it | Show an "also relevant to §N" link on fragments that other sections' ranges overlap |
 | 6 | `consumers-first` relies on deleted lines at call sites being easy to read | The viewer shows `del` lines in full, not collapsed, inside fragments |
 | 7 | Jira acceptance criteria live in different fields per instance, and `acli` returns custom fields by id with no names | Settled (owner, 2026-12-03): no configured field. The whole work item goes to the agent as data and the agent finds the criteria; each carries a verbatim quote that plain code must find in the ticket's text, or the criterion is shown flagged (architecture.md §7) |
-| 8 | `acli` auth and JSON output shape | `acli jira workitem view <KEY> --json --fields '*all'` was run on the owner's Mac (2026-12-03) and its shape is what architecture.md §7 is designed from. `acli jira auth status` prints a `Site:` line, which gives the ticket's link (2026-12-03). A failed view prints one text whatever the cause, so it is never retried and `auth status` is asked once to tell signed out from not found. Still to confirm there: what `auth status` prints when signed out, and a signed-in missing key's text (architecture.md §9, "To check on the Mac during M2c") |
+| 8 | `acli` auth and JSON output shape | `acli jira workitem view <KEY> --json --fields '*all'` was run on the owner's Mac (2026-12-03) and its shape is what architecture.md §7 is designed from. Signed in, `acli jira auth status` prints `✓ Authenticated` and a `Site:` line on stdout, which gives the ticket's link (2026-12-03). A failed view prints one text whatever the cause, so it is never retried and `auth status` is asked once to tell signed out from not found. Still to confirm there: what `auth status` prints when signed out, and a signed-in missing key's text (architecture.md §9, "To check on the Mac during M2c") |
 | 9 | Prompt injection through PR text, ticket or code comments | Tagged as data in prompts, read-only tools, no network tools for the agent |
 | 10 | How long CLI sessions are kept on disk | Record session ids with the guide; if a resume fails, regenerate and say so |
 
