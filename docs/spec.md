@@ -13,7 +13,7 @@ A reviewer can understand and sign off a large or AI-written PR by reading it on
 3. **Nothing hidden.** Every changed line of the diff is owned by exactly one section, where it is read and ticked. A check fails the guide if any line is missing or owned twice. A test fragment may be shown again, greyed and without a tick, under the code it tests (owner, 2026-12-02).
 4. **Files split across sections.** One file's hunks can belong to different sections, and each section shows only its own lines of that file.
 5. **Read tracking.** The reviewer ticks off each section, and each file fragment within it. Ticks survive a reload and a regeneration, as long as those lines haven't changed.
-6. **Ticket check.** Each acceptance criterion in the Jira ticket or GitHub issue is listed as met, not met or unclear, with links to the hunks that show it.
+6. **Ticket check.** Each acceptance criterion in the Jira ticket or GitHub issue is listed as met, not met or unclear, with links to the hunks that show it. A criterion the agent found in the ticket, instead of one the ticket lists under a heading, shows the ticket text it rests on, and plain code has checked that the text is in the ticket (owner, 2026-12-03).
 7. **Same-session Q&A.** A question asked on a section is answered by resuming the agent session that wrote the guide, so the ticket, summary and code are already in context.
 8. **Nothing but installed CLIs.** Only `git`, `gh`, `acli` and the `claude` or `codex` CLI already signed in on the machine. No API keys and no hosted service.
 
@@ -24,7 +24,7 @@ The POC is a TypeScript core CLI plus an installable desktop app built with rune
 | In the POC | Out of the POC |
 | --- | --- |
 | GitHub PRs through `gh`; a local branch through `git` | GitLab, Bitbucket, Azure DevOps |
-| Jira tickets through `acli`; GitHub issues through `gh` | Linear, other trackers |
+| Jira tickets through `acli`, taken whole (description, comments and every field that holds text) from the one site `acli` is signed in to (owner, 2026-12-03); GitHub issues through `gh` | Linear, other trackers; several Jira sites at once, or switching site; downloading a ticket's attachments; a configured acceptance-criteria field |
 | `claude` and `codex` CLIs for generating the guide and for Q&A, the model chosen per run (owner, 2026-12-01: ACP parked, see milestone 4) | Direct API calls, other agent CLIs, ACP until a bridge lets the client keep a PR untrusted, Cicerone as an ACP agent for editors |
 | Generating the guide, ticket check, reading order, sections split by line, read state, Q&A by resuming the session | Agent-found bug reports (Claude Code `/code-review`, Copilot and Devin already do this) |
 | Posting line comments and the review verdict back to GitHub through `gh`; merging the PR at the guide's head, or switching on GitHub's auto-merge pinned to that head (owner, 2026-12-02: milestone 7) | Editing code from the viewer; merge queues, updating a branch that is behind its base, editing the merge commit's message, merging a branch guide |
@@ -35,7 +35,7 @@ The POC is a TypeScript core CLI plus an installable desktop app built with rune
 
 **Constraints**
 
-- **Privacy.** Source code only goes to the agent CLI the user picked. The tool itself makes no network calls apart from `gh`, `acli`, and `git` fetching the change's own repository; `az` joins them only when Azure DevOps is scoped (next bullet). A failed call is reported, never worked around by another route (owner, 2026-12-02).
+- **Privacy.** Source code only goes to the agent CLI the user picked. The tool itself makes no network calls apart from `gh`, `acli`, and `git` fetching the change's own repository; `az` joins them only when Azure DevOps is scoped (next bullet). A failed call is reported, never worked around by another route (owner, 2026-12-02). Of a Jira work item only its text is kept: attachments are named, never downloaded, and the email addresses, account ids and internal URLs in `acli`'s JSON reach neither `ticket.json` nor a prompt.
 - **Repos carry their host** (owner, 2026-12-02). Every repo key, on disk, in the config and in the app, names its host (`github:owner/repo`; a bare `owner/repo` reads as GitHub), so another provider joins without a refactor. Only GitHub is built in the POC.
 - **The user's own sign-in.** Cicerone runs the `claude` and `codex` CLIs unmodified, as published, and each user signs in through the CLI's own flow. Cicerone never reads, stores or passes on credentials or session tokens, never calls a model API directly, and never presents itself to Anthropic or OpenAI as anything but the CLI it runs. Usage counts against the user's own plan or API key, for their own reviews; the tool is never a way for one account to serve other people. If it is ever offered to others, each person signs in with their own account and the product name uses neither Claude Code's nor Anthropic's names. Sources: Claude Code legal and compliance (code.claude.com/docs/en/legal-and-compliance) and "Log in to your Claude account" (support.claude.com/en/articles/13189465), checked 2026-12-01; OpenAI's Codex terms not yet checked.
 - **Read-only agent.** The agent runs read-only on a checkout of the PR head. It never edits the repo or pushes.
@@ -86,8 +86,11 @@ type Ticket = {
   source: 'jira' | 'github';
   key: string;                     // PROJ-123 or owner/repo#45
   title: string;
-  body: string;
-  criteria: { id: string; text: string }[];   // parsed if listed, else extracted by the agent
+  body: string;                    // markdown; a Jira description is rendered from ADF in plain code
+  fields: { id: string; text: string }[];                             // Jira: every other field that holds text, by shape (milestone 2c)
+  comments: { author: string; date: string | null; text: string }[];  // Jira: oldest first
+  omitted: string | null;          // what was left out for length, as a sentence
+  criteria: { id: string; text: string }[];   // parsed if listed under a heading (GitHub), else [] and the agent finds them
 };
 
 // What the agent writes (validated against a JSON schema).
@@ -97,7 +100,7 @@ type Guide = {
   session: AgentSession;
   ordering: { strategy: 'consumers-first' | 'definitions-first'; reason: string };
   summary: string;                 // problem, approach, impact
-  ticketCheck: { criterionId: string; verdict: 'met' | 'not-met' | 'unclear'; note: string; evidence: LineRange[] }[];
+  ticketCheck: { criterionId: string; quote: string | null; verdict: 'met' | 'not-met' | 'unclear'; note: string; evidence: LineRange[] }[];   // quote: the ticket's own words for a criterion the agent found, checked in plain code
   sections: Section[];
   promptVersion: number;
   instructions: string;            // the reviewer instructions it was written with; '' for none (milestone 7)
@@ -169,13 +172,13 @@ The POC needs all 26 MUSTs; the SHOULDs can slip. Each MUST traces back to a suc
 | G1 | Accept a GitHub PR URL, or a local `base..head` range; resolve base and head SHAs | MUST |
 | G2 | Fetch the diff, commits and existing review comments through `gh` (no tokens of our own) | MUST |
 | G3 | Find the ticket: `--ticket` flag, otherwise a Jira key in the branch name or PR title, otherwise a GitHub issue linked in the PR body | MUST |
-| G4 | Fetch Jira tickets with `acli` and GitHub issues with `gh issue view`, as JSON | MUST |
+| G4 | Fetch Jira tickets with `acli` and GitHub issues with `gh issue view`, as JSON. A Jira work item is taken whole in one call and rendered to markdown in plain code: description, comments, and every field that holds text | MUST |
 | G5 | Create a detached, read-only git worktree at the PR head for the agent to explore | MUST |
 | **Generate** |  |  |
 | A1 | Run the chosen CLI (`claude` or `codex`) with a model flag, keeping its session (no ephemeral mode) | MUST |
 | A2 | Ask for structured output against the `Guide` JSON schema | MUST |
 | A3 | The agent picks the ordering strategy and states why; a refactor that moves responsibility defaults to `consumers-first` | MUST |
-| A4 | The agent extracts acceptance criteria from the ticket body when it doesn't list them, and judges each against the diff | MUST |
+| A4 | The agent finds the acceptance criteria in the ticket (body, fields and comments) when it doesn't list them, each with a verbatim quote that plain code finds in the ticket's text, and judges each against the diff | MUST |
 | A5 | Large PRs: if the diff is over budget, send a summary of each file and let the agent read full files from the worktree | SHOULD |
 | **Validate** |  |  |
 | V1 | Validate against the schema; check every range against the diff inventory; clamp ranges that run a few lines past a hunk; give a whitespace-only changed line that sits next to a range, with only context or other blank lines between, to that range (owner, 2026-12-02) | MUST |
@@ -279,8 +282,8 @@ The biggest risk is that the agent's `uses` edges are wrong, which would make bo
 | 4 | A large PR fills the generating session's context, so a resumed Q&A turn may compact and lose detail | Each Q&A prompt repeats the section id and its ranges; measure answer quality on the acceptance PR |
 | 5 | Assigning each line once can hide a line from a second section that needs it | Show an "also relevant to §N" link on fragments that other sections' ranges overlap |
 | 6 | `consumers-first` relies on deleted lines at call sites being easy to read | The viewer shows `del` lines in full, not collapsed, inside fragments |
-| 7 | Jira acceptance criteria live in different fields per instance | Read description plus a configurable custom field id; fall back to the agent extracting criteria |
-| 8 | `acli` auth and JSON output shape | Confirm `acli jira workitem view <KEY> --json` (or equivalent) on the user's machine in milestone 1 |
+| 7 | Jira acceptance criteria live in different fields per instance, and `acli` returns custom fields by id with no names | Settled (owner, 2026-12-03): no configured field. The whole work item goes to the agent as data and the agent finds the criteria; each carries a verbatim quote that plain code must find in the ticket's text, or it goes back for repair (architecture.md §7) |
+| 8 | `acli` auth and JSON output shape | `acli jira workitem view <KEY> --json --fields '*all'` was run on the owner's Mac (2026-12-03) and its shape is what architecture.md §7 is designed from. Still to confirm there: what `acli jira auth status` prints, and the texts for a signed-out call and a missing key (architecture.md §9, "To check on the Mac during M2c") |
 | 9 | Prompt injection through PR text, ticket or code comments | Tagged as data in prompts, read-only tools, no network tools for the agent |
 | 10 | How long CLI sessions are kept on disk | Record session ids with the guide; if a resume fails, regenerate and say so |
 
