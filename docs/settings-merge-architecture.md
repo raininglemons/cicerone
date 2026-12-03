@@ -462,7 +462,7 @@ An order is worked out for one guide when the reviewer first picks it there, by 
 cicerone order <guide> --order <id> [--events] [--lifeline]
 ```
 
-1. Read `guide.json`; find `<id>` in `config.readingOrders`, else `usage`. A guide that is not its change's latest is `stale-guide`; one updated without the agent (`update.agent` false) is `session-gone` ("this guide has no session; write a new guide").
+1. Read `guide.json`; find `<id>` in `config.readingOrders`, else `usage`. A guide that is not its change's latest is `stale-guide`; one updated without the agent (`update.agent` false) is `session-gone` ("this guide has no session; rewrite the guide").
 2. Take the change's lock (holder `order`), else `busy`. Check the worktree out at the guide's head, as `ask` does.
 3. `adapter.resume({ sessionId: guide.session.sessionId, …, prompt: orderPrompt(order, guide), schema: orderEdgesJsonSchema() })`. The guide's own session, resumed, for both agents: codex has no fork, and a fork with a schema is unverified for claude (spec risk 2).
 4. Parse `OrderEdges = { reason: string, edges: { section: string, after: string }[] }`. A reply that never parses is `agent`.

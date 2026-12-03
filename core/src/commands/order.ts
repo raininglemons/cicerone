@@ -35,7 +35,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     if (guide.update?.agent === false) {
       throw new CiceroneError(
         ErrorCode.SESSION_GONE,
-        'this guide has no session; write a new guide'
+        'this guide has no session; rewrite the guide'
       );
     }
     await restoreWorkingCopy(guide, source, emit, () => guideSessionGone(source));

@@ -401,7 +401,7 @@ describe('ask', () => {
     expect((await readThread('t-1')).sessionId).toBe(MOVED);
   });
 
-  it('a vanished session exits 7 and says to regenerate', async () => {
+  it('a vanished session exits 7 and says to rewrite the guide', async () => {
     const guide = await generateGuide();
     const gone = await ask('t-1', ON_LINES, QUESTION, 'ask-gone');
 
@@ -410,7 +410,7 @@ describe('ask', () => {
     const last = gone.events.at(-1);
     expect(last).toMatchObject({ kind: EventKind.ERROR, code: ErrorCode.SESSION_GONE });
     const message = last?.kind === EventKind.ERROR ? last.message : '';
-    expect(message).toMatch(/regenerate/);
+    expect(message).toMatch(/rewrite the guide/);
     expect(message).toMatch(/cicerone generate .*--force/);
     expect(existsSync(threadPath('t-1'))).toBe(false);
   });

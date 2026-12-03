@@ -248,7 +248,7 @@ export function guideSessionGone(source: ChangeSource): CiceroneError {
     source.kind === ChangeSourceKind.PR ? source.url : `${source.base}..${source.head}`;
   return new CiceroneError(
     ErrorCode.SESSION_GONE,
-    `the session that wrote this guide is gone; regenerate the guide: cicerone generate ${target} --force`
+    `the session that wrote this guide is gone; rewrite the guide: cicerone generate ${target} --force`
   );
 }
 

@@ -285,7 +285,7 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 
 - `gh repo clone raininglemons/cicerone …` → `cloneFrom: {{movedOrigin}}`, so a copied home's managed clone fetches #7 at `reviewHead` while `home`'s origin, shared by every test, keeps the fixture head.
 - #7's head call → `{{reviewHead}}`; its detail call → `files/pull-raininglemons-cicerone-7-review.json` (head `{{reviewHead}}`); `gh api repos/raininglemons/cicerone/compare/{{headSha}}...{{reviewHead}}` → `ahead` by 1.
-- `claude` start, any `--model` → `files/claude-start-review.jsonl`: a guide for `reviewHead` (the refresh reply without the `exports` rewrite), so "Write a new guide" at the new head needs no repair.
+- `claude` start, any `--model` → `files/claude-start-review.jsonl`: a guide for `reviewHead` (the refresh reply without the `exports` rewrite), so "Rewrite guide" at the new head needs no repair.
 - `claude --model * --resume * --json-schema *` → `files/claude-refresh.jsonl` (`refresh-claude`'s reply); `codex exec resume * … --output-schema * -` → `files/codex-refresh.jsonl` (`refresh-codex`'s).
 - The forks, resumes and posts answer as in `home`.
 
@@ -295,7 +295,7 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 
 ## home/refresh-gone
 
-- `home/moved`, with the refresh resume → `files/claude-refresh-gone.jsonl`, exit 1 (`ask-gone`'s result). The `claude` start still answers, so "Write a new guide" works; forks still answer.
+- `home/moved`, with the refresh resume → `files/claude-refresh-gone.jsonl`, exit 1 (`ask-gone`'s result). The `claude` start still answers, so "Rewrite guide" works; forks still answer.
 
 ## home/moved-ask-hang
 

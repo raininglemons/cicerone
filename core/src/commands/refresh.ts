@@ -90,7 +90,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   if (args.noAgent && planned.settled.draft.sections.length === 0) {
     throw new CiceroneError(
       ErrorCode.USAGE,
-      `every section of this guide lost its lines at ${newChange.headSha.slice(0, 12)}, so nothing is left to keep without the agent; write a new guide: cicerone generate ${targetText(source)} --force`
+      `every section of this guide lost its lines at ${newChange.headSha.slice(0, 12)}, so nothing is left to keep without the agent; rewrite the guide: cicerone generate ${targetText(source)} --force`
     );
   }
 
@@ -192,7 +192,7 @@ async function rewrite(
     if (error instanceof CiceroneError && error.code === ErrorCode.SESSION_GONE) {
       throw new CiceroneError(
         ErrorCode.SESSION_GONE,
-        `the session that wrote this guide is gone; regenerate the guide: cicerone generate ${targetText(changeSet.source)} --force`,
+        `the session that wrote this guide is gone; rewrite the guide: cicerone generate ${targetText(changeSet.source)} --force`,
         { cause: error }
       );
     }

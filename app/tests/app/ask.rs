@@ -470,7 +470,10 @@ fn a_gone_session_says_to_regenerate_and_can() {
     ask_on_lines(&mut rt, file, REQUEST, QUESTION);
     wait_shown(&mut rt, "thread-error");
     let error = text(&rt, "thread-error");
-    assert!(error.to_lowercase().contains("regenerate"), "{error:?}");
+    assert!(
+        error.to_lowercase().contains("rewrite the guide"),
+        "{error:?}"
+    );
     let composer = with_state(&mut rt, |s| s.review().composer.text.clone());
     assert_eq!(composer, QUESTION, "the question is back in the composer");
 

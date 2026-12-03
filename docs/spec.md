@@ -100,6 +100,8 @@ type Guide = {
   ticketCheck: { criterionId: string; verdict: 'met' | 'not-met' | 'unclear'; note: string; evidence: LineRange[] }[];
   sections: Section[];
   promptVersion: number;
+  instructions: string;            // the reviewer instructions it was written with; '' for none (milestone 7)
+  customOrders: CustomOrder[];     // custom reading orders worked out for this guide, by `cicerone order` (milestone 7)
 };
 type Section = {
   id: string;
@@ -111,10 +113,14 @@ type Section = {
   ranges: LineRange[];             // may cover part of a file; several sections may cite one file
   checks: string[];                // what the reviewer should verify here
 };
-type LineRange = { path: string; side: 'new' | 'old'; start: number; end: number; note?: string; importance: 'critical' | 'important' | 'supporting' };
+type LineRange = { path: string; side: 'new' | 'old'; start: number; end: number; note?: string; importance: 'critical' | 'important' | 'supporting'; tests: string[] };   // tests: on a test section's range, the sections whose code it exercises, kept only inside `uses` by code (milestone 7)
+
+// A custom reading order: the agent writes edges, the tool sorts them (invariant 3; milestone 7).
+type OrderEdges = { reason: string; edges: { section: string; after: string }[] };   // what the agent returns
+type CustomOrder = { id: string; prompt: string; headSha: string; reason: string; edges: { section: string; after: string }[]; brokenEdges: { from: string; to: string }[]; at: string };   // id names a config.readingOrders entry
 
 // Derived: every changed line, given to exactly one section.
-type Fragment = { key: string; sectionId: string; path: string; lines: DiffLine[] };   // key = hash(path + changed line text)
+type Fragment = { key: string; sectionId: string; path: string; lines: DiffLine[]; tests: string[] };   // key = hash(path + changed line text); tests: for a test fragment, the sections it exercises, where the reader shows it again, greyed and unticked (milestone 7)
 
 // The session that wrote the guide; Q&A resumes it.
 type AgentSession = { provider: 'claude' | 'codex'; model: string; sessionId: string; worktree: string };
@@ -179,7 +185,7 @@ The POC needs all 26 MUSTs; the SHOULDs can slip. Each MUST traces back to a suc
 | V5 | Check that `path:line` citations in the prose point to lines that exist at the revision they name | SHOULD |
 | **View** |  |  |
 | R1 | Show the summary and ticket check, then sections in the derived order, each with its own fragments as a diff | MUST |
-| R2 | Toggle between `consumers-first` and `definitions-first` without regenerating | MUST |
+| R2 | Toggle between `consumers-first` and `definitions-first` without regenerating; custom reading orders from Settings are offered beside them, each worked out once per guide by `cicerone order` and then switched to without regenerating (owner, 2026-12-02: milestone 7) | MUST |
 | R3 | Tick each section and each fragment as read; show progress across fragments | MUST |
 | R4 | Keyboard navigation (next/previous section, mark read, ask) | SHOULD |
 | R5 | Expand context around a fragment from the worktree | SHOULD |
@@ -322,3 +328,5 @@ Build headless first and judge the guide as JSON on the acceptance PR. The viewe
 5. **Updates and submit.** `cicerone refresh` moves a guide to a new head and rewrites only the sections whose lines changed, in the session that wrote it; threads and draft comments follow their lines, and ticks need no carrying because unchanged lines keep their keys. The app shows a new-head banner and keeps the old guide open while the update runs. Design and tasks: [refresh-submit-architecture.md](./refresh-submit-architecture.md). Draft comments live as line annotations and go to GitHub through `cicerone submit`. Home's "Update guide" switches to `refresh` and says how many read lines changed; its "Submit review" action is wired (H2).
 6. **Install.** Package and sign a macOS `.app` with `cargo-packager`; `cicerone <pr-url>` opens the app on the guide; settle how the packaged app finds the CLIs (risk 16). The setup check and generation from the app arrived in milestone 3b.
       - Done when: the signed app runs on a second Mac that has only the CLIs installed, and reviews the acceptance PR start to finish.
+7. **Settings, merge, tests beside their code, local clean-up, reading orders** (owner, 2026-12-02; built before milestone 6). A Settings screen replaces hand-editing `config.json`, writing through `cicerone config --set`: watched repos, agents, custom instructions for how the agents word guides and answers, custom reading orders, the new-commit check, appearance, merge defaults and clean-up. The submit dialog merges the PR at the guide's head after the review is posted or on its own, or switches on GitHub's auto-merge pinned to that head, which the app cancels if it sees the head move (`cicerone merge`). Tests sit beside the code they test: a prompt rule splits test sections per code section, and each code section lists the test fragments that exercise it. `cicerone tidy` removes the working copies of merged and closed PRs after `config.tidy.afterDays` days, and a guide only after the reviewer confirms; a removed working copy comes back by itself. Custom reading orders are agent-written edges sorted in plain code (`cicerone order`). Design and tasks: [settings-merge-architecture.md](./settings-merge-architecture.md).
+      - Done when: on the owner's Mac, a repo added in Settings shows under Watched without touching `config.json`; Dark holds on a light Mac from the first frame; a guide written after "Write tersely, in British English" reads that way with its coverage and order unchanged; on the acceptance PR each code section that has tests shows them in its strip; a `fixture` PR is approved and merged from the dialog at the guide's head; a second, with a pending required check, gets auto-merge, shows "Auto-merge on" on Home and loses it when a commit is pushed while Cicerone runs; and a week-old merged PR's working copy is gone after a fetch while its guide still opens and a question on it is answered.
