@@ -1065,7 +1065,7 @@ describe('generate with tests beside their code', () => {
     const [start, ...rest] = agentCalls(run);
     expect(rest).toEqual([]);
     expect(start && flag(start, '--append-system-prompt')).toContain(
-      'Keep tests beside what they test'
+      "Tests that exercise one section's code belong in that section"
     );
   });
 });
