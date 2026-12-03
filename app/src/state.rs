@@ -27,10 +27,10 @@ use crate::process::{Cicerone, Job};
 use crate::read::{Marks, Writer, read_marks};
 use crate::runs::{Finished, Outcome, Run, RunKind, RunStatus, Runs};
 use crate::schema::{
-    AgentChoice, AgentProvider, AgentSessionProvider, Appearance, ChangeSource, ConfigReport,
-    DraftComment, ErrorCode, Fragment, HomeRow, HomeRowState, LineSpan, LineSpanSide, MergeMethod,
-    MergeOffer, MergeRecord, ReadMark, RefreshPlan, ReviewVerdict, SectionRole, Strategy, Thread,
-    ThreadMessageRole, TidyReportRemovedItemKind, TidyReportUsage,
+    AgentChoice, AgentProvider, AgentSessionProvider, Appearance, ChangeSource, Config,
+    ConfigReport, DraftComment, ErrorCode, Fragment, HomeRow, HomeRowState, LineSpan, LineSpanSide,
+    MergeMethod, MergeOffer, MergeRecord, ReadMark, RefreshPlan, ReviewVerdict, SectionRole,
+    Strategy, Thread, ThreadMessageRole, TidyReportRemovedItemKind, TidyReportUsage,
 };
 use crate::settings::{Group, Patch, Settings, peek_appearance};
 use crate::setup::Setup;
@@ -80,6 +80,7 @@ pub struct AutoCancel<P = Job> {
 #[derive(Default)]
 pub struct SettingsUi {
     pub menu: Option<&'static str>,
+    pub ask_doctor: bool,
     pub provider: Option<AgentProvider>,
     pub usage: Option<TidyReportUsage>,
     pub tidied: Option<usize>,
@@ -321,11 +322,21 @@ impl State {
         changed |= self.settings.loading || self.settings.is_saving();
         if let Some(report) = self.settings.drain() {
             changed = true;
+            let organization = |c: &Config| c.azure.organization.clone();
+            let held = self.home.config.as_ref().map(|r| organization(&r.config));
+            if held.is_some_and(|held| held != organization(&report.config)) {
+                self.settings_ui.ask_doctor = true;
+            }
             // Home's list failed on the file Settings just repaired, so it asks GitHub again now.
             if self.home.config.is_none() {
                 self.home.refresh();
             }
             self.apply_config(report);
+        }
+        // A check already running may have read the file before the change, so a new one waits for it.
+        if self.settings_ui.ask_doctor && !self.setup.checking() {
+            self.settings_ui.ask_doctor = false;
+            self.setup.check(&self.cicerone, &self.waker);
         }
         changed |= self.drain_tidy(tx);
         changed |= self.toasts.poll(now, tx);
@@ -1251,6 +1262,7 @@ impl State {
             return;
         }
         self.settings.show(at, &self.cicerone, &self.waker);
+        self.settings_ui.ask_doctor = true;
     }
 
     pub fn close_settings(&mut self) {
@@ -1275,7 +1287,12 @@ impl State {
             old,
             &report.config,
         );
-        let watched = old.is_some_and(|o| o.watched_repos != report.config.watched_repos);
+        let new = &report.config;
+        let watched = old.is_some_and(|o| {
+            o.watched_repos != new.watched_repos
+                || o.azure.organization != new.azure.organization
+                || o.azure.projects != new.azure.projects
+        });
         let minutes = report.config.new_commit_check_minutes;
         let interval = old.is_some_and(|o| o.new_commit_check_minutes != minutes);
         self.appearance = report.config.appearance;

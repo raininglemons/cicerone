@@ -65,7 +65,11 @@ describe('Config', () => {
 
   it('refuses an Azure organisation that is not a name', () => {
     expect(problems({ azure: { organization: 'https://dev.azure.com/contoso/web' } })).toEqual([
-      { key: 'azure.organization', message: 'is not an Azure DevOps organisation name' }
+      {
+        key: 'azure.organization',
+        message:
+          'https://dev.azure.com/contoso/web is not an organisation; write it as contoso or https://dev.azure.com/contoso'
+      }
     ]);
   });
 

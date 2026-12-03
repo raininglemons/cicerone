@@ -99,7 +99,10 @@ export const AzureConfig = z.strictObject({
     .pipe(
       z
         .string()
-        .regex(/^[a-z0-9][a-z0-9-]{0,49}$/, 'is not an Azure DevOps organisation name')
+        .regex(/^[a-z0-9][a-z0-9-]{0,49}$/, {
+          error: (issue) =>
+            `${String(issue.input)} is not an organisation; write it as contoso or https://dev.azure.com/contoso`
+        })
         .nullable()
     )
     .nullable()

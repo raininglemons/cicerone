@@ -11,9 +11,10 @@ use super::setup::title_font;
 use crate::components::{
     Size, add_row, entries, entry, entry_text, link, problem, setting_button, title_bar,
 };
+use crate::host;
 use crate::merge::METHODS;
 use crate::schema::{
-    AgentChoice, AgentProvider, Appearance, Config, ConfigProblem, MergeMethod,
+    AgentChoice, AgentProvider, Appearance, Config, ConfigProblem, DoctorReport, MergeMethod,
     TidyReportUsageClonesItem,
 };
 use crate::settings::{Fields, Group, Patch, Save};
@@ -46,6 +47,8 @@ const TIDY: [(Option<u64>, &str); 4] = [
 ];
 const INSTRUCTIONS_HELP: &str = "Guidance on wording for guides and answers: tone, length, language. It cannot change what Cicerone checks: every changed line is still shown once and the order is still derived. Guides and answers written from now on use it; a guide already written keeps its voice until you write a new one.";
 const ORDERS_HELP: &str = "An order has a name and a description of how you want to read, such as 'riskiest change first'. The agent turns it into an order for a guide when you first choose it there.";
+const PROJECTS_HELP: &str = "Review requested and Mine are looked for in these projects and in those of your watched Azure repositories.";
+const AZURE_NEEDED: &str = "Needed for Azure DevOps pull requests.";
 const STORAGE_HELP: &str = "A working copy is the checkout the agent reads, and the largest thing Cicerone keeps. Removing it keeps the guide, your ticks, questions and comments; asking a question brings it back.";
 
 pub fn settings(s: &State, k: &Kit, cx: &mut Cx<State>) -> El {
@@ -163,6 +166,7 @@ fn cards(at: &At, layer: &mut Vec<El>) -> El {
         .gap(18.0)
         .child(appearance(at))
         .child(watched(at))
+        .child(azure(at))
         .child(agents(at, layer))
         .child(instructions(at))
         .child(orders(at))
@@ -430,7 +434,7 @@ fn watched(at: &At) -> El {
             let remove = setting_button("Remove", Size::Row, false, k, remove.flatten());
             entry(
                 format!("watched-{i}"),
-                entry_text(repo, k),
+                watched_name(repo, k),
                 vec![remove.key("remove")],
                 k,
             )
@@ -444,7 +448,7 @@ fn watched(at: &At) -> El {
     let typed = !at.s.settings.fields.watched.text.trim().is_empty();
     let input = field(
         &at.s.settings.fields.watched,
-        "owner/repo",
+        "owner/repo, azure:org/project/repo, or an Azure DevOps repository URL",
         None,
         error.is_some(),
         enabled,
@@ -464,6 +468,28 @@ fn watched(at: &At) -> El {
         .child(add_row(vec![input], add, error))
 }
 
+/// A GitHub key reads as stored; an Azure key reads decoded, with the stored key under it.
+fn watched_name(repo: &str, k: &Kit) -> El {
+    if !repo.starts_with("azure:") {
+        return entry_text(repo, k);
+    }
+    col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .py(3.0)
+        .child(entry_text(host::readable(repo), k).key("name"))
+        .child(
+            text(repo)
+                .key("key")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .selectable(true)
+                .single_line()
+                .truncate(),
+        )
+}
+
 fn add_watched(s: &mut State) {
     let repo = s.settings.fields.watched.text.trim().to_owned();
     let Some(config) = draft(s).filter(|_| !repo.is_empty()) else {
@@ -472,6 +498,227 @@ fn add_watched(s: &mut State) {
     let mut list = config.watched_repos.clone();
     list.push(repo);
     save(s, Group::Watched, json!({ "watchedRepos": list }));
+}
+
+fn azure(at: &At) -> El {
+    let k = at.k;
+    let enabled = at.usable(Group::Azure, false);
+    let fields = &at.s.settings.fields;
+    let azure = &at.draft.azure;
+    let saved = azure.organization.as_deref();
+    let changed = fields.organization.text.trim() != saved.unwrap_or_default();
+    let org_error = at.problem_where(Group::Azure, "organization-error", |key| {
+        key == "azure.organization"
+    });
+    let org_field = field(
+        &fields.organization,
+        "contoso, or https://dev.azure.com/contoso",
+        None,
+        org_error.is_some(),
+        enabled,
+        k,
+    )
+    .on_edit(|s: &mut State| &mut s.settings.fields.organization)
+    .on_submit(|s: &mut State, _| save_organization(s))
+    .build(&theme::controls(k))
+    .outlined(k)
+    .key("organization")
+    .grow(1.0)
+    .min_w(0.0);
+    let save_org = (enabled && changed).then(|| press(|s, _| save_organization(s)));
+    let save_org =
+        setting_button("Save", Size::Field, true, k, save_org.flatten()).key("organization-save");
+    let organisation = labelled("Organisation", k)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(org_field)
+                .child(save_org),
+        )
+        .children(org_error)
+        .children(saved.map(|_| sign_in_line(sign_in(at.s.setup.report.as_ref()), k)));
+
+    let rows: Vec<El> = azure
+        .projects
+        .iter()
+        .enumerate()
+        .map(|(i, project)| {
+            let remove = enabled.then(|| {
+                press(move |s, _| {
+                    let Some(config) = draft(s) else { return };
+                    let mut projects = project_names(config);
+                    projects.remove(i);
+                    let organization = config.azure.organization.clone();
+                    save_azure(s, organization, projects);
+                })
+            });
+            let remove = setting_button("Remove", Size::Row, false, k, remove.flatten());
+            let name = entry_text(project.as_str(), k);
+            entry(format!("project-{i}"), name, vec![remove.key("remove")], k)
+        })
+        .collect();
+    let typed = !fields.project.text.trim().is_empty();
+    let projects_error = at.problem_where(Group::Azure, "projects-error", |key| {
+        key != "azure.organization"
+    });
+    let input = field(
+        &fields.project,
+        "Project name",
+        None,
+        projects_error.is_some(),
+        enabled,
+        k,
+    )
+    .on_edit(|s: &mut State| &mut s.settings.fields.project)
+    .on_submit(|s: &mut State, _| add_project(s))
+    .build(&theme::controls(k))
+    .outlined(k)
+    .key("project")
+    .grow(1.0)
+    .min_w(0.0);
+    let add = (enabled && typed).then(|| press(|s, _| add_project(s)));
+    let add = setting_button("Add", Size::Field, false, k, add.flatten()).key("project-add");
+    let watched_here = |org: &str| {
+        let prefix = format!("azure:{org}/");
+        at.draft
+            .watched_repos
+            .iter()
+            .any(|r| r.starts_with(&prefix))
+    };
+    let nowhere = saved.is_some_and(|org| azure.projects.is_empty() && !watched_here(org));
+    let nowhere = nowhere.then(|| {
+        text("No project to look in yet.")
+            .key("no-project")
+            .font(k.ty.text_small)
+            .color(k.c.warning.fg)
+    });
+    let projects = labelled("Projects", k)
+        .children((!rows.is_empty()).then(|| entries(rows, None, k).key("projects")))
+        .child(add_row(vec![input], add, projects_error))
+        .children(nowhere)
+        .child(helper(PROJECTS_HELP, k));
+    card(Group::Azure, "azure", "Azure DevOps", k).child(
+        col()
+            .key("azure")
+            .w_full()
+            .gap(14.0)
+            .child(organisation)
+            .child(projects),
+    )
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SignIn {
+    NotChecked,
+    SignedIn(Option<String>),
+    Needs(&'static str),
+}
+
+/// Doctor's `az` and `az-devops` rows, found by name: a report without them was not asked about Azure.
+fn sign_in(report: Option<&DoctorReport>) -> SignIn {
+    let row = |name: &str| {
+        let tools = report.map(|r| r.tools.iter()).into_iter().flatten();
+        let mut named = tools.filter(|t| t.name.to_string() == name);
+        named
+            .next()
+            .map(|t| (t.installed, t.signed_in, t.account.clone()))
+    };
+    sign_in_of(row("az").map(|(installed, ..)| installed), row("az-devops"))
+}
+
+fn sign_in_of(az: Option<bool>, devops: Option<(bool, Option<bool>, Option<String>)>) -> SignIn {
+    let Some((extension, signed_in, account)) = devops else {
+        return SignIn::NotChecked;
+    };
+    match (az, extension, signed_in) {
+        (Some(false), _, _) => SignIn::Needs("Not installed."),
+        (_, false, _) => SignIn::Needs("Extension not installed."),
+        (_, true, Some(true)) => SignIn::SignedIn(account),
+        (_, true, Some(false)) => SignIn::Needs("Installed, not signed in."),
+        (_, true, None) => SignIn::Needs("Sign-in could not be read."),
+    }
+}
+
+fn sign_in_line(state: SignIn, k: &Kit) -> El {
+    let x = theme::extra(k);
+    let (dot, words, ink, setup) = match state {
+        SignIn::NotChecked => (
+            x.idle,
+            "Sign-in not checked yet.".to_owned(),
+            k.c.text_muted,
+            false,
+        ),
+        SignIn::SignedIn(Some(account)) => (
+            x.done,
+            format!("Signed in as {account}"),
+            k.c.text_muted,
+            false,
+        ),
+        SignIn::SignedIn(None) => (x.done, "Signed in".to_owned(), k.c.text_muted, false),
+        SignIn::Needs(status) => (
+            x.attention,
+            format!("{status} {AZURE_NEEDED}"),
+            k.c.warning.fg,
+            true,
+        ),
+    };
+    let open =
+        setup.then(|| link("Open setup", k, |s: &mut State, _| s.open_setup()).key("open-setup"));
+    row()
+        .key("sign-in")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(el().size(8.0, 8.0).radius(4.0).fill(c(dot)).a11y_hidden())
+        .child(
+            text(words)
+                .font(k.ty.text_small)
+                .color(ink)
+                .wrap()
+                .shrink()
+                .min_w(0.0),
+        )
+        .children(open)
+}
+
+fn project_names(config: &Config) -> Vec<String> {
+    let projects = config.azure.projects.iter();
+    projects.map(|p| p.as_str().to_owned()).collect()
+}
+
+fn save_azure(s: &mut State, organization: Option<String>, projects: Vec<String>) {
+    let patch = json!({ "azure": { "organization": organization, "projects": projects } });
+    save(s, Group::Azure, patch);
+}
+
+fn save_organization(s: &mut State) {
+    let Some(config) = draft(s) else { return };
+    let typed = s.settings.fields.organization.text.trim().to_owned();
+    if typed == config.azure.organization.as_deref().unwrap_or_default() {
+        return;
+    }
+    let projects = project_names(config);
+    save_azure(s, (!typed.is_empty()).then_some(typed), projects);
+}
+
+fn add_project(s: &mut State) {
+    let Some(config) = draft(s) else { return };
+    let name = s.settings.fields.project.text.trim().to_owned();
+    let mut projects = project_names(config);
+    let organization = config.azure.organization.clone();
+    if projects
+        .iter()
+        .any(|p| p.to_lowercase() == name.to_lowercase())
+    {
+        s.settings.fields.project.clear();
+        return;
+    }
+    if !name.is_empty() {
+        projects.push(name);
+        save_azure(s, organization, projects);
+    }
 }
 
 fn agent_label(provider: AgentProvider, model: Option<&str>) -> String {
@@ -1451,7 +1698,18 @@ pub fn settle_fields(
             edit.replace_text(after);
         }
     }
+    let organization = |c: &Config| c.azure.organization.clone().unwrap_or_default();
+    let typed = fields.organization.text.trim();
+    let untouched = old.is_none_or(|o| typed == organization(o));
+    // An accepted organisation comes back as the core reduced it, which replaces what was pasted.
+    let moved = old.is_some_and(|o| o.azure.organization != new.azure.organization);
+    if (untouched || moved) && fields.organization.text != organization(new) {
+        fields.organization.replace_text(organization(new));
+    }
     let Some(old) = old else { return };
+    if new.azure.projects.len() > old.azure.projects.len() {
+        fields.project.clear();
+    }
     if new.agent_choices.len() > old.agent_choices.len() {
         fields.model.clear();
     }
@@ -1518,6 +1776,46 @@ mod tests {
             "tidy": { "afterDays": 7 }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn the_sign_in_line_reads_doctors_azure_rows() {
+        let devops = |installed, signed_in, account: Option<&str>| {
+            Some((installed, signed_in, account.map(str::to_owned)))
+        };
+        let ada = Some("Ada Lovelace".to_owned());
+        let cases = [
+            (None, None, SignIn::NotChecked),
+            (
+                Some(false),
+                devops(false, None, None),
+                SignIn::Needs("Not installed."),
+            ),
+            (
+                Some(true),
+                devops(false, None, None),
+                SignIn::Needs("Extension not installed."),
+            ),
+            (
+                Some(true),
+                devops(true, Some(false), None),
+                SignIn::Needs("Installed, not signed in."),
+            ),
+            (
+                Some(true),
+                devops(true, None, None),
+                SignIn::Needs("Sign-in could not be read."),
+            ),
+            (
+                Some(true),
+                devops(true, Some(true), Some("Ada Lovelace")),
+                SignIn::SignedIn(ada),
+            ),
+        ];
+        for (az, devops, line) in cases {
+            assert_eq!(sign_in_of(az, devops.clone()), line, "{az:?} {devops:?}");
+        }
+        assert_eq!(sign_in(None), SignIn::NotChecked);
     }
 
     #[test]

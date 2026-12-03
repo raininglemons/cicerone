@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::home::{PR7, wait_for_rows};
 use crate::support::{
     Call, HomeFixture, Rt, Tick, choose, every_text, holds, home_fixture, is_disabled, is_shown,
-    open_section, press_cmd, quit, row_action, row_ids, tap, text, tick, type_text, wait_for,
+    open_section, press_cmd, quit, rect, row_action, row_ids, tap, text, tick, type_text, wait_for,
     wait_shown, wait_text, with_state,
 };
 use crate::update::{SYNC, open_pr7, pushed_since_the_cache};
@@ -197,6 +197,119 @@ fn a_refused_repo_says_why_and_keeps_the_text() {
     let kept = with_state(&mut rt, |s| s.settings.fields.watched.text.clone());
     assert_eq!(kept, "gitlab:a/b");
     assert_eq!(fs::read(home.home.join("config.json")).unwrap(), before);
+}
+
+const AZURE_KEY: &str = "azure:contoso/haystack%20%28web%29/web";
+
+fn doctors(home: &HomeFixture) -> usize {
+    home.cicerone_runs("doctor").len()
+}
+
+#[test]
+fn the_azure_card_saves_the_organisation_then_a_project() {
+    let home = home_fixture("the_azure_card_saves_the_organisation", "home");
+    let mut rt = open_from_home(&home);
+    let card_order = ["card-watched", "card-azure", "card-agents"].map(|c| rect(&rt, c)[1]);
+    assert!(card_order.is_sorted(), "after Watched: {card_order:?}");
+    assert!(!is_shown(&rt, "azure/sign-in"), "no organisation, no line");
+    assert!(!is_shown(&rt, "azure/no-project"));
+    assert!(is_disabled(&rt, "azure/organization-save"));
+    wait_for(&mut rt, "the doctor Settings asks for", |_| {
+        doctors(&home) >= 2
+    });
+    let asked = doctors(&home);
+
+    type_into(&mut rt, "azure/organization", "contoso");
+    tap(&mut rt, "azure/organization-save");
+    wait_config(&mut rt, &home, "the organisation in config.json", |c| {
+        c["azure"] == json!({ "organization": "contoso", "projects": [] })
+    });
+    wait_for(&mut rt, "doctor asked again", |_| doctors(&home) > asked);
+    wait_text(&mut rt, "azure/sign-in", "Sign-in not checked yet.");
+    assert_eq!(text(&rt, "azure/no-project"), "No project to look in yet.");
+
+    type_into(&mut rt, "azure/project", "Haystack (Web)");
+    tap(&mut rt, "azure/project-add");
+    wait_config(&mut rt, &home, "the project in config.json", |c| {
+        c["azure"] == json!({ "organization": "contoso", "projects": ["Haystack (Web)"] })
+    });
+    wait_text(&mut rt, "azure/projects/project-0", "Haystack (Web)");
+    assert!(!is_shown(&rt, "azure/no-project"));
+    let typed = with_state(&mut rt, |s| s.settings.fields.project.text.clone());
+    assert_eq!(typed, "", "the field is cleared once saved");
+
+    tap(&mut rt, "azure/projects/project-0/remove");
+    wait_config(&mut rt, &home, "no project in config.json", |c| {
+        c["azure"]["projects"] == json!([])
+    });
+    wait_shown(&mut rt, "azure/no-project");
+    assert_eq!(home.config()["azure"]["organization"], "contoso");
+}
+
+#[test]
+fn a_refused_organisation_keeps_the_text_and_a_pasted_one_is_reduced() {
+    let home = home_fixture("a_refused_organisation_keeps_the_text", "home");
+    let mut rt = open_from_home(&home);
+    let typed = |rt: &mut Rt| with_state(rt, |s| s.settings.fields.organization.text.clone());
+    type_into(&mut rt, "azure/organization", "contoso.visualstudio.com");
+    tap(&mut rt, "azure/organization-save");
+    wait_shown(&mut rt, "azure/organization-error");
+    idle_save(&mut rt);
+
+    let error = text(&rt, "azure/organization-error");
+    let refusal = "contoso.visualstudio.com is not an organisation; write it as contoso or https://dev.azure.com/contoso";
+    assert_eq!(error, refusal);
+    assert_eq!(typed(&mut rt), "contoso.visualstudio.com");
+    assert_eq!(home.config()["azure"]["organization"], Value::Null);
+    assert!(!is_shown(&rt, "azure/sign-in"));
+
+    with_state(&mut rt, |s| {
+        let field = &mut s.settings.fields.organization;
+        field.replace_text("https://dev.azure.com/Contoso");
+    });
+    tap(&mut rt, "azure/organization-save");
+    wait_config(&mut rt, &home, "the reduced organisation", |c| {
+        c["azure"]["organization"] == "contoso"
+    });
+    wait_for(&mut rt, "the field to show it", |rt| typed(rt) == "contoso");
+    assert!(!is_shown(&rt, "azure/organization-error"));
+    assert!(is_disabled(&rt, "azure/organization-save"));
+}
+
+#[test]
+fn an_azure_repository_url_is_watched_under_its_readable_name() {
+    let home = home_fixture("an_azure_repository_url_is_watched", "home");
+    home.edit_config(|c| c["azure"] = json!({ "organization": "contoso", "projects": [] }));
+    let mut rt = open_from_home(&home);
+    wait_shown(&mut rt, "azure/no-project");
+
+    let url = "https://dev.azure.com/Contoso/Haystack%20(Web)/_git/Web";
+    type_into(&mut rt, "watched-input", url);
+    tap(&mut rt, "watched-add");
+    wait_config(&mut rt, &home, "the key in config.json", |c| {
+        c["watchedRepos"][2] == AZURE_KEY
+    });
+    wait_text(&mut rt, "watched-2/name", "haystack (web)/web");
+    assert_eq!(text(&rt, "watched-2/key"), AZURE_KEY);
+    assert!(holds(
+        &text(&rt, "watched-0"),
+        "github:raininglemons/cicerone"
+    ));
+    assert!(
+        !is_shown(&rt, "watched-0/key"),
+        "a GitHub key reads as stored"
+    );
+    assert!(
+        !is_shown(&rt, "azure/no-project"),
+        "a watched repository of the organisation names its project"
+    );
+
+    type_into(&mut rt, "watched-input", "https://gitlab.com/acme/web");
+    tap(&mut rt, "watched-add");
+    wait_shown(&mut rt, "watched-error");
+    idle_save(&mut rt);
+    let forms = "write it as owner/repo, github:owner/repo or azure:org/project/repo";
+    assert!(holds(&text(&rt, "watched-error"), forms));
 }
 
 #[test]

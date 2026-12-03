@@ -16,6 +16,7 @@ use crate::schema::{Appearance, Config, ConfigLimits, ConfigProblem, ConfigRepor
 pub enum Group {
     Appearance,
     Watched,
+    Azure,
     Agents,
     Instructions,
     Orders,
@@ -43,6 +44,8 @@ pub enum Save<P = Job> {
 #[derive(Default)]
 pub struct Fields {
     pub watched: TextEdit,
+    pub organization: TextEdit,
+    pub project: TextEdit,
     pub model: TextEdit,
     pub effort: TextEdit,
     pub instructions: TextEdit,
