@@ -4,6 +4,8 @@ import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSet } from '../schema/ChangeSet.js';
 import type { AgentConfig } from '../schema/Config.js';
 import { RepoHost } from '../schema/RepoRef.js';
+import type { Ticket } from '../schema/Ticket.js';
+import { TicketSourceKind } from '../schema/Ticket.js';
 import { inputHash } from './inputHash.js';
 
 const changeSet: ChangeSet = {
@@ -37,6 +39,24 @@ describe('inputHash', () => {
 
   it('ignores the base side moving under an unchanged diff', () => {
     expect(inputHash({ ...changeSet, baseSha: 'c'.repeat(40) }, null, agent, '', 1)).toBe(base);
+  });
+
+  it("ignores the ticket's link but not its text", () => {
+    const ticket: Ticket = {
+      source: TicketSourceKind.JIRA,
+      key: 'HAY-318',
+      url: 'https://example.atlassian.net/browse/HAY-318',
+      title: 'Share one connection per process',
+      body: 'Every client opens its own socket today.',
+      criteria: [],
+      fields: [],
+      comments: [],
+      omitted: null
+    };
+    const linked = inputHash(changeSet, ticket, agent, '', 6);
+
+    expect(inputHash(changeSet, { ...ticket, url: null }, agent, '', 6)).toBe(linked);
+    expect(inputHash(changeSet, { ...ticket, body: 'Changed.' }, agent, '', 6)).not.toBe(linked);
   });
 
   it('changes with the head', () => {

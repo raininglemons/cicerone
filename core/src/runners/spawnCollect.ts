@@ -7,6 +7,8 @@ import { signal, track } from './children.js';
 
 export type Collected = { exitCode: number; stdout: string; stderr: string };
 
+export class TimedOut extends CiceroneError {}
+
 export function spawnCollect(
   cmd: string,
   args: string[],
@@ -55,7 +57,7 @@ export function spawnCollect(
       clearTimeout(timer);
       if (isTimedOut) {
         reject(
-          new CiceroneError(
+          new TimedOut(
             ErrorCode.EXTERNAL,
             `${cmd} ${args[0] ?? ''} did not finish within ${timeoutMs}ms; check the network and run again`
           )

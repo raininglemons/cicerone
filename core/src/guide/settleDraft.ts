@@ -70,7 +70,10 @@ function settleTicketCheck(
     if (text !== undefined) {
       return [{ ...check, criterion: text, quote: null, evidence }];
     }
-    if (quoted !== null && !quoteInTicket(check.quote, quoted)) {
+    if (quoted === null) {
+      return [{ ...check, quote: null, evidence }];
+    }
+    if (!quoteInTicket(check.quote, quoted)) {
       unquoted.push(id);
       return [{ ...check, quote: null, evidence }];
     }

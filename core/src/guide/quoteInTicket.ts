@@ -3,11 +3,15 @@ import { UNSPACED } from './unspacedScript.js';
 
 const MIN_WORDS = 3;
 const MIN_CHARS = 15;
+const MIN_UNSPACED_CHARS = 6;
 
 const BREAK = /<br\s*\/?>/g;
+const AUTOLINK = /<(https?:\/\/[^\s<>]+)>/g;
 const LIST_MARKER = /^([^\S\n]*)(?:[-*+]|\d+[.)])[^\S\n]+(?:\[[ x]\][^\S\n]+)?/gm;
 const LINK = /!?\[([^\]\n]*)\]\([^)\n]*\)/g;
-const CODE_OR_BAR = /[`|]/g;
+const BACKTICK = /`/g;
+const BAR = /\|/g;
+const LETTER = /\p{L}/gu;
 const SEPARATORS = /(?:(?!(?<=\p{Nd})[.,]\p{Nd})[\p{Z}\p{C}\p{P}])+/gu;
 
 function normalize(text: string): string {
@@ -15,15 +19,20 @@ function normalize(text: string): string {
     .normalize('NFKC')
     .toLowerCase()
     .replace(BREAK, '\n')
+    .replace(AUTOLINK, '$1')
     .replace(LIST_MARKER, '$1')
     .replace(LINK, '$1')
-    .replace(CODE_OR_BAR, ' ')
+    .replace(BACKTICK, '')
+    .replace(BAR, ' ')
     .replace(SEPARATORS, ' ')
     .trim();
 }
 
 function isLongEnough(normal: string): boolean {
-  return normal.split(' ').length >= MIN_WORDS || [...normal].length >= MIN_CHARS;
+  const letters = normal.match(LETTER) ?? [];
+  const isUnspaced = letters.length > 0 && letters.every((letter) => UNSPACED.test(letter));
+  const minChars = isUnspaced ? MIN_UNSPACED_CHARS : MIN_CHARS;
+  return normal.split(' ').length >= MIN_WORDS || [...normal].length >= minChars;
 }
 
 function sitsIn(part: string, normal: string): boolean {

@@ -102,7 +102,7 @@ cicerone refresh <guide> [--plan | --no-agent] [--events] [--lifeline]
 
 Step 5 writes `plan.json` before the lock. `change.json` and `ticket.json` are written before the lock only by `--plan`, and only when the head has no `change.json` yet, since a `generate` holding the lock may be writing that head with a ticket of its own; an update writes them under the lock, after checking again that its guide is still the latest (a `generate` may have written the new head's guide while it gathered).
 
-The guide written has the old guide's `session` unchanged (same id, same worktree), `changeHead` the new head, `update` set (§7) and an `inputHash` computed as `generate` would for this head from `guide.requested` (§7), so a later `generate` without `--force` finds it and does not start over.
+The guide written has the old guide's `session` unchanged (same id, same worktree), `changeHead` the new head, `update` set (§7) and an `inputHash` computed from `guide.requested` (§7) and the prompt version the guide keeps (architecture §7, "When the rule is on"). For a guide at the current prompt version that is what `generate` would compute for this head, so a later `generate` without `--force` finds it and does not start over; a guide below version 6 keeps its own version, so a later plain `generate` at that head writes a new guide under the current prompt.
 
 A failure or a cancel after step 8 leaves the worktree at the new head with no guide there. `latest.json` still names the old guide, and the next `ask` on it moves the worktree back (§5). The session then holds a refresh turn that led to nothing; the next refresh sends the whole prompt again, so it does not depend on it.
 

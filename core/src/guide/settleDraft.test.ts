@@ -257,7 +257,7 @@ describe('settleDraft', () => {
       expect(unquoted).toEqual(['ac-2', 'ac-3']);
     });
 
-    it('touches no quote with the rule off or without a ticket', () => {
+    it('keeps no unchecked quote and flags nothing with the rule off or without a ticket', () => {
       for (const [against, quotes] of [
         [unlisted, false],
         [null, true]
@@ -268,7 +268,7 @@ describe('settleDraft', () => {
           quotes
         );
 
-        expect(settled.ticketCheck).toEqual(checks);
+        expect(settled.ticketCheck).toEqual(checks.map((c) => quoted(c.criterionId, null)));
         expect(unquoted).toEqual([]);
       }
     });

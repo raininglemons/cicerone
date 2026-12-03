@@ -1,4 +1,6 @@
 import { CiceroneError } from '../../errors/CiceroneError.js';
+import { runAcli } from '../../runners/runAcli.js';
+import type { AcliRunner } from '../../runners/runAcli.js';
 import { ErrorCode } from '../../schema/Event.js';
 import type { Ticket } from '../../schema/Ticket.js';
 import { TicketSourceKind } from '../../schema/Ticket.js';
@@ -7,12 +9,12 @@ import type { TicketHints, TicketSource } from '../TicketSource.js';
 import { jiraSite } from './jiraSite.js';
 import { renderWorkItem } from './renderWorkItem.js';
 import type { WorkItem } from './viewWorkItem.js';
-import { viewWorkItem, WorkItemNotViewed } from './viewWorkItem.js';
+import { acliTimedOut, viewWorkItem, WorkItemNotViewed } from './viewWorkItem.js';
 
 const KEY = /^[A-Za-z][A-Za-z0-9]{1,9}-\d+$/;
 const KEY_IN_TEXT = /(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]{1,9}-\d+(?![A-Za-z0-9])/;
 
-export function jiraTicketSource(): TicketSource {
+export function jiraTicketSource(run: AcliRunner = runAcli): TicketSource {
   return {
     kind: TicketSourceKind.JIRA,
 
@@ -29,14 +31,14 @@ export function jiraTicketSource(): TicketSource {
     async fetch(key: string): Promise<Ticket> {
       let item: WorkItem;
       try {
-        item = await viewWorkItem(key);
+        item = await viewWorkItem(key, run);
       } catch (error) {
         if (error instanceof WorkItemNotViewed) {
-          throw await whyNotViewed(key, error.stderr);
+          throw await whyNotViewed(key, error.stderr, run);
         }
         throw error;
       }
-      const { site } = await jiraSite();
+      const { site } = await jiraSite(run);
       return capTicket({
         source: TicketSourceKind.JIRA,
         key: item.key,
@@ -50,8 +52,11 @@ export function jiraTicketSource(): TicketSource {
 }
 
 // acli prints the same error for a signed-out view and a missing key, so auth status tells them apart.
-async function whyNotViewed(key: string, stderr: string): Promise<CiceroneError> {
-  const { signedIn, site } = await jiraSite();
+async function whyNotViewed(key: string, stderr: string, run: AcliRunner): Promise<CiceroneError> {
+  const { timedOut, signedIn, site } = await jiraSite(run);
+  if (timedOut) {
+    return acliTimedOut(key);
+  }
   if (!signedIn) {
     return new CiceroneError(
       ErrorCode.PREREQUISITE,

@@ -1,11 +1,13 @@
 import { CiceroneError } from '../../errors/CiceroneError.js';
-import { runAcli } from '../../runners/runAcli.js';
+import type { AcliRunner } from '../../runners/runAcli.js';
 
 const SIGNED_IN = '✓ Authenticated';
 const SITE = 'Site:';
 
-export async function jiraSite(): Promise<{ signedIn: boolean; site: string | null }> {
-  const said = await runAcli(['jira', 'auth', 'status']).catch((error: unknown) => {
+type JiraSite = { timedOut: boolean; signedIn: boolean; site: string | null };
+
+export async function jiraSite(run: AcliRunner): Promise<JiraSite> {
+  const said = await run(['jira', 'auth', 'status']).catch((error: unknown) => {
     if (error instanceof CiceroneError) {
       return null;
     }
@@ -13,11 +15,11 @@ export async function jiraSite(): Promise<{ signedIn: boolean; site: string | nu
   });
   const lines = said?.stdout.split('\n').map((line) => line.trim()) ?? [];
   if (said?.exitCode !== 0 || !lines.includes(SIGNED_IN)) {
-    return { signedIn: false, site: null };
+    return { timedOut: said?.timedOut ?? false, signedIn: false, site: null };
   }
   const site = lines
     .find((line) => line.startsWith(SITE))
     ?.slice(SITE.length)
     .trim();
-  return { signedIn: true, site: site || null };
+  return { timedOut: false, signedIn: true, site: site || null };
 }

@@ -1,5 +1,5 @@
 import { UNSPACED } from '../../guide/unspacedScript.js';
-import type { TicketComment, TicketField } from '../../schema/Ticket.js';
+import type { Ticket, TicketComment } from '../../schema/Ticket.js';
 import { adfToMarkdown } from './adfToMarkdown.js';
 
 const OWN_FIELDS = ['parent', 'labels', 'environment'] as const;
@@ -8,7 +8,7 @@ const WORDS = /\p{L}{2,}\s+\p{L}{2,}/u;
 const UNSPACED_RUN = new RegExp(`(?:${UNSPACED.source}){4}`, 'u');
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-type Rendered = { title: string; body: string; fields: TicketField[]; comments: TicketComment[] };
+type Rendered = Pick<Ticket, 'title' | 'body' | 'fields' | 'comments'>;
 type Fields = Record<string, unknown>;
 
 export function renderWorkItem(fields: Fields): Rendered {

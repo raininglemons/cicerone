@@ -133,7 +133,12 @@ const doc = node(
   ),
   p(t('See '), leaf('mediaInline', { alt: 'notes.txt', id: 'media-id-4' })),
   node('panel', { panelType: 'info' }, p(t('Inside a panel'))),
-  node('expand', { title: 'More' }, node('nestedExpand', {}, p(t('Hidden detail')))),
+  node(
+    'expand',
+    { title: 'Acceptance criteria' },
+    node('nestedExpand', { title: 'Edge cases' }, p(t('Hidden detail')))
+  ),
+  node('expand', { title: '  ' }, p(t('Untitled detail'))),
   { type: 'placeholder', text: 'Type here' },
   leaf('extension', { extensionKey: 'macro' }),
   42,
@@ -164,7 +169,10 @@ const markdown = [
   '[attachment] [attachment: trace.log]',
   'See [attachment: notes.txt]',
   'Inside a panel',
+  'Acceptance criteria',
+  'Edge cases',
   'Hidden detail',
+  'Untitled detail',
   'Type here'
 ].join('\n\n');
 

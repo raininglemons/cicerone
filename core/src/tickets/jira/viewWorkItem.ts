@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CiceroneError } from '../../errors/CiceroneError.js';
-import { runAcli } from '../../runners/runAcli.js';
+import { ACLI_TIMEOUT_S } from '../../runners/runAcli.js';
+import type { AcliRunner } from '../../runners/runAcli.js';
 import { ErrorCode } from '../../schema/Event.js';
 
 const WorkItem = z.object({ key: z.string(), fields: z.record(z.string(), z.unknown()) });
@@ -15,8 +16,15 @@ export class WorkItemNotViewed extends CiceroneError {
   }
 }
 
-export async function viewWorkItem(key: string): Promise<WorkItem> {
-  const { exitCode, stdout, stderr } = await runAcli([
+export function acliTimedOut(key: string): CiceroneError {
+  return new CiceroneError(
+    ErrorCode.EXTERNAL,
+    `acli jira did not answer within ${ACLI_TIMEOUT_S} s for ${key}`
+  );
+}
+
+export async function viewWorkItem(key: string, run: AcliRunner): Promise<WorkItem> {
+  const { exitCode, stdout, stderr, timedOut } = await run([
     'jira',
     'workitem',
     'view',
@@ -25,6 +33,9 @@ export async function viewWorkItem(key: string): Promise<WorkItem> {
     '--fields',
     '*all'
   ]);
+  if (timedOut) {
+    throw acliTimedOut(key);
+  }
   if (exitCode !== 0) {
     throw new WorkItemNotViewed(key, stderr);
   }

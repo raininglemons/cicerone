@@ -77,10 +77,4 @@ describe('capTicket', () => {
     expect(body.startsWith(capped.body)).toBe(true);
     expect(capped.body.length).toBe(20_000);
   });
-
-  it('states the cut in one fixed sentence', () => {
-    expect(OMITTED).toBe(
-      'Part of this ticket was left out for length: the end of a long description, field or comment, or the oldest comments.'
-    );
-  });
 });

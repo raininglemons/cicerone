@@ -77,7 +77,7 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `runners/spawnLines.ts`   | `spawnLines(cmd, args, { cwd, stdin }): { lines: AsyncIterable<string>; exit: Promise<{ exitCode, stderr }> }`                                                |
 | `runners/runGit.ts`       | `runGit(args, { cwd }): Promise<string>` — throws `EXTERNAL` on non-zero, `PREREQUISITE` when git is missing                                                  |
 | `runners/runGh.ts`        | `runGh(args, { cwd?, stdin? }): Promise<string>` — maps "gh auth login" stderr to `PREREQUISITE`                                                              |
-| `runners/runAcli.ts`      | `runAcli(args): Promise<{ exitCode, stdout, stderr }>` — returns the failure; the Jira source decides what it means (§7)                                      |
+| `runners/runAcli.ts`      | `runAcli(args): Promise<{ exitCode, stdout, stderr, timedOut }>` — returns the failure; the Jira source decides what it means (§7)                            |
 | `runners/runClaude.ts`    | `runClaude(args, { cwd, stdin })` — `spawnLines` on `claude`                                                                                                  |
 | `runners/runCodex.ts`     | `runCodex(args, { cwd, stdin })` — `spawnLines` on `codex`                                                                                                    |
 | `runners/ghRefusal.ts`    | `ghRefusal(stderr)` — GitHub's own words from a refused `gh api` call, without gh's prefixes or the command line; used by `submit` and `merge` (M7)           |
@@ -159,9 +159,9 @@ One directory per ownership boundary. A directory imports from `schema/`, `error
 | `parseCriteria.ts`             | `parseCriteria(markdown): Criterion[]`                                                                       | new    |
 | `github/githubTicketSource.ts` | `githubTicketSource(repo): TicketSource`                                                                     | new    |
 | `capTicket.ts`                 | `capTicket(ticket): Ticket` — the size cap of §7 (M2c)                                                       | new    |
-| `jira/jiraTicketSource.ts`     | `jiraTicketSource(): TicketSource` (M2c)                                                                     | new    |
+| `jira/jiraTicketSource.ts`     | `jiraTicketSource(run = runAcli): TicketSource` (M2c)                                                        | new    |
 | `jira/viewWorkItem.ts`         | `viewWorkItem(key): Promise<WorkItem>` — the acli call (M2c)                                                 | new    |
-| `jira/jiraSite.ts`             | `jiraSite(): Promise<{ signedIn: boolean, site: string \| null }>` — what `acli jira auth status` says (M2c) | new    |
+| `jira/jiraSite.ts`             | `jiraSite(run): Promise<{ timedOut, signedIn, site }>` — what `acli jira auth status` says, timed out or not | new    |
 | `jira/renderWorkItem.ts`       | `renderWorkItem(fields): { title, body, fields, comments }` — which fields are kept, pure (M2c)              | new    |
 | `jira/adfToMarkdown.ts`        | `adfToMarkdown(doc: unknown): string` — pure (M2c)                                                           | new    |
 
@@ -781,9 +781,9 @@ The first M2c plan read the description plus one configured criteria field. The 
 
 #### The calls
 
-1. `viewWorkItem(key)`: `acli jira workitem view <KEY> --json --fields *all`, as an argument array, so `*all` is one argument and no shell sees it. One call per ticket, never repeated; comments come in `fields.comment`. Each acli call gets 30 seconds (`runAcli` passes `timeoutMs`); a call that runs out counts as a failed call: `runAcli` turns it, like any `EXTERNAL` failure to run, into exit 1 with the runner's sentence ("acli jira did not finish within 30000ms; …") as its stderr, so a view that runs out goes through step 5 and an `auth status` that runs out reads as not signed in. The child's stdin is ignored and its stdout is a pipe, which is how the call was seen to work on the owner's Mac.
+1. `viewWorkItem(key)`: `acli jira workitem view <KEY> --json --fields *all`, as an argument array, so `*all` is one argument and no shell sees it. One call per ticket, never repeated; comments come in `fields.comment`. Each acli call gets 30 seconds (`runAcli` passes `timeoutMs`). A call that runs out is its own outcome: `runAcli` returns it with `timedOut` set (`spawnCollect` rejects with `TimedOut`), and the fetch fails with `EXTERNAL` "acli jira did not answer within 30 s for <KEY>", a `ticket-unavailable` warning for a detected key and exit 4 for `--ticket`. A view that runs out asks no `auth status`; an `auth status` that runs out after a failed view gives the same error, never "not signed in". The child's stdin is ignored and its stdout is a pipe, which is how the call was seen to work on the owner's Mac.
 2. Exit 0: the reply is parsed as JSON with a loose Zod schema, `WorkItem = { key: string, fields: Record<string, unknown> }`. Anything else is `EXTERNAL`: "acli printed no work item for <KEY>".
-3. `jiraSite()`: `acli jira auth status`, once per ticket, whether the view worked or not (not after an exit 0 whose reply is no work item: that `EXTERNAL` needs no site). Signed in, it prints on stdout (seen on the owner's Mac, 2026-12-03):
+3. `jiraSite()`: `acli jira auth status`, once per ticket, whether the view worked or not (not after an exit 0 whose reply is no work item, nor after a view that ran out: those `EXTERNAL`s need no site). Signed in, it prints on stdout (seen on the owner's Mac, 2026-12-03):
 
    ```
    ✓ Authenticated
@@ -792,7 +792,7 @@ The first M2c plan read the description plus one configured criteria field. The 
      Authentication Type: oauth
    ```
 
-   `signedIn` is exit 0 with a line reading `✓ Authenticated`; `site` is the trimmed value of the `Site:` line, or null without one. No other line is read: the `Email:` line is never parsed, stored or logged. A timeout or a missing binary is not signed in.
+   `signedIn` is exit 0 with a line reading `✓ Authenticated`; `site` is the trimmed value of the `Site:` line, or null without one. No other line is read: the `Email:` line is never parsed, stored or logged. A missing binary is not signed in; a call that runs out is `timedOut`, and neither signed in nor out.
 
 4. **After a view that worked,** `Ticket.url` is `https://<site>/browse/<KEY>`, or null when `site` is null; the run goes on either way, and the header then shows the key without a link.
 5. **After a view that failed,** the same call says why, because acli's own answer cannot: signed out, it prints `✗ Error: failed to fetch work item details` on stderr and exits 1 for a key that exists, for one that does not and for a project that does not, alike (owner's Mac, 2026-12-03). There is no retry: the "intermittent" failure the first plan retried was a signed-out acli.
@@ -859,7 +859,8 @@ A field whose text comes out empty is left out. The field's `id` is the key acli
 | `emoji`                                             | `attrs.text`, else `attrs.shortName`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `status`, `date`                                    | `[text]` from `attrs.text`, as typed; the day, `YYYY-MM-DD`, from `attrs.timestamp`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `mediaSingle`, `mediaGroup`, `mediaInline`, `media` | One marker per `media` node: `[image: alt]` inside a `mediaSingle`, `[attachment: alt]` elsewhere, and `[image]` or `[attachment]` when `attrs.alt` is empty. Never its `id`, `collection` or `url`. A `caption` follows as text                                                                                                                                                                                                                                                                                                                                                             |
-| Anything else                                       | Transparent: a node with `content` renders as its children would in its place (a `panel` or an `expand` is its blocks); one with only `text` as that text; otherwise nothing                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `expand`, `nestedExpand`                            | `attrs.title`, when not blank, as a line of plain text of its own, then its blocks: the title is often the only "Acceptance criteria" marker                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Anything else                                       | Transparent: a node with `content` renders as its children would in its place (a `panel` is its blocks); one with only `text` as that text; otherwise nothing                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 #### The size cap — `capTicket`
 
@@ -875,7 +876,7 @@ The sentence goes to the agent in `<ticket-omitted>` and is shown to the reviewe
 
 `schema/Ticket.ts` gains three keys, each with a default so a `ticket.json` written before M2c still loads (and `refresh` carries those): `fields: TicketField[]` (`{ id, text }`, default `[]`), `comments: TicketComment[]` (`{ author, date: string | null, text }`, default `[]`) and `omitted: string | null` (default null). For a GitHub issue `fields` and `comments` are empty. For a Jira ticket `criteria` is `[]`: a description with an "Acceptance criteria" heading is not parsed, because on the next ticket the criteria are in a table and one rule for every Jira ticket is decision 1.
 
-**The cache key** needs no change: `inputHash` already hashes the whole `Ticket`, so the fields, the comments and `omitted` are in it, and `PROMPT_VERSION` 6 separates every guide written before. A refresh of a guide below `QUOTES_SINCE` hashes with the version it keeps (below), so a later `generate` at that head without `--force` does not find it and writes a guide under the current prompt, as it would for any guide written before the bump. A new comment on the ticket therefore makes a later `generate` at the same head write a new guide instead of reusing the cached one, which is right: the agent judged other text. A status that moves does not, because `status` is not kept. `refresh` is unaffected: it carries the old head's `ticket.json`.
+**The cache key:** `inputHash` hashes the whole `Ticket` but its `url`, so the fields, the comments and `omitted` are in it, and `PROMPT_VERSION` 6 separates every guide written before. A refresh of a guide below `QUOTES_SINCE` hashes with the version it keeps (below), so a later `generate` at that head without `--force` does not find it and writes a guide under the current prompt, as it would for any guide written before the bump. A new comment on the ticket therefore makes a later `generate` at the same head write a new guide instead of reusing the cached one, which is right: the agent judged other text. A status that moves does not, because `status` is not kept. Nor does an `auth status` that fails after a view that worked: the link it would have given is the one part left out. `refresh` is unaffected: it carries the old head's `ticket.json`.
 
 #### What the agent is told
 
@@ -913,9 +914,9 @@ The sentence goes to the agent in `<ticket-omitted>` and is shown to the reviewe
 The normal form, applied to the quote and to each part alike:
 
 1. Unicode NFKC, then lower case.
-2. `<br>` becomes a line break.
+2. `<br>` becomes a line break, and an autolink `<http…>` (an `inlineCard`, as rendered) its bare URL; `<` and `>` elsewhere are symbols.
 3. At the start of each line, after any indent, a list marker is removed: `-`, `*`, `+`, `N.` or `N)` followed by a space, and a task box (`[ ]`, `[x]`) after it.
-4. A markdown link or image, `[text](target)`, becomes `text`; backticks and table bars become spaces.
+4. A markdown link or image, `[text](target)`, becomes `text`; backticks are removed (a code span can sit inside a word) and table bars become spaces.
 5. Every run of whitespace and punctuation (`\p{Z}`, `\p{C}`, `\p{P}`) becomes one space. Kept as they are: letters, digits, combining marks (`\p{M}`), symbols (`\p{S}`: `<`, `>`, `=`, `+`, `$`, …), and a `.` or `,` between two digits.
 6. Leading and trailing spaces go.
 
@@ -923,7 +924,7 @@ So spacing, line breaks, list markers, curly against straight quotes, dashes and
 
 A quote is found when both hold:
 
-- **It is long enough:** its normal form has at least three words, or at least 15 characters.
+- **It is long enough:** its normal form has at least three words, or at least 15 characters; 6 when every letter in it is of an `UNSPACED` script (by script extension, so `ー` counts), where a requirement can be a sentence of a dozen characters.
 - **It sits in one part on word boundaries:** the normal form occurs in the part's normal form, and at each end the neighbouring character is a space or the part's edge. An end whose own character is of an `UNSPACED` script needs no boundary there, since those scripts put none between words. So "port 80" is not found in "port 8080", nor "log in" in "blog index".
 
 **When the rule is on.** The quote rule applies to a guide when its ticket is present and lists no criteria, and the guide's prompt version is 6 or more. `validateAndRepair` and `planRefresh` pass the last condition as `quotes` (the version against `QUOTES_SINCE` in `promptVersion.ts`) to `guideProblems` and `settleGuide`, which check the other two against the ticket. A session that wrote its guide under an earlier prompt was never asked for quotes, so `refresh` passes the old guide's `promptVersion`, and a guide refreshed from one below 6 keeps that version instead of taking the current one; only a new generation brings such a guide under the rule: "Rewrite guide", or a `generate` at that head, which the kept version keeps from matching the cached guide. Without this every guide written before M2c from a ticket with no list would turn up flagged at its next refresh.
@@ -934,7 +935,7 @@ A quote is found when both hold:
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Lists criteria                         | `criterion` is overwritten with the listed criterion's text and `quote` is set to null. Until M2c the copied text was only asked for, never enforced; now what the Overview shows for a listed criterion is the ticket's line, whatever the agent wrote. No `quote-unfound`, no caption, no flag |
 | Lists none, the rule on                | A `quote` that `quoteInTicket` finds is kept. One that is null or not found is set to null and the entry's id goes to `unquoted`; the entry stays                                                                                                                                                |
-| Lists none, the rule off; or no ticket | Left as it is                                                                                                                                                                                                                                                                                    |
+| Lists none, the rule off; or no ticket | `quote` is set to null and nothing is flagged: a quote no code checked must not show under "Each quote was checked"                                                                                                                                                                              |
 
 `settleGuide` writes `unquoted` to `validation.unquotedCriteria` (default `[]`, so an older `guide.json` loads) on every path that settles: a generation, a refresh with the agent, `refresh --no-agent` and `--plan`.
 
@@ -1180,9 +1181,10 @@ Unit tests that earn their place (testing.md):
 - `adfToMarkdown` over one synthetic document holding every row of §7's table, plus nesting (a list in a list, a list in a cell), a merged cell, a `strong` mark coming out as plain text, a link around code, and input that is not ADF.
 - `renderWorkItem`: one case per row of the two field tables; a single-line string in Japanese kept; no value of a user object survives.
 - `capTicket`: everything fits; a cut at a line end; a part with no line end cut at the cap; the oldest comments dropped for the total; the text never gains a marker; the sentence.
-- `quoteInTicket`: found across `<br>` in a cell; a whole ordered-list cell quoted without its markers; through a link and code; curly against straight quotes. Not found: across two parts; shorter than three words and 15 characters; `<` where the ticket has `>`; "port 80" against "port 8080"; a different word.
+- `quoteInTicket`: found across `<br>` in a cell; a whole ordered-list cell quoted without its markers; through a link and code; curly against straight quotes; a bare URL against an autolink; a word a code span splits; an 11-character Japanese sentence. Not found: across two parts; shorter than three words and 15 characters; an unspaced quote under 6; `<` where the ticket has `>`; "port 80" against "port 8080"; a different word.
 - `guideProblems`: `quote-unfound` raised with the rule on and not with it off, with a list, or without a ticket.
-- `settleDraft`: a listed criterion's text and null quote overwrite the agent's; an unfound quote keeps its entry and returns its id; nothing touched with the rule off.
+- `settleDraft`: a listed criterion's text and null quote overwrite the agent's; an unfound quote keeps its entry and returns its id; with the rule off every quote is null and nothing is flagged.
+- `jiraTicketSource`, with an injected acli runner: a view that runs out fails with the timeout error and asks no `auth status`; an `auth status` that runs out after a failed view gives the same error, not "not signed in". `spawnCollect`: a child past its limit rejects with `TimedOut`.
 
 App tests, in `tests/app/overview.rs` and `tests/app/settings.rs`, each seen failing under its break and listed in app-architecture §7:
 
@@ -1334,5 +1336,4 @@ Done when `yarn gate` is green and, on the owner's Mac, a PR whose branch names 
    - **Text people typed.** Default: kept as typed, an email address or a link written into a description included; only what acli adds around the text is dropped.
    - **GitHub issue comments.** Default: not fetched; decision 3 was about Jira.
    - **A machine without acli, or signed out, on a branch that looks like a key.** As designed before M2c: a `ticket-unavailable` warning on every such run, then the linked issue. Default: unchanged.
-   - **A quote in a script written without spaces** must still be 15 characters long, which is a long sentence in Japanese. Default: left so until someone reviews such a ticket.
    - **A failed view cannot say why.** Default: one `acli jira auth status` call tells signed out from not found; a key that is on another site, or that the account cannot see, reads as "wasn't found on <site>".

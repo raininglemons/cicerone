@@ -18,7 +18,8 @@ const Node = z.object({
       text: loose(z.string()),
       shortName: loose(z.string()),
       timestamp: loose(z.union([z.string(), z.number()])),
-      alt: loose(z.string())
+      alt: loose(z.string()),
+      title: loose(z.string())
     })
     .catch({})
 });
@@ -108,6 +109,11 @@ function block(node: Node, inCell: boolean): string[] {
     case 'mediaSingle':
     case 'mediaGroup':
       return [inlineNode(node)];
+    case 'expand':
+    case 'nestedExpand': {
+      const title = node.attrs.title?.trim() ? [node.attrs.title] : [];
+      return [...title, ...blocks(children, inCell)];
+    }
     default:
       return blocks(children, inCell);
   }

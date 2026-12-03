@@ -19,7 +19,9 @@ const ticket: Ticket = {
   body: [
     'The service opens a socket per call. See [the runbook](https://example.com/runbook) and `ConnectionManager.open()` for details.',
     'It listens on port 8080 and serves the blog index page.',
-    'The x̃ symbol marks the spot.'
+    'The x̃ symbol marks the spot.',
+    'It behaves as described in <https://example.com/spec> today.',
+    'Set the `retry`Limit flag to three.'
   ].join('\n\n'),
   fields: [{ id: 'customfield_10100', text: table }],
   comments: [
@@ -31,7 +33,7 @@ const ticket: Ticket = {
     {
       author: 'Sam Example',
       date: null,
-      text: '全てのクライアントは一つの接続をプロセスごとに共有すること。'
+      text: '全てのクライアントは一つの接続をプロセスごとに共有すること。サーバーは再起動しない。'
     }
   ],
   omitted: null
@@ -56,7 +58,10 @@ describe('quoteInTicket', () => {
     [
       'a run of an unspaced script inside a sentence',
       'クライアントは一つの接続をプロセスごとに共有'
-    ]
+    ],
+    ['a bare URL where the ticket has an autolink', 'as described in https://example.com/spec'],
+    ['a word split by a code span, without the backticks', 'Set the retryLimit flag'],
+    ['a short sentence in an unspaced script', 'サーバーは再起動しない']
   ])('finds %s', (_, quote) => {
     expect(quoteInTicket(quote, ticket)).toBe(true);
   });
@@ -69,7 +74,8 @@ describe('quoteInTicket', () => {
     ['a combining mark left out', 'The x symbol marks the spot'],
     ['a number that ends inside a longer one', 'It listens on port 80'],
     ['a word that starts inside a longer one', 'log index page'],
-    ['a different word', 'All clients reuse one connection']
+    ['a different word', 'All clients reuse one connection'],
+    ['an unspaced quote under six characters', 'サーバー']
   ])('does not find %s', (_, quote) => {
     expect(quoteInTicket(quote, ticket)).toBe(false);
   });

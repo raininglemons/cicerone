@@ -12,7 +12,9 @@ export function inputHash(
   promptVersion: number
 ): string {
   const { source, headSha, title, body, files, commits, comments } = changeSet;
-  const input = { source, headSha, title, body, files, commits, comments, ticket };
+  // The url comes from acli's auth status, which can fail on a ticket that has not changed.
+  const keyed = ticket && { ...ticket, url: null };
+  const input = { source, headSha, title, body, files, commits, comments, ticket: keyed };
   const { provider, model, effort } = agent;
   const wording = instructions === '' ? {} : { instructions };
   return createHash('sha256')
