@@ -1,7 +1,10 @@
+use std::fs;
+
 use serde_json::{Value, json};
 
 use crate::support::{
-    Fixture, added_row, element, holds, is_above_diff, is_shown, rect, tap, text, texts,
+    Fixture, Rt, added_row, element, element_in, holds, is_above_diff, is_shown, rect, tap, text,
+    texts,
 };
 
 /// A verdict as a person reads it, whatever the case or separator: "not-met" and "Not met" agree.
@@ -143,4 +146,110 @@ fn a_long_evidence_link_wraps_inside_its_card() {
     );
     let line = link.text_style.expect("the link's text style").line_height;
     assert!(link.rect[3] > line * 1.5, "the link stays on one line");
+}
+
+const QUOTE: &str = "All clients must reuse a single connection";
+const CUT: &str = "Part of this ticket was left out for length: the end of a long description, field or comment, or the oldest comments.";
+
+fn edit_ticket(fixture: &Fixture, edit: impl FnOnce(&mut Value)) {
+    let mut ticket = fixture.json("ticket.json");
+    edit(&mut ticket);
+    let path = fixture.guide_dir.join("ticket.json");
+    fs::write(path, serde_json::to_vec_pretty(&ticket).unwrap()).unwrap();
+}
+
+fn quotes(rt: &Rt) -> Vec<String> {
+    let ids = ["ac-1", "ac-2", "ac-3"].map(|id| format!("criterion-{id}"));
+    let flags = ids
+        .iter()
+        .flat_map(|row| ["quote", "unquoted"].map(|k| (row, k)));
+    flags
+        .filter(|(row, key)| element_in(rt, row, key).is_some())
+        .map(|(row, key)| format!("{row}/{key}"))
+        .collect()
+}
+
+#[test]
+fn a_criterion_the_agent_found_shows_the_tickets_words() {
+    let fixture = Fixture::new("a_criterion_the_agent_found_shows_the_tickets_words");
+    fixture.edit_guide(|guide| guide["ticketCheck"][0]["quote"] = Value::from(QUOTE));
+    let rt = fixture.launch();
+
+    let quote = text(&rt, "criterion-ac-1/quote");
+    assert!(
+        holds(&quote, &format!("\u{201c}{QUOTE}\u{201d}")),
+        "{quote}"
+    );
+    let (quote, note) = (
+        rect(&rt, "criterion-ac-1/quote"),
+        rect(&rt, "criterion-ac-1/note"),
+    );
+    assert!(
+        quote[1] + quote[3] <= note[1],
+        "the quote {quote:?} is not above the note {note:?}"
+    );
+    assert!(holds(
+        &text(&rt, "ticket-check/found"),
+        "Each quote was checked against the ticket's text."
+    ));
+    assert_eq!(quotes(&rt), ["criterion-ac-1/quote"]);
+}
+
+#[test]
+fn a_quote_that_was_not_found_says_so() {
+    let fixture = Fixture::new("a_quote_that_was_not_found_says_so");
+    fixture.edit_guide(|guide| {
+        guide["validation"]["unquotedCriteria"] = json!(["ac-2"]);
+    });
+    let rt = fixture.launch();
+
+    assert_eq!(
+        text(&rt, "criterion-ac-2/unquoted"),
+        "No matching text in the ticket"
+    );
+    assert_eq!(quotes(&rt), ["criterion-ac-2/unquoted"]);
+    assert!(is_shown(&rt, "ticket-check/found"));
+}
+
+#[test]
+fn a_ticket_with_its_own_criteria_list_looks_as_before() {
+    let fixture = Fixture::new("a_ticket_with_its_own_criteria_list_looks_as_before");
+    let rt = fixture.launch();
+
+    assert!(is_shown(&rt, "criterion-ac-1"));
+    assert!(!is_shown(&rt, "ticket-check/found"));
+    assert!(quotes(&rt).is_empty(), "{:?}", quotes(&rt));
+}
+
+#[test]
+fn a_ticket_cut_for_length_says_so() {
+    let fixture = Fixture::new("a_ticket_cut_for_length_says_so");
+    edit_ticket(&fixture, |ticket| ticket["omitted"] = Value::from(CUT));
+    let rt = fixture.launch();
+
+    assert_eq!(text(&rt, "ticket-check/omitted"), CUT);
+}
+
+#[test]
+fn a_ticket_that_yielded_no_criteria_says_so() {
+    let fixture = Fixture::new("a_ticket_that_yielded_no_criteria_says_so");
+    fixture.edit_guide(|guide| guide["ticketCheck"] = json!([]));
+    edit_ticket(&fixture, |ticket| ticket["omitted"] = Value::from(CUT));
+    let key = fixture.json("ticket.json")["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let rt = fixture.launch();
+
+    assert_eq!(
+        text(&rt, "ticket-check/none"),
+        format!("No criteria found in {key}")
+    );
+    assert_eq!(text(&rt, "ticket-check/omitted"), CUT);
+    drop(rt);
+
+    fs::remove_file(fixture.guide_dir.join("ticket.json")).unwrap();
+    let rt = fixture.launch();
+    assert!(!is_shown(&rt, "ticket-check"));
+    assert!(is_shown(&rt, "summary"));
 }

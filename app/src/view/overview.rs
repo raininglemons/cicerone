@@ -274,11 +274,11 @@ fn custom_order<'a>(s: &State, review: &'a Review, id: &str) -> Option<(String, 
 }
 
 fn ticket_check(review: &Review, k: &Kit) -> Option<El> {
-    let checks = &review.guide.guide.ticket_check;
-    if checks.is_empty() {
+    let loaded = &review.guide;
+    let checks = &loaded.guide.ticket_check;
+    if checks.is_empty() && loaded.ticket.is_none() {
         return None;
     }
-    let loaded = &review.guide;
     let key = loaded
         .ticket
         .as_ref()
@@ -302,33 +302,72 @@ fn ticket_check(review: &Review, k: &Kit) -> Option<El> {
                 .truncate(),
         );
     }
-    let rows = checks
-        .iter()
-        .enumerate()
-        .map(|(i, check)| criterion(review, check, i > 0, k));
-    let table = col()
+    let unquoted = &loaded.guide.validation.unquoted_criteria;
+    let found = !unquoted.is_empty() || checks.iter().any(|c| c.quote.is_some());
+    let caption = found.then(|| {
+        let words = "Criteria the agent found in the ticket. Each quote was checked against the ticket's text.";
+        aside(words, k).key("found")
+    });
+    let omitted = loaded
+        .ticket
+        .as_ref()
+        .and_then(|t| t.omitted.as_deref())
+        .map(|words| aside(words, k).key("omitted"));
+    let top = col()
         .w_full()
-        .fill(k.c.layer_02)
-        .border(1.0, k.c.border_muted)
-        .border_layout()
-        .radius(10.0)
-        .clip_rounded(10.0)
-        .children(rows);
+        .gap(4.0)
+        .child(head)
+        .children(caption)
+        .children(omitted);
+    let body = if checks.is_empty() {
+        text(format!("No criteria found in {}", key.unwrap_or_default()))
+            .key("none")
+            .font(k.ty.text_small)
+            .color(k.c.text_muted)
+            .wrap()
+            .w_full()
+    } else {
+        let rows = checks.iter().enumerate().map(|(i, check)| {
+            let flagged = unquoted.iter().any(|u| u == check.criterion_id.as_str());
+            criterion(review, check, flagged, i > 0, k)
+        });
+        col()
+            .w_full()
+            .fill(k.c.layer_02)
+            .border(1.0, k.c.border_muted)
+            .border_layout()
+            .radius(10.0)
+            .clip_rounded(10.0)
+            .children(rows)
+    };
     Some(
         col()
             .key("ticket-check")
             .w_full()
             .gap(10.0)
-            .child(head)
-            .child(table),
+            .child(top)
+            .child(body),
     )
 }
 
-fn criterion(review: &Review, check: &TicketCheck, rule_above: bool, k: &Kit) -> El {
+fn aside(words: &str, k: &Kit) -> El {
+    text(words)
+        .font(k.ty.text_xsmall)
+        .color(k.c.text_muted)
+        .wrap()
+        .w_full()
+}
+
+fn criterion(review: &Review, check: &TicketCheck, flagged: bool, rule_above: bool, k: &Kit) -> El {
     let id = check.criterion_id.as_str();
-    let mut claim = col().grow(1.0).min_w(0.0).gap(4.0).child(
-        markdown_text(&check.criterion, k.ty.body.lh(20.0), k.c.text_base, k).key("criterion"),
-    );
+    let mut claim = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(4.0)
+        .child(
+            markdown_text(&check.criterion, k.ty.body.lh(20.0), k.c.text_base, k).key("criterion"),
+        )
+        .children(quote(check, flagged, k));
     if !check.note.is_empty() {
         claim = claim.child(
             markdown_text(&check.note, k.ty.text_small.lh(19.0), k.c.text_muted, k).key("note"),
@@ -357,6 +396,29 @@ fn criterion(review: &Review, check: &TicketCheck, rule_above: bool, k: &Kit) ->
         line = line.border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted);
     }
     line
+}
+
+fn quote(check: &TicketCheck, flagged: bool, k: &Kit) -> Option<El> {
+    if flagged {
+        let unclear = theme::verdict(k, TicketCheckVerdict::Unclear).fg;
+        let flag = text("No matching text in the ticket")
+            .font(k.ty.text_small)
+            .color(unclear)
+            .wrap()
+            .w_full();
+        return Some(flag.key("unquoted"));
+    }
+    let quote = check.quote.as_deref()?;
+    let words = format!("\u{201c}{quote}\u{201d}");
+    let shown = markdown_text(&words, k.ty.text_small.lh(19.0), k.c.text_base, k);
+    Some(
+        col()
+            .key("quote")
+            .w_full()
+            .pl(10.0)
+            .border_sides([0.0, 0.0, 0.0, 2.0], k.c.border_muted)
+            .child(shown),
+    )
 }
 
 /// A link into the section that holds the span, or plain text when no fragment does.
