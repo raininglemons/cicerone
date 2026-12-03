@@ -35,7 +35,7 @@ The POC is a TypeScript core CLI plus an installable desktop app built with rune
 
 **Constraints**
 
-- **Privacy.** Source code only goes to the agent CLI the user picked. The tool itself makes no network calls apart from `gh`, `acli`, and `git` fetching the change's own repository; `az` joins them only when Azure DevOps is scoped (next bullet). A failed call is reported, never worked around by another route (owner, 2026-12-02). Of a Jira work item only its text is kept: attachments are named, never downloaded, and the email addresses, account ids and internal URLs in `acli`'s JSON reach neither `ticket.json` nor a prompt.
+- **Privacy.** Source code only goes to the agent CLI the user picked. The tool itself makes no network calls apart from `gh`, `acli`, and `git` fetching the change's own repository; `az` joins them only when Azure DevOps is scoped (next bullet). A failed call is reported, never worked around by another route (owner, 2026-12-02). Of a Jira work item only its text is kept: attachments are never downloaded, and what `acli` adds around the text (each user's email address and account id, the API and avatar URLs, the email line of `acli jira auth status`) reaches neither `ticket.json` nor a prompt. Links and addresses that people typed into the ticket are part of its text and are kept.
 - **Repos carry their host** (owner, 2026-12-02). Every repo key, on disk, in the config and in the app, names its host (`github:owner/repo`; a bare `owner/repo` reads as GitHub), so another provider joins without a refactor. Only GitHub is built in the POC.
 - **The user's own sign-in.** Cicerone runs the `claude` and `codex` CLIs unmodified, as published, and each user signs in through the CLI's own flow. Cicerone never reads, stores or passes on credentials or session tokens, never calls a model API directly, and never presents itself to Anthropic or OpenAI as anything but the CLI it runs. Usage counts against the user's own plan or API key, for their own reviews; the tool is never a way for one account to serve other people. If it is ever offered to others, each person signs in with their own account and the product name uses neither Claude Code's nor Anthropic's names. Sources: Claude Code legal and compliance (code.claude.com/docs/en/legal-and-compliance) and "Log in to your Claude account" (support.claude.com/en/articles/13189465), checked 2026-12-01; OpenAI's Codex terms not yet checked.
 - **Read-only agent.** The agent runs read-only on a checkout of the PR head. It never edits the repo or pushes.
@@ -87,9 +87,9 @@ type Ticket = {
   key: string;                     // PROJ-123 or owner/repo#45
   title: string;
   body: string;                    // markdown; a Jira description is rendered from ADF in plain code
-  fields: { id: string; text: string }[];                             // Jira: every other field that holds text, by shape (milestone 2c)
+  fields: { id: string; text: string }[];                             // Jira: parent, labels and every custom field that holds text, by shape (milestone 2c)
   comments: { author: string; date: string | null; text: string }[];  // Jira: oldest first
-  omitted: string | null;          // what was left out for length, as a sentence
+  omitted: string | null;          // a fixed sentence when anything was left out for length
   criteria: { id: string; text: string }[];   // parsed if listed under a heading (GitHub), else [] and the agent finds them
 };
 
@@ -282,8 +282,8 @@ The biggest risk is that the agent's `uses` edges are wrong, which would make bo
 | 4 | A large PR fills the generating session's context, so a resumed Q&A turn may compact and lose detail | Each Q&A prompt repeats the section id and its ranges; measure answer quality on the acceptance PR |
 | 5 | Assigning each line once can hide a line from a second section that needs it | Show an "also relevant to §N" link on fragments that other sections' ranges overlap |
 | 6 | `consumers-first` relies on deleted lines at call sites being easy to read | The viewer shows `del` lines in full, not collapsed, inside fragments |
-| 7 | Jira acceptance criteria live in different fields per instance, and `acli` returns custom fields by id with no names | Settled (owner, 2026-12-03): no configured field. The whole work item goes to the agent as data and the agent finds the criteria; each carries a verbatim quote that plain code must find in the ticket's text, or it goes back for repair (architecture.md §7) |
-| 8 | `acli` auth and JSON output shape | `acli jira workitem view <KEY> --json --fields '*all'` was run on the owner's Mac (2026-12-03) and its shape is what architecture.md §7 is designed from. Still to confirm there: what `acli jira auth status` prints, and the texts for a signed-out call and a missing key (architecture.md §9, "To check on the Mac during M2c") |
+| 7 | Jira acceptance criteria live in different fields per instance, and `acli` returns custom fields by id with no names | Settled (owner, 2026-12-03): no configured field. The whole work item goes to the agent as data and the agent finds the criteria; each carries a verbatim quote that plain code must find in the ticket's text, or the criterion is shown flagged (architecture.md §7) |
+| 8 | `acli` auth and JSON output shape | `acli jira workitem view <KEY> --json --fields '*all'` was run on the owner's Mac (2026-12-03) and its shape is what architecture.md §7 is designed from. `acli jira auth status` prints a `Site:` line, which gives the ticket's link (2026-12-03). Still to confirm there: the exit codes, and the texts for a signed-out call, a missing key and an unknown project (architecture.md §9, "To check on the Mac during M2c") |
 | 9 | Prompt injection through PR text, ticket or code comments | Tagged as data in prompts, read-only tools, no network tools for the agent |
 | 10 | How long CLI sessions are kept on disk | Record session ids with the guide; if a resume fails, regenerate and say so |
 
@@ -309,6 +309,7 @@ The biggest risk is that the agent's `uses` edges are wrong, which would make bo
 | 21 | The row's "New commits" state must say how many read lines changed before the reviewer chooses to update | `refresh --plan` writes `plan.json`, with the line keys that went away, without a model call or moving the worktree; the app counts the read ones among them for the row and the reader's banner, and shows the commit count alone until the plan arrives |
 | 22 | Custom reading orders (Settings, milestone 7) conflict with invariant 3: order is derived in plain code from `uses`, never stated by the agent | Settled (owner, 2026-12-02) by agent-written edges sorted by the same code: for one order, on demand per guide, `cicerone order` resumes the guide's session for pairs "read this section after that one"; plain code drops pairs naming an unknown or `context` section, breaks cycles and sorts, ties keeping the guide's own order (settings-merge-architecture.md §8) |
 | 23 | `claude` and `codex` may have no command that reports sign-in without a model call | `doctor` asks only the CLI's own status command and reports "not checked" when there is none; it never reads credential files |
+| 24 | A branch or title that only looks like a Jira key (`feature/utf-8-fix`, `ABC-12` of another site) can match a real work item on the site `acli` is signed in to, and the guide is then checked against the wrong ticket | No mitigation in code beyond `--ticket` and `--no-ticket`. The check is visible: the Overview and the header name the ticket's key and title, and the key links to the site it came from (architecture.md §7) |
 
 ## Build order
 
