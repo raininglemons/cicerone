@@ -313,8 +313,8 @@ fn failed(
     let mut actions = row().gap(8.0);
     match code {
         Some(ErrorCode::SessionGone) if on_guide_session && is_pr => {
-            let regenerate = button("Regenerate guide", Look::Plain, true, k, press(write_new))
-                .key("regenerate");
+            let regenerate =
+                button("Rewrite guide", Look::Plain, true, k, press(write_new)).key("regenerate");
             actions = actions.child(regenerate);
         }
         Some(ErrorCode::SessionGone) => {}

@@ -576,6 +576,49 @@ Seven more from the M5 review's app findings: `update::the_reader_keeps_its_plac
 
 Rows 148–155 were one scratch build with `CICERONE_BREAK` switches; rows 148–153 ran the lib's tests and the app suite's `update::`, `submit::`, `drafts::`, `generation::`, `header::` and `thread_panel::` tests once per switch, rows 154 and 155 the lib's tests; each failed only the test named. The toast test asserts the diff's scroll and not the selection: the selection is `State`'s, so it survived the remount under row 151 and could not fail there. The cleanup reads the generated `PostedReview.body`; a review without one has `''`, which cleans nothing up.
 
+Thirty-seven more for Settings, merge and auto-merge, tests beside their code, clean-up and reading orders (M7), ST1–ST11, TH1, MG1–MG11, AM1–AM5, TP1–TP3, CL1–CL4, RN1 and RO-A1 of [settings-merge-architecture §12](./settings-merge-architecture.md#12-tests), in `tests/app/{settings,theme,merge,auto_merge,tests_strip,tidy,orders}.rs`. `support.rs` gains `launch_logged` (a `cicerone` that logs its argv, read by `cicerone_runs`), `home_fixture_with_working_copies` (the managed clones and #5's and #4's worktrees copied into the test's home, with git's links and `session.worktree` pointed at the copy), `derived_scenario` (a recorded scenario copied into the test's directory and edited: AM5's `unstable` pull request, CL2's searches held back 4 s) and `choose`/`options` for a `Select`. `home` gains the order resume (`order-claude`'s edges) for RO-A1.
+
+| 156 | the cards drawn from the defaults (`Config` of `{}`) | ST1: `watched-0` shows no text | — |
+| 157 | `open_settings` sets `Phase::Home` | ST2: `section-title` never comes back | — |
+| 158 | `apply_config` asks for no fetch when `watchedRepos` changed | ST3: no list call for `acme/widgets` after Back | — |
+| 159 | a refused save keeps no problems | ST4: `watched-error` never shows | — |
+| 160 | Remove enabled on the last agent | ST5: `agent-0/remove` enabled | — |
+| 161 | `set_config` keeps the picker's index when the default moves | ST6: Home's `agent` reads "claude · opus" | — |
+| 162 | `poll` saves the instructions whenever the field differs from the file | ST7: `instructions-save` never shows | — |
+| 163 | `next_check` neither recounted by `apply_config` nor shortened to the interval by `check_for_commits` | ST8: no check 61 s on | — |
+| 164 | `config --reset` writes the defaults without keeping the file (scratch, `core/src/storage/loadConfig.ts`) | ST9: `config.json.bad` absent | — |
+| 165 | `old_voice` for every latest guide | ST10: `old-voice` shown with equal instructions | — |
+| 166 | Save mints a new id for an edited order | ST11: "a rename keeps the id" | — |
+| 167 | the shell builds `kit(cx.system_dark())` | TH1: dark at the first frame on a dark system with Light chosen | — |
+| 168 | `post` starts the merge while the post is saving | MG1: "one review posted" (none had been when the merge ended) | — |
+| 169 | the method `Select` offers all three methods | MG2: three entries | — |
+| 170 | the tick starts on | MG3: ticked on reopening | — |
+| 171 | the block ignores Request changes | MG4: `merge/want` enabled | — |
+| 172 | Post needs something to post, even with the tick on | MG5: `post` disabled with no summary | — |
+| 173 | a `conflicts` block leaves the tick enabled | MG6: `merge/blocked` absent | — |
+| 174 | "Try merging again" posts again | MG7: "the review is not posted again" (2 posts) | — |
+| 175 | `drain_merge` re-joins nothing after a merge | MG8: Home's row never has `guide.merged` while the guide is open | — |
+| 176 | the block never reads the `merged` block | MG9: `merge/merged` absent | — |
+| 177 | `State::merge` ignores a moved head | MG10: a `merge --method` run | — |
+| 178 | `--delete-branch` always sent | MG11: the unticked merge's argv has it | — |
+| 179 | a custom order the guide has is asked for again at every pick | RO-A1: the list waits for a second order turn | — |
+| 180 | `--auto` never passed | AM1: the PUT merges at once; "auto-merge on" never shows | — |
+| 181 | the dialog's Cancel auto-merge only asks `--check` again | AM2: no disable mutation | — |
+| 182 | the row's clause drawn from `guide.autoMerge` | AM3: the clause shows while GitHub says off | — |
+| 183 | a moved head cancels again at every fetch | AM4: no toast for #7 within 60 s (the cancel is started again on every poll) | — |
+| 184 | a `checks` block leaves the tick enabled | AM5: `merge/want` enabled | — |
+| 185 | `section_progress` counts the strip's fragments | TP1: "0 / 19 read", "0 / 4 fragments" | — |
+| 186 | `open_fragment` opens the section at its notes | TP2: "scrolled from the section's top" | — |
+| 187 | `tests_for` falls back to the owner's `uses` when a fragment has no `tests` | TP3: `auth-client-call-site` has a strip | — |
+| 188 | `Tidy::due` ignores the last run | CL1: "once a day" (2 tidies) | — |
+| 189 | `tidy_due` sends no `--keep` | CL2: `--keep` absent | — |
+| 190 | no re-join after an answered question (the code before the fix) | CL2: `no-working-copy` stays | — |
+| 191 | "Remove this guide…" removes at once | CL3: "nothing goes on the first click" | — |
+| 192 | a clone's Remove always enabled | CL4: `clone-use-0/remove` enabled | — |
+| 193 | the header's button reads "Write a new guide" | RN1: `header/new-guide` | — |
+
+Rows 156–193 (M7) were one scratch build with `CICERONE_BREAK` switches (row 164's in the core, which the fixture home rebuilds), the named test run once per switch, then the switches removed; each failed at the place named. The whole app suite was not run per switch. Row 190 is the fix CL2 found, in `state.rs`: Home was not re-joined after a question, so a working copy the question brought back still read as removed. ST8 first passed under "`apply_config` leaves `next_check` alone": `check_for_commits` already shortens a pending check to the configured interval on every poll (the fix for row 130), so the break takes away both. MG8 first passed under "`rejoin` skipped": going to Home re-joins anyway, so the test now also waits, with the guide still open, for Home's row to carry `guide.merged`.
+
 ### Reference PNGs
 
 Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), from the repo root after `cargo build --bin cicerone-app` in `app/`:

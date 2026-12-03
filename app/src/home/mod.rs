@@ -135,7 +135,6 @@ pub struct Home {
     pub paste: TextEdit,
     pub paste_error: bool,
     pub config: Option<ConfigReport>,
-    pub show_config_path: bool,
     pub show_completed: bool,
     answer: Answer<HomeData>,
     config_job: Option<Job>,
@@ -143,7 +142,6 @@ pub struct Home {
     loaded: Option<ConfigReport>,
     fetching: bool,
     fetched: bool,
-    wants_init: bool,
     wants_cached: bool,
     wants_fetch: bool,
     fetch_started: Option<f64>,
@@ -274,12 +272,6 @@ impl Home {
         std::mem::take(&mut self.fetched)
     }
 
-    /// rune opens no `file:` URL, so "Edit" shows the config path once the file exists.
-    pub fn edit_config(&mut self) {
-        self.show_config_path = true;
-        self.wants_init = true;
-    }
-
     pub fn poll(
         &mut self,
         cicerone: &Cicerone,
@@ -291,9 +283,6 @@ impl Home {
         let mut changed = self.drain_prs(waker);
         changed |= self.drain_config();
         changed |= self.drain_progress();
-        if self.config_job.is_none() && std::mem::take(&mut self.wants_init) {
-            self.start_config(&["config", "--json", "--init"], cicerone, waker);
-        }
         if matches!(self.fetch, Fetch::Running(_)) {
             return changed;
         }

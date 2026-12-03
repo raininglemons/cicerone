@@ -197,7 +197,9 @@ fn edit_names_an_invalid_config_json() {
     });
 
     tap(&mut rt, "problem-edit");
-    wait_shown(&mut rt, "settings-back");
+    wait_shown(&mut rt, "settings-invalid/config-path");
+    let path = text(&rt, "settings-invalid/config-path");
+    assert_eq!(path, config.display().to_string());
 }
 
 #[test]

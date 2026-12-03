@@ -343,7 +343,6 @@ pub struct Home {
     pub progress: BTreeMap<RowId, ReadProgress>,     // fragments read / fragments, per row with a guide
     pub tab: Tab, pub filter: TextEdit, pub selected: Option<RowId>, pub agent: usize, pub agent_open: bool, pub paste: TextEdit, pub paste_error: bool,  // rune's fields edit a TextEdit in the state
     pub config: Option<ConfigReport>,                // `agent` is preselected from it when it first arrives
-    pub show_config_path: bool,                      // set by edit_config
     pub show_completed: bool,                        // All guides' "Show merged and closed"; false at launch
     /* private: the prs job's answer, the config job, pending cached/fetch/init requests, when the last fetch started, the progress worker */
 }
@@ -363,7 +362,6 @@ impl Home {
     pub fn arrive(&mut self, cicerone: &Cicerone, waker: &Waker);   // the screen became Home: read progress again, fetch if stale
     pub fn rejoin(&mut self, cicerone: &Cicerone, waker: &Waker);   // a run ended Done: `prs --json --cached`, after the prs job running now
     pub fn refresh(&mut self);                       // Refresh: the next poll on Home starts the fetch
-    pub fn edit_config(&mut self);                   // Edit: the next poll runs `config --json --init`
     pub fn poll(&mut self, cicerone: &Cicerone, waker: &Waker, now: f64, on_home: bool, tx: &mut Tx) -> bool;  // fetch, cadence, read progress
 }
 

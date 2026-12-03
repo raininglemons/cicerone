@@ -43,7 +43,7 @@ pub fn new(line: u32) -> LineRef {
 }
 
 /// The cached row of #7 predates its push, so Home's fetch asks GitHub for its head again.
-fn pushed_since_the_cache(home: &HomeFixture) {
+pub fn pushed_since_the_cache(home: &HomeFixture) {
     let path = home.home.join("cache/home.json");
     let mut cache: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let rows = cache["rows"].as_array_mut().unwrap();

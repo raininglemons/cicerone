@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::{Mutex, OnceLock};
@@ -107,6 +108,59 @@ pub struct HomeFixture {
     vars: PathBuf,
 }
 
+/// `home_fixture`, with the managed clones and the merged and closed PRs' worktrees made the copy's own.
+pub fn home_fixture_with_working_copies(name: &str, scenario: &str) -> HomeFixture {
+    let fixture = home_fixture(name, scenario);
+    let shared = home_written().home.to_str().unwrap().to_owned();
+    let own = fixture.home.to_str().unwrap().to_owned();
+    let worktrees = ["acme__tools/pr-5", "acme__gone/pr-4"];
+    copy_dir(
+        &home_written().home.join("repos"),
+        &fixture.home.join("repos"),
+    );
+    for worktree in worktrees {
+        let at = Path::new("worktrees/github").join(worktree);
+        copy_dir(&home_written().home.join(&at), &fixture.home.join(&at));
+    }
+    let mut links: Vec<PathBuf> = worktrees
+        .iter()
+        .map(|w| fixture.home.join("worktrees/github").join(w).join(".git"))
+        .collect();
+    for repo in ["acme__tools", "acme__gone"] {
+        let registered = fixture
+            .home
+            .join("repos/github")
+            .join(repo)
+            .join(".git/worktrees");
+        for entry in fs::read_dir(registered).unwrap() {
+            links.push(entry.unwrap().path().join("gitdir"));
+        }
+    }
+    for id in ["github/acme__tools/pr-5", "github/acme__gone/pr-4"] {
+        links.push(fixture.guide(id).guide_dir.join("guide.json"));
+    }
+    // Git's own links and the guides' `session.worktree` name the shared home; the copy must not touch it.
+    for link in links {
+        let text = fs::read_to_string(&link).unwrap();
+        assert!(
+            text.contains(&shared),
+            "{} names the shared home",
+            link.display()
+        );
+        fs::write(&link, text.replace(&shared, &own)).unwrap();
+    }
+    fixture
+}
+
+/// A copy of a recorded scenario in the test's directory, edited, for a variant only one test needs.
+pub fn derived_scenario(home: &HomeFixture, from: &str, edit: impl FnOnce(&Path)) -> String {
+    let recordings = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/e2e/fakes/recordings");
+    let dir = home.home.parent().unwrap().join("scenario");
+    copy_dir(&recordings.join(from), &dir);
+    edit(&dir);
+    dir.to_str().unwrap().to_owned()
+}
+
 pub fn home_fixture(name: &str, scenario: &str) -> HomeFixture {
     let written = home_written();
     let dir = run_dir().join(name);
@@ -160,6 +214,48 @@ impl HomeFixture {
         rt.frame(0.0);
         settle(&mut rt);
         rt
+    }
+
+    /// As `launch_with`, through a `cicerone` that first logs its argv, for `cicerone_calls`.
+    pub fn launch_logged(&self, source: Source) -> Rt {
+        let dir = self.home.parent().unwrap();
+        let script = dir.join("cicerone-logged");
+        let log = dir.join("cicerone-calls.tsv");
+        let body = format!(
+            "#!/bin/sh\nline=''\nfor a in \"$@\"; do line=\"$line$a\t\"; done\nprintf '%s\\n' \"$line\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            home_written().cicerone.display()
+        );
+        fs::write(&script, body).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        self.launch_as(source, script)
+    }
+
+    /// The argv of every `cicerone` the app started since `launch_logged`.
+    pub fn cicerone_calls(&self) -> Vec<Vec<String>> {
+        let log = self.home.parent().unwrap().join("cicerone-calls.tsv");
+        let text = fs::read_to_string(log).unwrap_or_default();
+        let whole = text.lines().filter(|l| !l.is_empty());
+        whole
+            .map(|l| {
+                l.trim_end_matches('\t')
+                    .split('\t')
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The `cicerone <command>` calls, first argument named.
+    pub fn cicerone_runs(&self, command: &str) -> Vec<Vec<String>> {
+        let calls = self.cicerone_calls().into_iter();
+        calls
+            .filter(|argv| argv.first().is_some_and(|c| c == command))
+            .collect()
+    }
+
+    pub fn config(&self) -> Value {
+        serde_json::from_slice(&fs::read(self.home.join("config.json")).unwrap()).unwrap()
     }
 
     /// The change directory of a row id, and the guide in it at the fixture head.
@@ -671,6 +767,26 @@ fn press_here(rt: &mut Rt, selector: &str) {
     );
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
+}
+
+/// The entries of the open `Select` keyed `select`, top to bottom.
+pub fn options(rt: &Rt, select: &str) -> Vec<String> {
+    let rows = (0..32).map(|i| option(select, i));
+    let shown = rows.take_while(|row| is_shown(rt, row));
+    shown.map(|row| texts(rt, &row).join(" ")).collect()
+}
+
+/// Opens the `Select` keyed `select` and picks the entry that reads `label`.
+pub fn choose(rt: &mut Rt, select: &str, label: &str) {
+    tap(rt, &format!("{select}-trigger"));
+    let entries = options(rt, select);
+    let at = entries.iter().position(|e| holds(e, label));
+    let at = at.unwrap_or_else(|| panic!("{select} offers {entries:?}, not {label:?}"));
+    tap(rt, &option(select, at));
+}
+
+fn option(select: &str, i: usize) -> String {
+    format!("{select}-scroll-area/scroll/rows/option{i}")
 }
 
 pub fn press(rt: &mut Rt, letter: char) {

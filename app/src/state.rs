@@ -281,6 +281,10 @@ impl State {
         let asked = self.asks.drain();
         changed |= asked.changed || !asked.done.is_empty() || !asked.failed.is_empty();
         self.ended(&asked);
+        // A question brings a tidied working copy back, which Home's row and the Overview show.
+        if !asked.done.is_empty() {
+            self.home.rejoin(&self.cicerone, &self.waker);
+        }
         if !self.plans.drain().is_empty() {
             changed = true;
             self.home.planned(&self.waker);

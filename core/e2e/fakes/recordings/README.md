@@ -251,6 +251,7 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 - `codex exec`, any `--model` → `files/codex-start.jsonl`: `generate-codex`'s draft.
 - `claude` fork with `--model claude-haiku-5-5`, 1st → `files/claude-fork-1.jsonl`, any later → `files/claude-fork-2.jsonl` (`ask-claude`'s forks, ids `…1a2b` and `…1a3c`); a resume of either id → `files/claude-resume.jsonl`. A claude guide's model is the one the fake reports, `claude-haiku-5-5`, whatever `--model` generated it.
 - `codex exec resume <any> … --model <any> -`, 1st → `files/codex-resume-1.jsonl`, any later → `files/codex-resume-2.jsonl` (`ask-codex`'s), for a guide generated with codex from the home.
+- `claude` resume with a schema and `--model claude-haiku-5-5` (an `order`) → `files/claude-order.jsonl`: `order-claude`'s edges, for the app's reading-order test (RO-A1); `home` has no refresh, so no other call matches.
 
 - `gh api repos/<o>/<r>/pulls/<n> --jq .head.sha` (a refresh's first call) for every PR with a guide or a generatable one → `files/head-<o>-<r>-<n>.txt`: #7 `{{prHead}}`, #9, #11 and `acme/tools#5` `{{headSha}}`, `acme/gone#4` `4444bbbb…`; `ask-gone`, `ask-hang` and `hang` have them too. `gh repo clone acme/gone …` → exit 1, not found, so a plan check on `acme/gone#4` fails at its clone.
 - The reviews `POST` for #7, #11 and `acme/tools#5` → `files/review-<o>-<r>-<n>.json`: ids 4242, 4343 and 4444 with their `html_url`.
