@@ -1,10 +1,10 @@
-use rune::{Cursor, El, TextStyle, Tx, col, el, memo, row, text};
+use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, el, memo, row, text};
 use rune_kit::diff::DiffView;
-use rune_kit::{Button, Kit, Markdown};
+use rune_kit::{Button, Kit, Markdown, ScrollBar};
 
 use crate::components::{
-    banner, draft_card, fold_row, fragment_header, glance, link, markdown_text, pill, tag,
-    thread_card,
+    banner, draft_card, fold_row, fragment_header, glance, link, markdown_text, pill, tag, tested,
+    tests_strip, thread_card,
 };
 use crate::guide::SectionRef;
 use crate::guide::threads::Reply;
@@ -36,6 +36,17 @@ pub fn reader(s: &State, k: &Kit) -> El {
     .syntax_theme(theme::syntax(k))
     .scroll_bar(true)
     .build(s, k);
+    // Under the diff rather than in its scroll: DiffView has no slot after its last file.
+    let strip = tests_strip(review, k).map(|strip| match review.reader.tests_open {
+        true => col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .scroll_bar(k)
+            .child(strip),
+        false => strip,
+    });
     col()
         .key("reader")
         .grow(1.0)
@@ -57,6 +68,7 @@ pub fn reader(s: &State, k: &Kit) -> El {
                 .clip_rounded(10.0)
                 .child(diff),
         )
+        .children(strip)
 }
 
 /// The section with this id and its number as displayed, counting from 1.
@@ -84,6 +96,7 @@ fn section_header(review: &Review, k: &Kit) -> El {
         .gap(12.0)
         .child(position(review, k))
         .child(title)
+        .children(tested(review, k))
 }
 
 /// The diff's leading content: it scrolls away with the code.
@@ -93,7 +106,7 @@ fn notes(s: &State, k: &Kit) -> El {
     let threads = section_threads(s);
     let drafts = section_drafts(review);
     let guide = (&review.guide_dir, review.guide.guide.generated_at);
-    memo(NOTES, (guide, at, &threads, &drafts), || {
+    memo(NOTES, (guide, at, &threads, &drafts, k.dark), || {
         let body = match at {
             SectionRef::Guide(i) => guide_body(&review.guide.guide.sections[i], k),
             SectionRef::Tool(tool) => prose(explanation(tool), k).key("explanation"),

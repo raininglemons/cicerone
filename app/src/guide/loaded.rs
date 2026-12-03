@@ -110,6 +110,36 @@ impl Loaded {
         }
     }
 
+    /// The test fragments whose `tests` name `section`, as (owning section, fragment), in `order`.
+    pub fn tests_for(&self, section: SectionRef, order: &[SectionRef]) -> Vec<(SectionRef, usize)> {
+        let id = self.id(section);
+        order
+            .iter()
+            .filter(|&&owner| owner != section)
+            .flat_map(|&owner| {
+                let views = self.fragments(owner).iter().enumerate();
+                views
+                    .filter(|(_, v)| v.fragment.tests.iter().any(|t| t.as_str() == id))
+                    .map(move |(file, _)| (owner, file))
+            })
+            .collect()
+    }
+
+    pub fn tested(&self, section: SectionRef, order: &[SectionRef]) -> Vec<SectionRef> {
+        let fragments = self.fragments(section);
+        let named = |s: &SectionRef| {
+            let id = self.id(*s);
+            fragments
+                .iter()
+                .any(|v| v.fragment.tests.iter().any(|t| t.as_str() == id))
+        };
+        order
+            .iter()
+            .copied()
+            .filter(|&s| s != section && named(&s))
+            .collect()
+    }
+
     /// Architecture §5.3, by change.json's status: a header-only patch parses as modified.
     fn find_file(&self, span: &LineSpan) -> Option<&ChangedFile> {
         self.change.files.iter().find(|file| match span.side {
@@ -133,6 +163,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use rune_kit::diff::{LineRef, Side};
+    use serde_json::json;
 
     use super::super::{load, sample};
     use super::SectionRef;
@@ -166,6 +197,64 @@ mod tests {
         let split = span("src/split.ts", LineSpanSide::New, 3, 5);
         let at = guide.locate_span(&split, Strategy::DefinitionsFirst);
         assert_eq!(at, Some((USES, 0, LineRef::new(Side::New, 5))));
+    }
+
+    fn with_tests(name: &str) -> crate::guide::Loaded {
+        let paths = sample::write(name);
+        sample::edit(&paths.guide_dir.join("guide.json"), |guide| {
+            for id in ["early", "late"] {
+                let mut section = guide["sections"][0].clone();
+                section["id"] = id.into();
+                section["role"] = "test".into();
+                guide["sections"].as_array_mut().unwrap().push(section);
+            }
+            guide["order"]["consumersFirst"] = json!(["uses", "defs", "early", "late"]);
+            guide["order"]["definitionsFirst"] = json!(["defs", "late", "uses", "early"]);
+        });
+        sample::edit(&paths.guide_dir.join("fragments.json"), |set| {
+            let fragments = set["fragments"].as_array_mut().unwrap();
+            for (section, path, tests) in [
+                ("early", "test/early.test.ts", json!(["defs"])),
+                ("late", "test/late.test.ts", json!(["defs", "uses"])),
+            ] {
+                let mut fragment = fragments[0].clone();
+                fragment["key"] = format!("{section}:{path}").into();
+                fragment["sectionId"] = section.into();
+                fragment["path"] = path.into();
+                fragment["patch"] = format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,1 @@\n-x\n+y\n").into();
+                fragment["tests"] = tests;
+                fragments.push(fragment);
+            }
+        });
+        load(paths).unwrap()
+    }
+
+    #[test]
+    fn a_section_lists_the_test_fragments_that_name_it_in_reading_order() {
+        let guide = with_tests("tests-index");
+        let (early, late) = (SectionRef::Guide(2), SectionRef::Guide(3));
+        let consumers = guide.order(Strategy::ConsumersFirst);
+        assert_eq!(guide.tests_for(DEFS, consumers), [(early, 0), (late, 0)]);
+        let definitions = guide.order(Strategy::DefinitionsFirst);
+        assert_eq!(guide.tests_for(DEFS, definitions), [(late, 0), (early, 0)]);
+        assert_eq!(guide.tests_for(USES, definitions), [(late, 0)]);
+        assert_eq!(guide.tests_for(late, definitions), []);
+        assert_eq!(guide.tested(late, definitions), [DEFS, USES]);
+        assert_eq!(guide.tested(late, consumers), [USES, DEFS]);
+    }
+
+    #[test]
+    fn a_guide_without_tags_names_no_tests() {
+        let paths = sample::write("tests-none");
+        sample::edit(&paths.guide_dir.join("guide.json"), |guide| {
+            guide["sections"][0]["uses"] = json!(["defs"]);
+        });
+        let guide = load(paths).unwrap();
+        let order = guide.order(Strategy::ConsumersFirst);
+        for &section in order {
+            assert_eq!(guide.tests_for(section, order), []);
+            assert_eq!(guide.tested(section, order), []);
+        }
     }
 
     #[test]
