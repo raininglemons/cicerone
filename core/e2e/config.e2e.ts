@@ -185,6 +185,20 @@ describe('config --set and --reset', () => {
     expect((await readConfig()).watchedRepos).toEqual(['github:acme/tools']);
   });
 
+  it('a config.json that still holds jira is read and rewritten without it', async () => {
+    const earlier = { ...Config.parse({}), jira: { criteriaFieldId: null } };
+    await writeConfig(`${JSON.stringify(earlier, null, 2)}\n`);
+
+    const shown = reportOf(await config([]));
+    expect(shown.problems).toEqual([]);
+    expect(shown.config).toEqual(Config.parse({}));
+
+    reportOf(await set({ appearance: 'dark' }));
+    const written: unknown = JSON.parse(await readFile(configFile, 'utf8'));
+    expect(written).not.toHaveProperty('jira');
+    expect(written).toMatchObject({ appearance: 'dark' });
+  });
+
   it('--set does not repair an invalid file', async () => {
     await writeConfig('{');
     const run = await set({ appearance: 'dark' });

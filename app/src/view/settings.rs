@@ -168,7 +168,7 @@ fn cards(at: &At, layer: &mut Vec<El>) -> El {
         .child(orders(at))
         .child(interval(at, layer))
         .child(merging(at, layer))
-        .child(tickets(at))
+        .child(clones(at))
         .child(storage(at, layer));
     let cards = if at.loading {
         cards.opacity(0.45)
@@ -1050,37 +1050,10 @@ fn merging(at: &At, layer: &mut Vec<El>) -> El {
         ))
 }
 
-fn tickets(at: &At) -> El {
+fn clones(at: &At) -> El {
     let k = at.k;
-    let enabled = at.usable(Group::Tickets, false);
+    let enabled = at.usable(Group::Clones, false);
     let fields = &at.s.settings.fields;
-    let saved_jira = at
-        .draft
-        .jira
-        .as_ref()
-        .and_then(|j| j.criteria_field_id.as_ref())
-        .map_or(String::new(), |id| id.as_str().to_owned());
-    let jira_error = at.problem_where(Group::Tickets, "jira-error", |key| key.starts_with("jira"));
-    let jira = field(
-        &fields.jira,
-        "customfield_10042",
-        Some(300.0),
-        jira_error.is_some(),
-        enabled,
-        k,
-    )
-    .on_edit(|s: &mut State| &mut s.settings.fields.jira)
-    .on_submit(|s: &mut State, _| save_jira(s))
-    .build(&theme::controls(k))
-    .outlined(k)
-    .key("jira-field");
-    let changed = fields.jira.text.trim() != saved_jira;
-    let jira_save = (enabled && changed).then(|| press(|s, _| save_jira(s)));
-    let jira_block = labelled("Jira acceptance-criteria field", k)
-        .child(row().gap(8.0).center_y().child(jira).child(
-            setting_button("Save", Size::Field, true, k, jira_save.flatten()).key("jira-save"),
-        ))
-        .children(jira_error);
     let rows = at
         .draft
         .repos
@@ -1111,7 +1084,7 @@ fn tickets(at: &At) -> El {
                     let Some(config) = draft(s) else { return };
                     let mut repos = config.repos.clone();
                     repos.remove(&repo);
-                    save(s, Group::Tickets, json!({ "repos": repos }));
+                    save(s, Group::Clones, json!({ "repos": repos }));
                 })
             });
             let remove =
@@ -1119,9 +1092,8 @@ fn tickets(at: &At) -> El {
             entry(format!("clone-{i}"), content, vec![remove], k)
         })
         .collect();
-    let clone_error = at.problem_where(Group::Tickets, "clone-error", |key| {
-        key.starts_with("repos")
-    });
+    let clone_error =
+        at.problem_where(Group::Clones, "clone-error", |key| key.starts_with("repos"));
     let repo = field(
         &fields.clone_repo,
         "owner/repo",
@@ -1153,7 +1125,7 @@ fn tickets(at: &At) -> El {
         !fields.clone_repo.text.trim().is_empty() && !fields.clone_path.text.trim().is_empty();
     let add = (enabled && filled).then(|| press(|s, _| add_clone(s)));
     let add = setting_button("Add", Size::Field, false, k, add.flatten()).key("clone-add");
-    let clones = labelled("Local clones", k)
+    card(Group::Clones, "clones", "Your own clones", k)
         .child(
             col()
                 .w_full()
@@ -1164,20 +1136,7 @@ fn tickets(at: &At) -> El {
         .child(helper(
             "Use a clone you already have instead of one Cicerone keeps.",
             k,
-        ));
-    card(Group::Tickets, "tickets", "Tickets and clones", k)
-        .child(jira_block)
-        .child(clones)
-}
-
-fn save_jira(s: &mut State) {
-    let id = s.settings.fields.jira.text.trim().to_owned();
-    let id = (!id.is_empty()).then_some(id);
-    save(
-        s,
-        Group::Tickets,
-        json!({ "jira": { "criteriaFieldId": id } }),
-    );
+        ))
 }
 
 fn add_clone(s: &mut State) {
@@ -1189,7 +1148,7 @@ fn add_clone(s: &mut State) {
     }
     let mut repos = config.repos.clone();
     repos.insert(repo, path);
-    save(s, Group::Tickets, json!({ "repos": repos }));
+    save(s, Group::Clones, json!({ "repos": repos }));
 }
 
 /// Bytes as Finder counts them: decimal units, one decimal place under ten.
@@ -1476,10 +1435,6 @@ pub fn settle_fields(
     old: Option<&Config>,
     new: &Config,
 ) {
-    let jira = |c: &Config| {
-        let id = c.jira.as_ref().and_then(|j| j.criteria_field_id.as_ref());
-        id.map_or(String::new(), |id| id.as_str().to_owned())
-    };
     let effort = |c: &Config| agent_of(c).2.unwrap_or_default();
     let instructions = |c: &Config| c.instructions.as_str().to_owned();
     let typed = [
@@ -1489,7 +1444,6 @@ pub fn settle_fields(
             old.map(instructions),
             instructions(new),
         ),
-        (&mut fields.jira, old.map(jira), jira(new)),
     ];
     for (edit, before, after) in typed {
         let untouched = edit.text.trim() == before.unwrap_or_default();
@@ -1553,7 +1507,6 @@ mod tests {
     fn config(effort: Option<&str>, watched: &[&str], orders: Value) -> Config {
         serde_json::from_value(json!({
             "agent": { "provider": "claude", "model": "opus", "effort": effort },
-            "jira": { "criteriaFieldId": null },
             "watchedRepos": watched,
             "agentChoices": [{ "provider": "claude", "model": "opus" }],
             "repos": {},

@@ -26,7 +26,6 @@ export enum Stage {
 
 export enum WarningCode {
   TICKET_UNAVAILABLE = 'ticket-unavailable',
-  CRITERIA_FIELD_MISSING = 'criteria-field-missing',
   UNEXPLAINED_LINES = 'unexplained-lines',
   DIFF_SUMMARISED = 'diff-summarised',
   CITATION_UNLINKED = 'citation-unlinked',

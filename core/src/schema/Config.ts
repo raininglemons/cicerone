@@ -13,11 +13,6 @@ export const AgentConfig = z.strictObject({
 });
 export type AgentConfig = z.infer<typeof AgentConfig>;
 
-export const JiraConfig = z.strictObject({
-  criteriaFieldId: z.string().min(1).nullable().default(null)
-});
-export type JiraConfig = z.infer<typeof JiraConfig>;
-
 export const AgentChoice = z.strictObject({
   provider: AgentProviderSchema,
   model: z.string().min(1).nullable()
@@ -90,9 +85,16 @@ export const TidyConfig = z.strictObject({
 });
 export type TidyConfig = z.infer<typeof TidyConfig>;
 
-export const Config = z.strictObject({
+// Every file written before the Jira field was retired holds `jira`; strict keys would refuse it.
+function withoutJira(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || !('jira' in value)) {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'jira'));
+}
+
+const ConfigObject = z.strictObject({
   agent: AgentConfig.prefault({}),
-  jira: JiraConfig.prefault({}),
   watchedRepos: z
     .array(RepoKey)
     .overwrite((repos) => [...new Set(repos)])
@@ -113,4 +115,6 @@ export const Config = z.strictObject({
   merge: MergeConfig.prefault({}),
   tidy: TidyConfig.prefault({})
 });
+
+export const Config = z.preprocess(withoutJira, ConfigObject);
 export type Config = z.infer<typeof Config>;

@@ -21,7 +21,7 @@ pub enum Group {
     Orders,
     Interval,
     Merging,
-    Tickets,
+    Clones,
     Storage,
 }
 
@@ -48,7 +48,6 @@ pub struct Fields {
     pub instructions: TextEdit,
     pub order_name: TextEdit,
     pub order_prompt: TextEdit,
-    pub jira: TextEdit,
     pub clone_repo: TextEdit,
     pub clone_path: TextEdit,
 }

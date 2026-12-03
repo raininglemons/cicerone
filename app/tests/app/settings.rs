@@ -87,6 +87,23 @@ fn settings_opens_from_home_and_shows_what_the_file_holds() {
 }
 
 #[test]
+fn settings_opens_on_a_config_json_that_still_holds_jira() {
+    let home = home_fixture("settings_opens_on_jira", "home");
+    home.edit_config(|c| c["jira"] = json!({ "criteriaFieldId": null }));
+    let mut rt = open_from_home(&home);
+
+    assert!(!is_shown(&rt, "settings-invalid"));
+    assert!(holds(&text(&rt, "card-clones"), "Your own clones"));
+    type_into(&mut rt, "clone-repo", "acme/widgets");
+    type_into(&mut rt, "clone-path", "/src/widgets");
+    tap(&mut rt, "clone-add");
+    wait_config(&mut rt, &home, "the clone in config.json", |c| {
+        c["repos"]["github:acme/widgets"] == "/src/widgets"
+    });
+    assert_eq!(home.config().get("jira"), None);
+}
+
+#[test]
 fn command_comma_opens_settings_over_a_guide_and_returns_to_it() {
     let home = home_fixture("command_comma_opens_settings_over_a_guide", "home");
     let (mut rt, guide) = open_pr7(&home);

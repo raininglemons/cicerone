@@ -1520,7 +1520,6 @@
       "type": "string",
       "enum": [
         "ticket-unavailable",
-        "criteria-field-missing",
         "unexplained-lines",
         "diff-summarised",
         "citation-unlinked",
@@ -1744,25 +1743,6 @@
               ]
             },
             "effort": {
-              "default": null,
-              "anyOf": [
-                {
-                  "type": "string",
-                  "minLength": 1
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "additionalProperties": false
-        },
-        "jira": {
-          "default": {},
-          "type": "object",
-          "properties": {
-            "criteriaFieldId": {
               "default": null,
               "anyOf": [
                 {

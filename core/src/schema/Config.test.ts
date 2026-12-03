@@ -4,12 +4,11 @@ import { MergeMethod } from './MergeMethod.js';
 import { Appearance, Config } from './Config.js';
 
 describe('Config', () => {
-  it('loads a config file written before Home, keeping its keys and defaulting the new ones', () => {
+  it('loads a config file written before Home, keeping its keys, dropping jira and defaulting the new ones', () => {
     expect(
       Config.parse({ agent: { provider: 'codex' }, jira: { criteriaFieldId: 'cf_1' } })
     ).toEqual({
       agent: { provider: AgentProvider.CODEX, model: null, effort: null },
-      jira: { criteriaFieldId: 'cf_1' },
       watchedRepos: [],
       agentChoices: [
         { provider: AgentProvider.CLAUDE, model: 'opus' },
