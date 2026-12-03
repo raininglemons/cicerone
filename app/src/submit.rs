@@ -5,7 +5,7 @@ use rune::Waker;
 
 use crate::drafts::reviews;
 use crate::process::{Cicerone, Job, Line, Process};
-use crate::schema::{ErrorCode, Event, PostedReview, ReviewVerdict};
+use crate::schema::{ErrorCode, Event, PostedReview, ReviewVerdict, WarningCode};
 
 pub enum Posting<P = Job> {
     Idle,
@@ -13,6 +13,18 @@ pub enum Posting<P = Job> {
     Running(P),
     Failed { code: ErrorCode, message: String },
     Done { url: String },
+}
+
+/// How a `--events` command without a lifeline ended: `submit`, and `merge` in its two event forms.
+pub(crate) enum Ended {
+    Done {
+        guide_dir: String,
+        review_url: Option<String>,
+    },
+    Failed {
+        code: ErrorCode,
+        message: String,
+    },
 }
 
 impl<P: Process> Posting<P> {
@@ -25,16 +37,9 @@ impl<P: Process> Posting<P> {
     ) -> Posting<P> {
         let guide = guide_dir.to_string_lossy();
         let verdict = format!("--verdict={verdict}");
-        let args = ["submit", &guide, &verdict, "--events"];
-        match P::spawn(cicerone, &args, None, waker.clone()) {
+        match spawn(&["submit", &guide, &verdict, "--events"], cicerone, waker) {
             Ok(job) => Posting::Running(job),
-            Err(why) => Posting::Failed {
-                code: match why.kind() {
-                    io::ErrorKind::NotFound => ErrorCode::Prerequisite,
-                    _ => ErrorCode::Internal,
-                },
-                message: format!("could not start {}: {why}", cicerone.bin.display()),
-            },
+            Err((code, message)) => Posting::Failed { code, message },
         }
     }
 
@@ -43,44 +48,86 @@ impl<P: Process> Posting<P> {
         let Posting::Running(job) = self else {
             return false;
         };
-        for line in job.drain() {
-            let ended = match line {
-                Line::Out(text) => match serde_json::from_str::<Event>(&text) {
-                    Ok(Event::Done { review_url, .. }) => Posting::Done {
-                        url: review_url.unwrap_or_default(),
-                    },
-                    Ok(Event::Error { code, message }) => Posting::Failed { code, message },
-                    Ok(_) => continue,
-                    Err(_) => {
-                        let line: String = text.chars().take(200).collect();
-                        Posting::Failed {
-                            code: ErrorCode::Internal,
-                            message: format!(
-                                "cicerone printed something this app does not understand (version mismatch?): {line}"
-                            ),
-                        }
-                    }
-                },
-                Line::Exit { code, stderr_tail } => Posting::Failed {
-                    code: ErrorCode::Internal,
-                    message: match (code, stderr_tail.trim()) {
-                        (_, tail) if !tail.is_empty() => tail.to_owned(),
-                        (Some(code), _) => {
-                            format!("cicerone exited with code {code} without saying why")
-                        }
-                        (None, _) => "cicerone was stopped before it answered".to_owned(),
-                    },
-                },
-            };
-            // Dropping the job at its last event is safe: without a lifeline the core finishes on its own.
-            *self = ended;
-            return true;
-        }
-        false
+        *self = match drain_events(job, &mut |_, _| {}) {
+            None => return false,
+            Some(Ended::Done { review_url, .. }) => Posting::Done {
+                url: review_url.unwrap_or_default(),
+            },
+            Some(Ended::Failed { code, message }) => Posting::Failed { code, message },
+        };
+        true
     }
 
     pub fn is_live(&self) -> bool {
         matches!(self, Posting::Saving | Posting::Running(_))
+    }
+}
+
+pub(crate) fn spawn<P: Process>(
+    args: &[&str],
+    cicerone: &Cicerone,
+    waker: &Waker,
+) -> Result<P, (ErrorCode, String)> {
+    P::spawn(cicerone, args, None, waker.clone()).map_err(|why| {
+        let code = match why.kind() {
+            io::ErrorKind::NotFound => ErrorCode::Prerequisite,
+            _ => ErrorCode::Internal,
+        };
+        (code, not_started(cicerone, &why))
+    })
+}
+
+pub(crate) fn not_started(cicerone: &Cicerone, why: &io::Error) -> String {
+    format!("could not start {}: {why}", cicerone.bin.display())
+}
+
+pub(crate) fn drain_events<P: Process>(
+    job: &mut P,
+    warn: &mut dyn FnMut(WarningCode, String),
+) -> Option<Ended> {
+    for line in job.drain() {
+        let ended = match line {
+            Line::Out(text) => match serde_json::from_str::<Event>(&text) {
+                Ok(Event::Done {
+                    guide_dir,
+                    review_url,
+                    ..
+                }) => Ended::Done {
+                    guide_dir,
+                    review_url,
+                },
+                Ok(Event::Error { code, message }) => Ended::Failed { code, message },
+                Ok(Event::Warning { code, message }) => {
+                    warn(code, message);
+                    continue;
+                }
+                Ok(_) => continue,
+                Err(_) => Ended::Failed {
+                    code: ErrorCode::Internal,
+                    message: not_understood(&text),
+                },
+            },
+            Line::Exit { code, stderr_tail } => Ended::Failed {
+                code: ErrorCode::Internal,
+                message: exit_message(code, stderr_tail.trim()),
+            },
+        };
+        // Dropping the job at its last event is safe: without a lifeline the core finishes on its own.
+        return Some(ended);
+    }
+    None
+}
+
+pub(crate) fn not_understood(line: &str) -> String {
+    let line: String = line.chars().take(200).collect();
+    format!("cicerone printed something this app does not understand (version mismatch?): {line}")
+}
+
+pub(crate) fn exit_message(code: Option<i32>, stderr: &str) -> String {
+    match code {
+        _ if !stderr.is_empty() => stderr.to_owned(),
+        Some(code) => format!("cicerone exited with code {code} without saying why"),
+        None => "cicerone was stopped before it answered".to_owned(),
     }
 }
 
@@ -89,27 +136,31 @@ pub fn last_review(guide_dir: &Path) -> Option<PostedReview> {
     reviews(guide_dir).pop()
 }
 
+/// A scripted `Process` for the unit tests of the modules that start `cicerone`.
 #[cfg(test)]
-mod tests {
+pub(crate) mod fake {
     use std::cell::RefCell;
     use std::collections::VecDeque;
-    use std::path::PathBuf;
+    use std::io;
+    use std::path::{Path, PathBuf};
     use std::rc::Rc;
     use std::sync::Arc;
 
-    use super::*;
+    use rune::Waker;
+
+    use crate::process::{Cicerone, Line, Process};
 
     #[derive(Default)]
-    struct Script {
-        args: Vec<String>,
-        first_line: Option<String>,
+    pub(crate) struct Script {
+        pub(crate) args: Vec<String>,
+        pub(crate) first_line: Option<String>,
         lines: VecDeque<Line>,
     }
 
-    struct Fake(Rc<RefCell<Script>>);
+    pub(crate) struct Fake(Rc<RefCell<Script>>);
 
     thread_local! {
-        static SPAWNED: RefCell<Option<Rc<RefCell<Script>>>> = const { RefCell::new(None) };
+        static SPAWNED: RefCell<Vec<Rc<RefCell<Script>>>> = const { RefCell::new(Vec::new()) };
     }
 
     impl Process for Fake {
@@ -127,7 +178,7 @@ mod tests {
                 first_line: first_line.map(str::to_owned),
                 ..Script::default()
             }));
-            SPAWNED.with(|s| *s.borrow_mut() = Some(script.clone()));
+            SPAWNED.with(|s| s.borrow_mut().push(script.clone()));
             Ok(Fake(script))
         }
         fn drain(&mut self) -> Vec<Line> {
@@ -137,22 +188,50 @@ mod tests {
         fn kill(&mut self) {}
     }
 
-    fn start(bin: &str, verdict: ReviewVerdict) -> Posting<Fake> {
-        let cicerone = Cicerone {
+    pub(crate) fn cicerone(bin: &str) -> Cicerone {
+        Cicerone {
             bin: PathBuf::from(bin),
             env: Vec::new(),
-        };
-        let waker: Waker = Arc::new(|| {});
-        Posting::start(Path::new("/g/a"), verdict, &cicerone, &waker)
+        }
     }
 
-    fn send(lines: Vec<Line>) {
-        let script = SPAWNED.with(|s| s.borrow().clone().unwrap());
-        script.borrow_mut().lines.extend(lines);
+    pub(crate) fn waker() -> Waker {
+        Arc::new(|| {})
     }
 
-    fn out(json: &str) -> Line {
+    /// The last job started on this thread.
+    pub(crate) fn last() -> Rc<RefCell<Script>> {
+        SPAWNED.with(|s| s.borrow().last().cloned().expect("a job was started"))
+    }
+
+    pub(crate) fn spawns() -> usize {
+        SPAWNED.with(|s| s.borrow().len())
+    }
+
+    /// Lines for the last job to print, read at its next drain.
+    pub(crate) fn send(lines: Vec<Line>) {
+        last().borrow_mut().lines.extend(lines);
+    }
+
+    pub(crate) fn out(json: &str) -> Line {
         Line::Out(json.to_owned())
+    }
+
+    pub(crate) fn exit(code: i32, stderr: &str) -> Line {
+        Line::Exit {
+            code: Some(code),
+            stderr_tail: stderr.to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::{Fake, cicerone, exit, last, out, send, waker};
+    use super::*;
+
+    fn start(bin: &str, verdict: ReviewVerdict) -> Posting<Fake> {
+        Posting::start(Path::new("/g/a"), verdict, &cicerone(bin), &waker())
     }
 
     fn state(posting: &Posting<Fake>) -> String {
@@ -171,12 +250,11 @@ mod tests {
     #[test]
     fn a_post_runs_submit_with_the_verdict_and_ends_at_its_done_or_error() {
         let mut posting = start("cicerone", ReviewVerdict::RequestChanges);
-        let script = SPAWNED.with(|s| s.borrow().clone().unwrap());
         assert_eq!(
-            script.borrow().args,
+            last().borrow().args,
             ["submit", "/g/a", "--verdict=request-changes", "--events"]
         );
-        assert_eq!(script.borrow().first_line, None);
+        assert_eq!(last().borrow().first_line, None);
 
         send(vec![out(PROGRESS), out(WARNING)]);
         assert!(!posting.drain());
@@ -192,11 +270,7 @@ mod tests {
         let mut posting = start("cicerone", ReviewVerdict::Approve);
         let error =
             r#"{"kind":"error","code":"stale-guide","message":"the pull request has new commits"}"#;
-        let exit = Line::Exit {
-            code: Some(8),
-            stderr_tail: String::new(),
-        };
-        send(vec![out(PROGRESS), out(error), exit]);
+        send(vec![out(PROGRESS), out(error), exit(8, "")]);
         assert!(posting.drain());
         assert_eq!(
             state(&posting),
@@ -207,10 +281,7 @@ mod tests {
     #[test]
     fn a_post_that_ends_without_saying_why_fails_with_stderr_or_cannot_start() {
         let mut posting = start("cicerone", ReviewVerdict::Comment);
-        send(vec![Line::Exit {
-            code: Some(1),
-            stderr_tail: "node: out of memory\n".to_owned(),
-        }]);
+        send(vec![exit(1, "node: out of memory\n")]);
         assert!(posting.drain());
         assert_eq!(state(&posting), "failed internal: node: out of memory");
 
