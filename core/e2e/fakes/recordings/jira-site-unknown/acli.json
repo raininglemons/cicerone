@@ -1,0 +1,10 @@
+[
+  {
+    "argv": ["jira", "workitem", "view", "HAY-318", "--json", "--fields", "*all"],
+    "stdoutFile": "workitem-HAY-318.json"
+  },
+  {
+    "argv": ["jira", "auth", "status"],
+    "stdoutFile": "acli-auth-status.txt"
+  }
+]

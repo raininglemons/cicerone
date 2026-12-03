@@ -6,5 +6,10 @@
   {
     "argv": ["jira", "auth", "status"],
     "stdoutFile": "doctor-acli-auth-status.txt"
+  },
+  {
+    "argv": ["jira", "workitem", "view", "HAY-318", "--json", "--fields", "*all"],
+    "stderr": "✗ Error: failed to fetch work item details\n",
+    "exitCode": 1
   }
 ]

@@ -587,6 +587,43 @@ describe('generate', () => {
   });
 });
 
+describe.skip('generate with quotes (skipped until J4 builds the quote check)', () => {
+  const quotes = (guide: Guide) =>
+    guide.ticketCheck.map(({ criterionId, quote }) => ({ criterionId, quote }));
+
+  it('an issue without a criteria list has its quotes checked', async () => {
+    const run = await generate(['--ticket', '98'], { scenario: 'generate-issue-prose' });
+    expectSuccess(run);
+    const guide = await readGuide(run);
+
+    expect(agentCalls(run).map(mode)).toEqual(['start']);
+    expect(guide.ticketKey).toBe('raininglemons/cicerone#98');
+    expect(quotes(guide)).toEqual([
+      { criterionId: 'ac-1', quote: 'every client must share one connection per process' },
+      {
+        criterionId: 'ac-2',
+        quote: 'a dropped connection must be reopened once rather than once per client'
+      },
+      { criterionId: 'ac-3', quote: null }
+    ]);
+    expect(guide.validation.unquotedCriteria).toEqual(['ac-3']);
+  });
+
+  it("a listed criterion shows the ticket's text", async () => {
+    const run = await generate([], { scenario: 'generate-listed-reworded' });
+    expectSuccess(run);
+    const guide = await readGuide(run);
+
+    expect(guide.ticketKey).toBe('raininglemons/cicerone#12');
+    expect(guide.ticketCheck[0]).toMatchObject({
+      criterionId: 'ac-1',
+      criterion: 'Every client shares one connection per process',
+      quote: null
+    });
+    expect(guide.validation.unquotedCriteria).toEqual([]);
+  });
+});
+
 type Recording = { argv: string[]; stdoutFile?: string };
 type StreamLine = Record<string, unknown> & {
   type?: string;
@@ -655,15 +692,23 @@ describe('generate recordings', () => {
           'issue view 99 --repo raininglemons/cicerone --json number,title,body,url,state'
       );
 
-    const scenarios = (await readdir(recordingsDir)).filter((name) => name.startsWith('generate-'));
+    const scenarios = (await readdir(recordingsDir)).filter(
+      (name) => name.startsWith('generate-') || name.startsWith('jira-')
+    );
     const checked: string[] = [];
     for (const scenario of scenarios.sort()) {
+      const isJira = scenario.startsWith('jira-');
+      const ghOf = (argvs: string[][]) =>
+        argvs.filter(
+          (argv) =>
+            argv.slice(0, 2).join(' ') !== 'repo clone' &&
+            argv.slice(0, 3).join(' ') !== 'issue view 98' &&
+            !(isJira && argv[0] === 'issue')
+        );
       expect(
-        (await recordingsOf(scenario, 'gh'))
-          .map((entry) => entry.argv)
-          .filter((argv) => argv.slice(0, 2).join(' ') !== 'repo clone'),
+        ghOf((await recordingsOf(scenario, 'gh')).map((entry) => entry.argv)),
         scenario
-      ).toEqual(gatherGh);
+      ).toEqual(ghOf(gatherGh));
       const replies = [
         ...(await recordingsOf(scenario, 'claude')).map((entry) => ({ tool: 'claude', entry })),
         ...(await recordingsOf(scenario, 'codex')).map((entry) => ({ tool: 'codex', entry }))
@@ -685,7 +730,7 @@ describe('generate recordings', () => {
         expect(
           draft.ticketCheck.map((check) => check.criterionId),
           label
-        ).toEqual(['ac-1', 'ac-2', 'ac-3']);
+        ).toEqual(isJira ? ['ac-1', 'ac-2'] : ['ac-1', 'ac-2', 'ac-3']);
         const spans = [
           ...draft.sections.flatMap((section) => section.ranges),
           ...draft.ticketCheck.flatMap((check) => check.evidence)
@@ -722,6 +767,8 @@ describe('generate recordings', () => {
       'generate-cycle/repair-3.jsonl',
       'generate-cycle/start.jsonl',
       'generate-interleaved/start.jsonl',
+      'generate-issue-prose/start.jsonl',
+      'generate-listed-reworded/start.jsonl',
       'generate-pr/start.jsonl',
       'generate-regroup/start.jsonl',
       'generate-repair/repair.jsonl',
@@ -730,7 +777,11 @@ describe('generate recordings', () => {
       'generate-unexplained/repair-1.jsonl',
       'generate-unexplained/repair-2.jsonl',
       'generate-unexplained/repair-3.jsonl',
-      'generate-unexplained/start.jsonl'
+      'generate-unexplained/start.jsonl',
+      'jira-field-table/start.jsonl',
+      'jira-quote-repaired/repair.jsonl',
+      'jira-quote-repaired/start.jsonl',
+      'jira-quote-unfound/start.jsonl'
     ]);
   });
 });

@@ -16,6 +16,7 @@ import { LatestGuide } from '../src/schema/LatestGuide.js';
 import { Side } from '../src/schema/LineSpan.js';
 import { RefreshPlan } from '../src/schema/RefreshPlan.js';
 import { Thread } from '../src/schema/Thread.js';
+import { Ticket } from '../src/schema/Ticket.js';
 import {
   buildFixture,
   HEAD_REF,
@@ -896,6 +897,32 @@ describe('refresh with reviewer instructions', () => {
     expect((await readGuide(fixture.vars.reviewHead)).instructions).toBe(
       'LATER-VOICE-9b2e: write tersely.'
     );
+  });
+});
+
+describe.skip('refresh of a guide written before quotes (skipped until J4 builds the quote check)', () => {
+  it('a guide written before quotes is not flagged by an update', async () => {
+    await generateGuide();
+    const ticketPath = join(oldDir(), 'ticket.json');
+    const guidePath = join(oldDir(), 'guide.json');
+    const ticket = Ticket.parse(await readJson(ticketPath));
+    await writeFile(
+      ticketPath,
+      JSON.stringify({ ...ticket, body: 'Clients should share one connection.', criteria: [] })
+    );
+    await writeFile(
+      guidePath,
+      JSON.stringify({ ...Guide.parse(await readJson(guidePath)), promptVersion: 5 })
+    );
+    await push(PrHead.REVIEW);
+    const run = await refresh(['--no-agent']);
+    expectExit(run, 0);
+    const updated = await readGuide(fixture.vars.reviewHead);
+
+    expect(agentCalls(run)).toEqual([]);
+    expect(updated.ticketCheck.map((check) => check.criterionId)).toEqual(['ac-1', 'ac-2', 'ac-3']);
+    expect(updated.validation.unquotedCriteria).toEqual([]);
+    expect(updated.promptVersion).toBe(5);
   });
 });
 

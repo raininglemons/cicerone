@@ -1,0 +1,17 @@
+[
+  {
+    "argv": ["jira", "workitem", "view", "HAY-318", "--json", "--fields", "*all"],
+    "stderr": "✗ Error: failed to fetch work item details\n",
+    "exitCode": 1
+  },
+  {
+    "argv": ["jira", "workitem", "view", "NOPE-1", "--json", "--fields", "*all"],
+    "stderr": "✗ Error: failed to fetch work item details\n",
+    "exitCode": 1
+  },
+  {
+    "argv": ["jira", "auth", "status"],
+    "stderr": "✗ Error: unauthorized: use 'acli jira auth login' to authenticate\n",
+    "exitCode": 1
+  }
+]

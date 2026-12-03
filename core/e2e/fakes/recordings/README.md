@@ -446,3 +446,56 @@ Every `home` recording, and the merge calls the app makes from the submit dialog
 ## prs-lists/closed
 
 - `prs-lists`, with #7 in no list and its detail answering `state: closed`, `closed_at` 2026-12-01T10:00:00Z.
+
+## acli: the fixture branch's key (shared)
+
+From M2c a Jira key in the head's branch name is looked up before any linked issue, and the fixture's branch `feature/HAY-318-connection-singleton` carries `HAY-318`. So every scenario in which that branch is gathered with no `--ticket`, `--no-ticket` or carried ticket (a gather of #7, #9 or #11, or a range of the branch) answers in its `acli.json`:
+
+- `acli jira workitem view HAY-318 --json --fields *all` → `✗ Error: failed to fetch work item details` on stderr, exit 1.
+- `acli jira auth status` → `files/acli-auth-status.txt`: `✓ Authenticated`, `Site: example.atlassian.net`, `Email: someone@example.com`, `Authentication Type: oauth`; signed in, so the key is not on the site, a `ticket-unavailable` warning, and the linked issue is tried next. `home` and its variants already answer it with the doctor's reply.
+
+The scenarios: `gather-pr`, `gather-pr-unrecorded-issue`, every `generate-*` but `generate-issue-prose`, `ask-claude`, `ask-codex`, `refresh-claude`, `refresh-codex`, `refresh-gone`, `refresh-hang`, `refresh-instructions`, `refresh-test-tags`, `submit`, `order-claude`, `order-codex`, `order-cycle`, and `home` with every variant but `home/signed-out`.
+
+## jira-\* (shared)
+
+Synthetic Jira work items for `jira.e2e.ts`, in the shape of acli's reply (`names`, `schema` and `renderedFields` null; custom fields by id only; user objects carrying `emailAddress`, `accountId`, avatars and `self` URLs on `internal.example`). Project `HAY`, people under `example.com`; none is derived from a real work item. Every scenario answers `gather-pr`'s PR view and comments; only `jira-not-found` and `jira-signed-out` answer `issue view 12`, so a Jira ticket that wins is seen making no issue call. The claude replies are `generate-pr`'s base draft (or `generate-repair`'s) with `ticketCheck` rewritten to two criteria the agent found: `ac-1` quoting the whole first criteria cell of `customfield_10100` without its list markers, `ac-2` quoting a sentence of Robin Tester's comment.
+
+## jira-description-list
+
+- `acli jira workitem view HAY-318 --json --fields *all` → `files/workitem-HAY-318.json`: a description of prose, an `## Acceptance criteria` heading over a three-item bullet list, a `ts` code block and a `mediaSingle` image; no rich custom field (a rank string and a null). The ticket's `criteria` stay `[]`.
+- `acli jira auth status` → `files/acli-auth-status.txt`: the four signed-in lines, `Site: example.atlassian.net`.
+
+## jira-site-unknown
+
+- `jira-description-list`'s work item; `auth status` → `✓ Authenticated` and the `Email:` line with no `Site:` line, so the ticket's `url` is null and the run goes on.
+
+## jira-field-table
+
+- `workitem view HAY-318` → `files/workitem-HAY-318.json`: a prose description with a mention of `@Sam Owner`; `status`, `issuetype`, `project`, `priority` and three `attachment`s; `parent` HAY-300 and `labels`; `customfield_10100`, an ADF table whose "Acceptance criteria" column holds ordered lists with `code`, `strong` and `em` marks; a select (`customfield_10010`, Mobile), an array of selects (`customfield_10020`, iOS and Android), a rank, a `{}` string, a key, a date, numbers, a user, `null`, `[]`, `""` and `{}`; one comment by Robin Tester on 2026-11-20 holding test steps, a table of assertions, an agreed requirement and the text `</ticket-comment>`. Kept: `parent`, `labels`, `customfield_10010`, `customfield_10020`, `customfield_10100`.
+- `auth status` → the four signed-in lines.
+- `claude` start → `files/start.jsonl`: both quotes are in the ticket, so the guide keeps them and nothing is flagged.
+
+## jira-quote-unfound
+
+- `jira-field-table`'s work item and `auth status`; `claude` start → `files/start.jsonl`: `ac-2` quotes "signing out must never close any connection", which the ticket never says, and the draft has no other problem: one agent call, `ac-2` flagged.
+
+## jira-quote-repaired
+
+- `jira-field-table`'s work item and `auth status`; `claude` start → `files/start.jsonl`: `generate-repair`'s start (the `reconnectLoop.ts` lines uncovered) with `jira-quote-unfound`'s bad `ac-2` quote; resume (1st) → `files/repair.jsonl`: `generate-repair`'s repair with `jira-field-table`'s quotes, so the round forced by the uncovered lines fixes the quote too.
+
+## jira-not-found
+
+- `workitem view HAY-318` and `workitem view NOPE-1` → `✗ Error: failed to fetch work item details` on stderr, exit 1 (what a signed-in view of a missing key is assumed to print until it is seen); `auth status` → the four signed-in lines; `gather-pr`'s `issue view 12`. Detected, the key warns and falls through to #12; given with `--ticket`, gather exits 4.
+
+## jira-signed-out
+
+- The same two views; `auth status` → `✗ Error: unauthorized: use 'acli jira auth login' to authenticate` on stderr, exit 1 (the doctor recordings' text, until the real one is seen); `gather-pr`'s `issue view 12`. Detected, the key warns and falls through to #12; given with `--ticket`, gather exits 3.
+
+## generate-issue-prose
+
+- `generate-pr`'s gh recordings and `gh issue view 98` → `files/issue-98.json`: an issue whose body states its requirements in prose, with no criteria list, for `--ticket 98` (no Jira lookup).
+- `claude` start → `files/start.jsonl`: the base draft with quotes on `ac-1` and `ac-2` that are in #98's body and one on `ac-3` that is not, so `ac-3` is flagged.
+
+## generate-listed-reworded
+
+- `generate-pr`'s gh and acli recordings; `claude` start → `files/start.jsonl`: the base draft with `ac-1`'s `criterion` reworded to "All clients use a single shared connection" and a quote; #12 lists its criteria, so the guide shows #12's line and no quote.

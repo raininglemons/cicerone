@@ -1,0 +1,7 @@
+{
+  "body": "Each client opens its own socket, so one user with three clients holds three connections. After this change every client must share one connection per process, and a dropped connection must be reopened once rather than once per client.\n",
+  "number": 98,
+  "state": "OPEN",
+  "title": "Clients share one connection",
+  "url": "https://github.com/raininglemons/cicerone/issues/98"
+}

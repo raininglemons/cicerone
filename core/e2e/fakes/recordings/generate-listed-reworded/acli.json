@@ -1,0 +1,11 @@
+[
+  {
+    "argv": ["jira", "workitem", "view", "HAY-318", "--json", "--fields", "*all"],
+    "stderr": "✗ Error: failed to fetch work item details\n",
+    "exitCode": 1
+  },
+  {
+    "argv": ["jira", "auth", "status"],
+    "stdoutFile": "acli-auth-status.txt"
+  }
+]

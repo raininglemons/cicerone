@@ -1,0 +1,3 @@
+✓ Authenticated
+  Email: someone@example.com
+  Authentication Type: oauth
