@@ -482,7 +482,7 @@ describe('gather', () => {
   });
 });
 
-describe.skip('gather with a Jira key on the branch (skipped until J3 builds the Jira source)', () => {
+describe('gather with a Jira key on the branch', () => {
   it('a base..head range makes no gh call', async () => {
     const run = await gather([`main..${HEAD_REF}`]);
     expectSuccess(run);

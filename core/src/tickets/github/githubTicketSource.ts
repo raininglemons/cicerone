@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { runGh } from '../../runners/runGh.js';
 import type { Ticket } from '../../schema/Ticket.js';
 import { TicketSourceKind } from '../../schema/Ticket.js';
+import { capTicket } from '../capTicket.js';
 import { parseCriteria } from '../parseCriteria.js';
 import type { TicketHints, TicketSource } from '../TicketSource.js';
 
@@ -61,7 +62,7 @@ export function githubTicketSource(repo: string): TicketSource {
         'number,title,body,url,state'
       ]);
       const issue = GhIssue.parse(JSON.parse(stdout));
-      return {
+      return capTicket({
         source: TicketSourceKind.GITHUB,
         key,
         url: issue.url,
@@ -71,7 +72,7 @@ export function githubTicketSource(repo: string): TicketSource {
         fields: [],
         comments: [],
         omitted: null
-      };
+      });
     }
   };
 }

@@ -22,6 +22,7 @@ import { loadConfig } from '../storage/loadConfig.js';
 import { writeJson } from '../storage/writeJson.js';
 import { findTicket } from '../tickets/findTicket.js';
 import { githubTicketSource } from '../tickets/github/githubTicketSource.js';
+import { jiraTicketSource } from '../tickets/jira/jiraTicketSource.js';
 
 export type Resolved = { resolved: ResolvedChange; repoDir: string };
 
@@ -109,7 +110,7 @@ export async function gatherResolved(
         body: resolved.body,
         closingIssues: resolved.closingIssues
       },
-      [githubTicketSource(changeSet.source.repo)],
+      [jiraTicketSource(), githubTicketSource(changeSet.source.repo)],
       emit
     );
   }

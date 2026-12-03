@@ -587,7 +587,7 @@ describe('generate', () => {
   });
 });
 
-describe.skip('generate with quotes (skipped until J4 builds the quote check)', () => {
+describe('generate with quotes', () => {
   const quotes = (guide: Guide) =>
     guide.ticketCheck.map(({ criterionId, quote }) => ({ criterionId, quote }));
 

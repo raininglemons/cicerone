@@ -900,7 +900,7 @@ describe('refresh with reviewer instructions', () => {
   });
 });
 
-describe.skip('refresh of a guide written before quotes (skipped until J4 builds the quote check)', () => {
+describe('refresh of a guide written before quotes', () => {
   it('a guide written before quotes is not flagged by an update', async () => {
     await generateGuide();
     const ticketPath = join(oldDir(), 'ticket.json');

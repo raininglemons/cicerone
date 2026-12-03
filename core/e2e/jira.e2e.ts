@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EventKind, WarningCode } from '../src/schema/Event.js';
 import { Guide } from '../src/schema/Guide.js';
 import { Ticket } from '../src/schema/Ticket.js';
+import { OMITTED } from '../src/tickets/capTicket.js';
 import { buildFixture, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 
@@ -138,7 +140,7 @@ async function personalValues(scenario: string): Promise<string[]> {
   return [...found];
 }
 
-describe.skip('a Jira ticket (skipped until J3 builds the Jira source)', () => {
+describe('a Jira ticket', () => {
   it('a Jira key in the branch name wins over a linked GitHub issue', async () => {
     const run = await cicerone('gather', [], 'jira-description-list');
     expectExit(run, 0);
@@ -244,7 +246,7 @@ describe.skip('a Jira ticket (skipped until J3 builds the Jira source)', () => {
   });
 });
 
-describe.skip('a Jira ticket in a guide (skipped until J3 and J4 build the source and the quote check)', () => {
+describe('a Jira ticket in a guide', () => {
   it('nothing personal or internal leaves the work item', async () => {
     const personal = await personalValues('jira-field-table');
     expect(personal).toEqual(
@@ -329,5 +331,70 @@ describe.skip('a Jira ticket in a guide (skipped until J3 and J4 build the sourc
     expect(unfound.filter((line) => line.includes('ac-1'))).toEqual([]);
     expect(guide.ticketCheck.find((check) => check.criterionId === 'ac-2')?.quote).toBe(AC2_QUOTE);
     expect(guide.validation.unquotedCriteria).toEqual([]);
+  });
+});
+
+// A copy of a recorded scenario with one of its replies swapped, for a ticket too long to commit.
+async function scenarioWith(
+  scenario: string,
+  file: string,
+  edit: (reply: Record<string, unknown>) => void
+) {
+  const dir = join(await mkdtemp(join(tmpdir(), 'scenario-')), scenario);
+  await cp(join(recordingsDir, scenario), dir, { recursive: true });
+  const path = join(dir, 'files', file);
+  const reply = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  edit(reply);
+  await writeFile(path, JSON.stringify(reply));
+  return dir;
+}
+
+describe('a long ticket', () => {
+  const lines = (count: number) => `${'x'.repeat(99)}\n`.repeat(count);
+
+  it('a Jira ticket over its caps keeps the newest comments and says it was cut', async () => {
+    const dates = ['01', '02', '03', '04', '05', '06', '07', '08'].map((day) => `2026-11-${day}`);
+    const scenario = await scenarioWith('jira-field-table', 'workitem-HAY-318.json', (reply) => {
+      const fields = reply.fields as Record<string, unknown>;
+      const recorded = (fields.comment as { comments: unknown[] }).comments;
+      fields.description = lines(250);
+      fields.comment = {
+        comments: [
+          ...dates.map((day) => ({
+            author: { displayName: 'Sam Owner' },
+            created: `${day}T10:00:00.000+0000`,
+            body: `Note of ${day}. ${'y'.repeat(7_000)}`
+          })),
+          ...recorded
+        ]
+      };
+    });
+    const run = await cicerone('gather', [], scenario);
+    expectExit(run, 0);
+    const ticket = await readTicket(run);
+
+    expect(ticket.body).toBe(lines(200).slice(0, -1));
+    expect(ticket.comments.map((comment) => comment.date)).toEqual([
+      ...dates.slice(3),
+      '2026-11-20'
+    ]);
+    expect(ticket.comments.at(-1)?.text).toBe(COMMENT);
+    expect(ticket.fields.map((field) => field.id)).toContain(CRITERIA_FIELD);
+    expect(ticket.omitted).toBe(OMITTED);
+  });
+
+  it('a GitHub issue over its cap is cut at a line end and keeps its criteria', async () => {
+    const scenario = await scenarioWith('gather-pr', 'issue-12.json', (reply) => {
+      reply.body = `${String(reply.body)}\n${lines(250)}`;
+    });
+    const run = await cicerone('gather', [], scenario);
+    expectExit(run, 0);
+    const ticket = await readTicket(run);
+
+    expect(ticket.key).toBe(LINKED_ISSUE);
+    expect(ticket.body.length).toBeLessThanOrEqual(20_000);
+    expect(ticket.body.endsWith('x'.repeat(99))).toBe(true);
+    expect(ticket.criteria.map((criterion) => criterion.id)).toEqual(['ac-1', 'ac-2', 'ac-3']);
+    expect(ticket.omitted).toBe(OMITTED);
   });
 });
