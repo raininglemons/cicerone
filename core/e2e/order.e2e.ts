@@ -30,16 +30,30 @@ const RISK_SORTED = [
   'exports',
   'connection-manager-tests'
 ];
+// RISK_EDGES less the one naming sync-worker-call-site, sorted over the updated guide's sections.
+const RISK_SORTED_UPDATED = [
+  'connection-lifecycle',
+  'token-refresh-call-site',
+  'auth-client-call-site',
+  'connection-manager',
+  'backoff',
+  'transport-rename',
+  'exports',
+  'connection-manager-tests'
+];
 const CODEX_THREAD = '019ac0de-5b6e-7c41-9a3f-2d1e0c9b8a76';
 
 let fixture: Fixture;
 let home: string;
 let prHead: string;
+let log: string;
 
 beforeEach(async () => {
   fixture = await buildFixture();
   prHead = fixture.vars.headSha;
-  home = join(await mkdtemp(join(tmpdir(), 'cicerone-order-')), 'cicerone');
+  const dir = await mkdtemp(join(tmpdir(), 'cicerone-order-'));
+  home = join(dir, 'cicerone');
+  log = join(dir, 'calls.jsonl');
   await mkdir(home, { recursive: true });
   await writeFile(join(home, 'config.json'), JSON.stringify({ readingOrders: [ORDER] }));
 });
@@ -52,7 +66,8 @@ function cicerone(args: string[], scenario: string) {
     scenario,
     vars: { ...fixture.vars, prHead },
     cwd: fixture.repoDir,
-    home
+    home,
+    log
   });
 }
 
@@ -103,7 +118,7 @@ function block(stdin: string, tag: string): { attrs: string; inner: string } {
 
 const customOf = (guide: Guide) => guide.order.custom.find((entry) => entry.id === ORDER.id);
 
-describe.skip('cicerone order (skipped until RO1 builds the command)', () => {
+describe('cicerone order', () => {
   it("the order is the sort of the reply's edges", async () => {
     const generated = await generateGuide('order-claude');
     const run = await order('order-claude');
@@ -196,9 +211,7 @@ describe.skip('cicerone order (skipped until RO1 builds the command)', () => {
     const ids = guide.sections.map((section) => section.id);
     expect(ids).toContain('backoff');
     expect(ids).not.toContain('sync-worker-call-site');
-    const sections = customOf(guide)?.sections ?? [];
-    expect([...sections].sort()).toEqual([...ids].sort());
-    expect(new Set(sections).size).toBe(sections.length);
+    expect(customOf(guide)?.sections).toEqual(RISK_SORTED_UPDATED);
     expect(guide.customOrders[0]?.headSha).toBe(fixture.vars.headSha);
     expect(guide.customOrders[0]?.edges).not.toContainEqual({
       section: 'sync-worker-call-site',
