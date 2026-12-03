@@ -8,8 +8,22 @@ import { git } from './git.js';
 
 export const HEAD_REF = 'feature/HAY-318-connection-singleton';
 export const PR_URL = 'https://github.com/raininglemons/cicerone/pull/7';
+export const AZURE_PR = 42;
 
-export type FixtureVars = {
+const AZURE_CLONE_URL = 'https://dev.azure.com/contoso/haystack%20%28web%29/_git/web';
+
+export const AZURE = {
+  azureOrgUrl: 'https://dev.azure.com/contoso',
+  azureProject: 'Haystack (Web)',
+  azureRepo: 'web',
+  azureKey: 'azure:contoso/haystack%20%28web%29/web',
+  azureCloneUrl: AZURE_CLONE_URL,
+  azurePrUrl: `${AZURE_CLONE_URL}/pullrequest/${AZURE_PR}`,
+  azureMe: '9ace0000-0000-4000-8000-00000000a001',
+  azureAuthor: '0ada0000-0000-4000-8000-00000000a002'
+};
+
+export type FixtureVars = typeof AZURE & {
   repoDir: string;
   prUrl: string;
   mainSha: string;
@@ -35,6 +49,7 @@ export async function buildFixture(): Promise<Fixture> {
   await promisify(execFile)('bash', [buildScript, repoDir]);
   const sha = async (...args: string[]) => (await git(repoDir, args)).trim();
   const vars = {
+    ...AZURE,
     repoDir,
     prUrl: PR_URL,
     mainSha: await sha('rev-parse', 'main'),
@@ -47,7 +62,7 @@ export async function buildFixture(): Promise<Fixture> {
   return { repoDir, vars };
 }
 
-// As a push to the PR: the next fetch of refs/pull/7/head sees it. A rebase moves the base branch too.
+// As a push to the PR: the branch and refs/pull/7/head move together. A rebase moves the base branch too.
 export async function pushHead(fixture: Fixture, head: PrHead): Promise<string> {
   const { vars } = fixture;
   const refs: Record<PrHead, [string, string]> = {
@@ -57,6 +72,7 @@ export async function pushHead(fixture: Fixture, head: PrHead): Promise<string> 
   };
   const [prHead, main] = refs[head];
   await git(fixture.repoDir, [ORIGIN, 'update-ref', 'refs/pull/7/head', prHead]);
+  await git(fixture.repoDir, [ORIGIN, 'update-ref', `refs/heads/${HEAD_REF}`, prHead]);
   await git(fixture.repoDir, [ORIGIN, 'update-ref', 'refs/heads/main', main]);
   return prHead;
 }

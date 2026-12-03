@@ -6,9 +6,10 @@ import { delimiter, join, resolve } from 'node:path';
 import type { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { gitEnv } from './git.js';
+import { AZURE } from './buildFixture.js';
+import { git, gitEnv } from './git.js';
 
-export const FAKE_TOOLS = ['gh', 'acli', 'claude', 'codex'];
+export const FAKE_TOOLS = ['gh', 'acli', 'az', 'claude', 'codex'];
 
 const fakesDir = fileURLToPath(new URL('../fakes/', import.meta.url));
 const recordingsDir = join(fakesDir, 'recordings');
@@ -90,6 +91,17 @@ async function makeBin(
   return bin;
 }
 
+// The exact URL the Azure clone is made from lands on the fixture; any other spelling fails offline.
+export async function writeGitConfig(dir: string, repoDir: string | undefined): Promise<string> {
+  const path = join(dir, 'gitconfig');
+  await git(dir, ['config', '--file', path, 'protocol.https.allow', 'never']);
+  if (repoDir !== undefined) {
+    const origin = join(repoDir, '.git', 'origin.git');
+    await git(dir, ['config', '--file', path, `url.${origin}.insteadOf`, AZURE.azureCloneUrl]);
+  }
+  return path;
+}
+
 function spawnNode(
   args: string[],
   cwd: string,
@@ -139,6 +151,7 @@ export async function runWithFakes(nodeArgs: string[], opts: RunOptions): Promis
     HOME: runDir,
     CICERONE_HOME: home,
     ...gitEnv,
+    GIT_CONFIG_GLOBAL: await writeGitConfig(runDir, opts.vars.repoDir),
     FAKE_CLI: join(fakesDir, 'fake-cli.js'),
     FAKE_SCENARIO: scenario,
     FAKE_LOG: logPath,

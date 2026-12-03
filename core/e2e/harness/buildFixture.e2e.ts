@@ -76,7 +76,7 @@ describe('buildFixture', () => {
     expect((await git(repoDir, ['rev-parse', `${vars.rebasedMain}^`])).trim()).toBe(vars.mainSha);
   });
 
-  it('pushHead moves what the next fetch of the PR sees, and the base with a rebase', async () => {
+  it('pushHead moves the PR and its branch in the origin, and the base with a rebase', async () => {
     const fixture = await buildFixture();
     const { repoDir, vars } = fixture;
     const dir = await mkdtemp(join(tmpdir(), 'cicerone-probe-'));
@@ -95,9 +95,13 @@ describe('buildFixture', () => {
       ).head;
     const originMain = async () =>
       (await git(repoDir, ['--git-dir=.git/origin.git', 'rev-parse', 'main'])).trim();
+    const originBranch = async () =>
+      (await git(repoDir, ['--git-dir=.git/origin.git', 'rev-parse', HEAD_REF])).trim();
 
+    expect(await originBranch()).toBe(vars.headSha);
     expect(await pushHead(fixture, PrHead.REVIEW)).toBe(vars.reviewHead);
     expect(await fetched()).toBe(vars.reviewHead);
+    expect(await originBranch()).toBe(vars.reviewHead);
     expect(await originMain()).toBe(vars.mainSha);
     expect(await pushHead(fixture, PrHead.REBASED)).toBe(vars.rebasedHead);
     expect(await fetched()).toBe(vars.rebasedHead);

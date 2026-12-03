@@ -16,10 +16,12 @@ The diff from the branch point covers each file shape the diff parser must handl
 The repo stands in for a clone of `raininglemons/cicerone` where the fixture PR is #7 (linked issue #12):
 
 - `remote.origin.url` is `https://github.com/raininglemons/cicerone.git`, and a `url.<dest>/.git/origin.git.insteadOf` rewrite sends every fetch from that URL to a bare copy on disk.
-- The bare copy at `<dest>/.git/origin.git` holds `main` and `refs/pull/7/head` (the feature branch head), and the later heads below.
+- The bare copy at `<dest>/.git/origin.git` holds `main`, the feature branch and `refs/pull/7/head` (its head), and the later heads below. It sets `uploadpack.allowReachableSHA1InWant`, so a commit can be fetched by SHA whatever git's protocol version.
 - `main` is checked out.
 
-Two later heads of #7 live only in the bare copy, for a refresh to move to (refresh-submit-architecture §10). A test moves `refs/pull/7/head` to one of them, as a push to the PR would (`pushHead` in `e2e/harness/buildFixture.ts`):
+The same repo is also Azure DevOps pull request 42 of `azure:contoso/haystack%20%28web%29/web`, in the project Azure shows as "Haystack (Web)", by Ada Lovelace, with Grace Hopper signed in (docs/azure-architecture.md §12; vars `azureOrgUrl`, `azureProject`, `azureRepo`, `azureKey`, `azureCloneUrl`, `azurePrUrl`, `azureMe`, `azureAuthor`). Azure has no `refs/pull`, so its head is the SHA `az` names and its source branch is `refs/heads/feature/HAY-318-connection-singleton`. The run's git config sends exactly `https://dev.azure.com/contoso/haystack%20%28web%29/_git/web` to the bare copy (`writeGitConfig` in `e2e/harness/runWithFakes.ts`).
+
+Two later heads of #7 live only in the bare copy, for a refresh to move to (refresh-submit-architecture §10). A test moves `refs/pull/7/head` and the feature branch to one of them, as a push to the PR would (`pushHead` in `e2e/harness/buildFixture.ts`):
 
 - `refs/pull/7/review` (var `reviewHead`): one commit on the feature head that adds `ping()` to `src/auth/AuthClient.ts` above `request()`, so its added `const connection = await this.connections.acquire();` (new line 10) is identical to a later changed line (new 15, line 10 before); rewrites `ConnectionManager.ts` line 37, which `connection-lifecycle` owns, leaving `connection-manager`'s lines 1–22 alone; adds `src/net/backoff.ts`; and rewrites both changed lines of `SyncWorker.ts`'s `push()` (new 7–8), where the recorded thread and draft sit. `tokenRefresh.ts` and `index.ts` are untouched.
 - `refs/pull/7/rebased` (var `rebasedHead`): the three feature commits replayed on `rebased-main` (var `rebasedMain`), a commit on `main` that inserts two lines at the top of `src/auth/AuthClient.ts`. The diff is the feature's with `AuthClient.ts` two lines lower on both sides. A rebase moves the base too, so `pushHead` also moves the bare copy's `main` to `rebased-main`.

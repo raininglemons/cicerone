@@ -444,8 +444,11 @@ rebased_head=$(git rev-parse HEAD)
 git checkout -q main
 
 git init -q --bare -b main .git/origin.git
-git push -q .git/origin.git main feature/HAY-318-connection-singleton:refs/pull/7/head \
+git push -q .git/origin.git main feature/HAY-318-connection-singleton \
+  feature/HAY-318-connection-singleton:refs/pull/7/head \
   "$review_head:refs/pull/7/review" "$rebased_head:refs/pull/7/rebased" \
   "$rebased_main:refs/heads/rebased-main"
+# Azure has no refs/pull, so its head is fetched by SHA; this keeps that independent of the protocol version.
+git --git-dir=.git/origin.git config uploadpack.allowReachableSHA1InWant true
 git remote add origin https://github.com/raininglemons/cicerone.git
 git config "url.$PWD/.git/origin.git.insteadOf" https://github.com/raininglemons/cicerone.git

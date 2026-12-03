@@ -6,6 +6,7 @@ import { setTimeout } from 'node:timers';
 
 const UNRECORDED = 97;
 const HANG_LIMIT_MS = 60_000;
+const ASSUMPTION = /^A([1-9]|1[0-8])$/;
 const [tool, ...argv] = process.argv.slice(2);
 
 function logCall(stdin, matched, exitCode, childPid) {
@@ -37,6 +38,29 @@ function readStdin() {
   } catch {
     return '';
   }
+}
+
+// az devops invoke takes a body only from a file, so the body stands in for stdin in matching and the log.
+function bodyOrStdin(piped) {
+  const at = argv.indexOf('--in-file');
+  if (at < 0) {
+    return piped;
+  }
+  if (at + 1 >= argv.length) {
+    throw new Error('--in-file has no path');
+  }
+  return readFileSync(argv[at + 1], 'utf8');
+}
+
+function checkAssumes(recordings) {
+  recordings.forEach((entry, index) => {
+    const named = entry.assumes;
+    if (!Array.isArray(named) || !named.every((name) => ASSUMPTION.test(name))) {
+      throw new Error(
+        `entry ${index} must name the az assumptions it rests on, as "assumes": ["A2"] or [] (docs/azure-architecture.md §13)`
+      );
+    }
+  });
 }
 
 function substitute(text, vars, callArgv) {
@@ -131,7 +155,14 @@ async function main() {
   const scenario = requireEnv('FAKE_SCENARIO');
   const logPath = requireEnv('FAKE_LOG');
   const vars = JSON.parse(readFileSync(requireEnv('FAKE_VARS'), 'utf8'));
-  const stdin = readStdin();
+  const piped = readStdin();
+  let stdin;
+  try {
+    stdin = bodyOrStdin(piped);
+  } catch (error) {
+    fail(`--in-file cannot be read: ${error.message}`, piped);
+    return;
+  }
   const recordingsPath = join(scenario, `${tool}.json`);
   const recordings = existsSync(recordingsPath)
     ? JSON.parse(readFileSync(recordingsPath, 'utf8'))
@@ -140,6 +171,9 @@ async function main() {
   let matched;
   let stdout;
   try {
+    if (tool === 'az') {
+      checkAssumes(recordings);
+    }
     matched = pick(recordings, vars, logPath, stdin);
     const file = recordings[matched]?.stdoutFile;
     stdout = file

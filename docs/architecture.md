@@ -1006,15 +1006,15 @@ Until M2c the section was hidden whenever `ticketCheck` was empty; it is now hid
 
 ### The fake CLI (`core/e2e/fakes/`)
 
-| Path                                            | What it is                                                           |
-| ----------------------------------------------- | -------------------------------------------------------------------- |
-| `fake-cli.js`                                   | One Node script that plays any tool                                  |
-| `bin/gh`, `bin/acli`, `bin/claude`, `bin/codex` | Two-line `sh` shims: `exec node …/fake-cli.js <tool> "$@"`           |
-| `recordings/<scenario>/<tool>.json`             | The recordings one scenario offers that tool                         |
-| `recordings/<scenario>/files/`                  | Reply bodies (JSON, stream-json `.jsonl`)                            |
-| `recordings/README.md`                          | One line per scenario and per recording: what it is meant to produce |
+| Path                                                      | What it is                                                           |
+| --------------------------------------------------------- | -------------------------------------------------------------------- |
+| `fake-cli.js`                                             | One Node script that plays any tool                                  |
+| `bin/gh`, `bin/acli`, `bin/az`, `bin/claude`, `bin/codex` | Two-line `sh` shims: `exec node …/fake-cli.js <tool> "$@"`           |
+| `recordings/<scenario>/<tool>.json`                       | The recordings one scenario offers that tool                         |
+| `recordings/<scenario>/files/`                            | Reply bodies (JSON, stream-json `.jsonl`)                            |
+| `recordings/README.md`                                    | One line per scenario and per recording: what it is meant to produce |
 
-Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log path), `FAKE_VARS` (path of a JSON object of strings, e.g. `headSha`, `baseSha`, `repoDir`, `worktree`, `prUrl`).
+Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log path), `FAKE_VARS` (path of a JSON object of strings, e.g. `headSha`, `baseSha`, `repoDir`, `worktree`, `prUrl`, and the Azure view's `azureOrgUrl`, `azureProject`, `azureRepo`, `azureKey`, `azureCloneUrl`, `azurePrUrl`, `azureMe`, `azureAuthor`), and `GIT_CONFIG_GLOBAL`, a git config of the run's own: `protocol.https.allow = never`, and, when the vars have a `repoDir`, `url.<repoDir>/.git/origin.git.insteadOf` the exact URL `cloneUrl` builds for the Azure fixture (`azureCloneUrl`). A real `git clone` of that URL lands on the fixture's bare origin; any other spelling fails at once, without the network.
 
 **Recording** (an entry of `<tool>.json`):
 
@@ -1031,6 +1031,8 @@ Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log 
 - A call matches an entry when the argument counts are equal and every element is equal, after `{{var}}` substitution; `"*"` matches any one argument (a schema, a uuid, a temp path).
 - `nth` (optional, 1-based) restricts the entry to the nth call that matches its `argv`; without it the entry answers every such call. This is how a repair round gets a different reply from the same arguments.
 - `stdinIncludes` (optional) further restricts the entry to calls whose stdin contains that text, and `nth` then counts only those. `gh api graphql --input -` has one argv for every query, so a mutation is told from the checks query by its name.
+- **`--in-file <path>`:** when a call's argv holds it, the file's content stands in for the call's stdin, in matching and in the log. `az devops invoke` takes a body only from a file, so `stdinIncludes` tells one `PATCH` or `POST` from another and a test reads the body from `calls[].stdin`; the temporary path itself is matched with `"*"`. A file that cannot be read fails the call as unrecorded.
+- `assumes` (required on every `az` entry): the assumptions of azure-architecture §13 the entry's reply rests on, as `["A2", "A6"]`, or `[]` for none. An `az.json` with an entry that lacks it, or names anything but `A1`…`A18`, fails every call to `az` in that scenario, so a Mac check that comes back false names its files with `grep -rl '"A13"' recordings/*/az.json`.
 - `stdoutFile` content has `{{var}}` substituted, plus `{{arg:--flag}}` for the argument that followed `--flag` in the call (so a recorded stream echoes the `--session-id` it was given).
 - `cloneFrom` (optional, `{{var}}` substituted) makes a recorded `gh repo clone` leave a real clone: before replying, the fake runs `git clone --no-checkout <cloneFrom> <dir>`, where `<dir>` is the argument before `--` (the last argument when there is none), and copies `remote.origin.url` and every `url.*.insteadOf` from `<cloneFrom>`, so the clone fetches from the fixture's bare origin as the fixture does.
 - `hang` (optional, `true`) stands for an agent run that never ends: after replying, the fake sleeps until it is signalled (at most 60 s, so a leaked fake does not outlive its test).
@@ -1057,17 +1059,17 @@ Environment the harness sets: `FAKE_SCENARIO` (directory), `FAKE_LOG` (call log 
 
 ## 9. e2e harness (`core/e2e/`)
 
-| Path                          | What it does                                                                                                                                                                                                                                                               |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fixtures/singleton/build.sh` | Exists on `main`. Builds the synthetic acceptance case with stable SHAs. Extended as listed below                                                                                                                                                                          |
-| `harness/buildFixture.ts`     | Runs a `build.sh` into a temp directory; returns `{ repoDir, vars }` with SHAs read back through git                                                                                                                                                                       |
-| `harness/runCicerone.ts`      | Runs `node dist/cli.js` with a fresh `CICERONE_HOME`, the fixture's git environment (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`) and the three `FAKE_*` variables; returns `{ exitCode, stdout, stderr, events, calls, home }` and throws on an unmatched call |
-| `harness/expectedLineIds.ts`  | The changed lines of the fixture, computed **without product code**: runs `git diff -U0 <base> <head>` and counts from each `@@` header                                                                                                                                    |
-| `harness/patchLineIds.ts`     | The changed lines of a `Fragment.patch`, by the same trivial counter                                                                                                                                                                                                       |
-| `harness/tmpRoot.ts`          | Both vitest projects' `globalSetup`: points `TMPDIR` at one `cicerone-test-*` directory for the run, so every test's temp directories (and the CLI's own) land there, and removes it at the end. `CICERONE_KEEP_TMP=1` keeps it and prints its path, for debugging         |
-| `*.e2e.ts`                    | One file per command                                                                                                                                                                                                                                                       |
+| Path                          | What it does                                                                                                                                                                                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fixtures/singleton/build.sh` | Exists on `main`. Builds the synthetic acceptance case with stable SHAs. Extended as listed below                                                                                                                                                                                           |
+| `harness/buildFixture.ts`     | Runs a `build.sh` into a temp directory; returns `{ repoDir, vars }` with SHAs read back through git                                                                                                                                                                                        |
+| `harness/runCicerone.ts`      | Runs `node dist/cli.js` with a fresh `CICERONE_HOME`, the fixture's git environment (`GIT_CONFIG_GLOBAL` the run's own config of §8, `GIT_CONFIG_NOSYSTEM=1`) and the three `FAKE_*` variables; returns `{ exitCode, stdout, stderr, events, calls, home }` and throws on an unmatched call |
+| `harness/expectedLineIds.ts`  | The changed lines of the fixture, computed **without product code**: runs `git diff -U0 <base> <head>` and counts from each `@@` header                                                                                                                                                     |
+| `harness/patchLineIds.ts`     | The changed lines of a `Fragment.patch`, by the same trivial counter                                                                                                                                                                                                                        |
+| `harness/tmpRoot.ts`          | Both vitest projects' `globalSetup`: points `TMPDIR` at one `cicerone-test-*` directory for the run, so every test's temp directories (and the CLI's own) land there, and removes it at the end. `CICERONE_KEEP_TMP=1` keeps it and prints its path, for debugging                          |
+| `*.e2e.ts`                    | One file per command                                                                                                                                                                                                                                                                        |
 
-**`PATH` is a temp `bin/` and nothing else.** `runCicerone` creates it per run with symlinks to the real `git` and `node` and to the four fake shims. No system directory is on `PATH`, so a real `gh`, `acli`, `claude` or `codex` cannot be reached even if the fake is missing.
+**`PATH` is a temp `bin/` and nothing else.** `runCicerone` creates it per run with symlinks to the real `git` and `node` and to the five fake shims, less those the run names in `absent` (a machine with no `az`). No system directory is on `PATH`, so a real `gh`, `acli`, `az`, `claude` or `codex` cannot be reached even if the fake is missing.
 
 ### The fixture
 

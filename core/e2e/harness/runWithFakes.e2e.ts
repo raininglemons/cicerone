@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { buildFixture, HEAD_REF } from './buildFixture.js';
 import { runWithFakes, UnrecordedCall, type FakeRun } from './runWithFakes.js';
 
 type ProbeCall = { tool: string; args: string[]; stdin?: string };
@@ -15,7 +16,7 @@ type ProbeReport = {
 const PROBE = `
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, readlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 const calls = JSON.parse(readFileSync(0, 'utf8'));
 const results = calls.map(({ tool, args, stdin }) => {
   const r = spawnSync(tool, args, { input: stdin ?? '', encoding: 'utf8' });
@@ -39,15 +40,21 @@ async function scenario(recordings: Record<string, unknown[]>, files: Record<str
   return dir;
 }
 
-async function probe(scenarioDir: string, calls: ProbeCall[], cwd?: string) {
+async function probe(
+  scenarioDir: string,
+  calls: ProbeCall[],
+  cwd?: string,
+  opts: { vars?: Record<string, string>; absent?: string[] } = {}
+) {
   const dir = await mkdtemp(join(tmpdir(), 'cicerone-probe-'));
   await writeFile(join(dir, 'probe.mjs'), PROBE);
-  const vars = { prUrl: 'https://github.com/o/r/pull/7', repoDir: '/repo' };
+  const vars = opts.vars ?? { prUrl: 'https://github.com/o/r/pull/7', repoDir: '/repo' };
   const run = await runWithFakes([join(dir, 'probe.mjs')], {
     scenario: scenarioDir,
     vars,
     cwd: cwd ?? dir,
-    stdin: JSON.stringify(calls)
+    stdin: JSON.stringify(calls),
+    absent: opts.absent ?? []
   });
   return { run, report: JSON.parse(run.stdout) as ProbeReport };
 }
@@ -195,7 +202,138 @@ describe('runWithFakes', () => {
     ]);
   });
 
-  it('puts only git, node and the four fakes on PATH, in a fresh environment', async () => {
+  it('takes the body of an az call from its --in-file, to match and to log as stdin', async () => {
+    const invoke = (path: string) => [
+      'devops',
+      'invoke',
+      '--area',
+      'git',
+      '--resource',
+      'pullRequestThreads',
+      '--http-method',
+      'POST',
+      '--in-file',
+      path,
+      '--api-version',
+      '7.1'
+    ];
+    const dir = await scenario(
+      {
+        az: [
+          {
+            argv: invoke('*'),
+            stdinIncludes: '"line":10',
+            stdoutFile: '501.json',
+            assumes: ['A11']
+          },
+          {
+            argv: invoke('*'),
+            stdinIncludes: '"line":20',
+            stdoutFile: '502.json',
+            assumes: ['A11']
+          }
+        ]
+      },
+      { '501.json': '{"id":501}', '502.json': '{"id":502}' }
+    );
+    const bodies = await mkdtemp(join(tmpdir(), 'cicerone-bodies-'));
+    const line20 = '{"threadContext":{"rightFileEnd":{"line":20}}}';
+    const line10 = '{"threadContext":{"rightFileEnd":{"line":10}}}';
+    await writeFile(join(bodies, 'az-1.json'), line20);
+    await writeFile(join(bodies, 'az-2.json'), line10);
+    const { run, report } = await probe(dir, [
+      { tool: 'az', args: invoke(join(bodies, 'az-1.json')) },
+      { tool: 'az', args: invoke(join(bodies, 'az-2.json')), stdin: 'ignored' }
+    ]);
+
+    expect(report.results.map(({ stdout }) => stdout)).toEqual(['{"id":502}', '{"id":501}']);
+    expect(run.calls.map(({ stdin, matched }) => ({ stdin, matched }))).toEqual([
+      { stdin: line20, matched: 1 },
+      { stdin: line10, matched: 0 }
+    ]);
+
+    const unread = await rejection(
+      probe(dir, [{ tool: 'az', args: invoke(join(bodies, 'gone.json')) }])
+    );
+    expect(probeReport(unread.run).results[0]?.stderr).toMatch(
+      /^fake az: --in-file cannot be read: ENOENT/
+    );
+  });
+
+  it('refuses an az recording that does not name the assumptions it rests on', async () => {
+    const version = ['version', '-o', 'json'];
+    for (const entry of [{ argv: version }, { argv: version, assumes: ['A19'] }]) {
+      const dir = await scenario({ az: [{ argv: version, assumes: ['A15'] }, entry] });
+      const refused = await rejection(probe(dir, [{ tool: 'az', args: version }]));
+      expect(probeReport(refused.run).results[0]?.stderr).toContain(
+        'entry 1 must name the az assumptions it rests on'
+      );
+    }
+
+    const dir = await scenario({ az: [{ argv: version, assumes: [] }] });
+    const { run } = await probe(dir, [{ tool: 'az', args: version }]);
+    expect(run.calls.map((call) => call.matched)).toEqual([0]);
+  });
+
+  it('leaves a tool it is told is absent off PATH, so no az can be reached', async () => {
+    const dir = await scenario({ az: [{ argv: ['version'], assumes: ['A15'] }] });
+    const { report } = await probe(dir, [{ tool: 'az', args: ['version'] }], undefined, {
+      absent: ['az']
+    });
+
+    expect(report.bin.map((entry) => entry.name)).toEqual([
+      'acli',
+      'claude',
+      'codex',
+      'gh',
+      'git',
+      'node'
+    ]);
+    expect(report.results.map((result) => result.error)).toEqual(['ENOENT']);
+  });
+
+  it('clones the Azure URL cloneUrl builds from the fixture, and no other spelling', async () => {
+    const { vars } = await buildFixture();
+    const into = join(await mkdtemp(join(tmpdir(), 'cicerone-into-')), 'repo');
+    const url = vars.azureCloneUrl;
+    const { report } = await probe(
+      await scenario({}),
+      [
+        { tool: 'git', args: ['ls-remote', url, 'refs/heads/main', `refs/heads/${HEAD_REF}`] },
+        { tool: 'git', args: ['init', '-q', into] },
+        {
+          tool: 'git',
+          args: ['-C', into, '-c', 'protocol.version=0', 'fetch', '--no-tags', url].concat([
+            `+${vars.baseSha}:refs/cicerone/pr-42/head`
+          ])
+        },
+        { tool: 'git', args: ['-C', into, 'rev-parse', 'refs/cicerone/pr-42/head'] },
+        {
+          tool: 'git',
+          args: ['ls-remote', 'https://dev.azure.com/contoso/Haystack%20(Web)/_git/web']
+        },
+        {
+          tool: 'git',
+          args: ['ls-remote', 'https://dev.azure.com/contoso/haystack%20(web)/_git/web']
+        }
+      ],
+      undefined,
+      { vars }
+    );
+    const [listed, , fetched, pinned, browser, component] = report.results;
+
+    expect(listed?.stdout).toBe(
+      `${vars.headSha}\trefs/heads/${HEAD_REF}\n${vars.mainSha}\trefs/heads/main\n`
+    );
+    expect(fetched?.status).toBe(0);
+    expect(pinned?.stdout.trim()).toBe(vars.baseSha);
+    for (const other of [browser, component]) {
+      expect(other?.status).toBe(128);
+      expect(other?.stderr).toContain("transport 'https' not allowed");
+    }
+  });
+
+  it('puts only git, node and the five fakes on PATH, in a fresh environment', async () => {
     const dir = await scenario({});
     const { run, report } = await probe(dir, [
       { tool: 'ls', args: [] },
@@ -205,6 +343,7 @@ describe('runWithFakes', () => {
     expect(report.env.PATH).not.toContain(':');
     expect(report.bin.map((entry) => entry.name)).toEqual([
       'acli',
+      'az',
       'claude',
       'codex',
       'gh',
@@ -212,7 +351,7 @@ describe('runWithFakes', () => {
       'node'
     ]);
     expect(report.bin.find((entry) => entry.name === 'node')?.target).toBe(process.execPath);
-    for (const tool of ['acli', 'claude', 'codex', 'gh']) {
+    for (const tool of ['acli', 'az', 'claude', 'codex', 'gh']) {
       expect(report.bin.find((entry) => entry.name === tool)?.target).toMatch(
         new RegExp(`/e2e/fakes/bin/${tool}$`)
       );
@@ -220,7 +359,7 @@ describe('runWithFakes', () => {
     expect(report.results.map((result) => result.error)).toEqual(['ENOENT', 'ENOENT']);
     expect(report.env).toMatchObject({
       CICERONE_HOME: run.home,
-      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_GLOBAL: join(dirname(run.home), 'gitconfig'),
       GH_TOKEN: null
     });
     expect(report.env.HOME).not.toBe(process.env.HOME);
