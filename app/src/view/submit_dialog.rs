@@ -1,12 +1,19 @@
-use rune::{Cursor, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Dialog, Kit, RadioItem, StateColors, TextArea};
+use std::cell::Cell;
+
+use chrono::{DateTime, Local, Utc};
+use rune::{Color, Cursor, El, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune_kit::{Checkbox, Dialog, Kit, RadioItem, Select, SelectAppearance, StateColors, TextArea};
 
 use super::setup::{Press, button as dialog_button};
 use super::thread_panel::{Look, button, strong, subject};
 use crate::components::{banner, link};
 use crate::drafts::{in_summary, with_block};
 use crate::home::Tab;
-use crate::schema::{DraftComment, ErrorCode, LineSpan, LineSpanSide, ReviewVerdict};
+use crate::merge::{Asked, Merged, Merging};
+use crate::schema::{
+    ChangeSource, DraftComment, ErrorCode, LineSpan, LineSpanSide, MergeMethod, MergeOffer,
+    MergeOptions, MergeOptionsBlocksItemCode, ReviewVerdict,
+};
 use crate::state::{Review, State, SubmitDialog};
 use crate::submit::Posting;
 use crate::theme;
@@ -27,12 +34,19 @@ const VERDICTS: [(ReviewVerdict, &str, &str); 3] = [
 /// Pushes the open dialog into the screen's overlay layer.
 pub fn submit_dialog(s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>) {
     let Some(dialog) = &review.dialog else {
+        METHOD_OPEN.set(false);
         return;
     };
-    if let Posting::Done { url } = &dialog.posting {
-        return posted(review, dialog.verdict, url, k, layer);
+    let finished = matches!(
+        dialog.merging,
+        Merging::Done(Merged::Now(_) | Merged::AutoOn(_))
+    );
+    let posted_now = matches!(dialog.posting, Posting::Done { .. });
+    if finished || (posted_now && !dialog.merging.is_live()) {
+        return posted(s, review, dialog, k, layer);
     }
-    let live = dialog.posting.is_live();
+    let live = dialog.posting.is_live() || dialog.merging.is_live();
+    let busy = live || dialog.cancel_auto.is_live();
     let summary = dialog.summary.text.as_str();
     let lost: Vec<&DraftComment> = review
         .drafts
@@ -57,8 +71,10 @@ pub fn submit_dialog(s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>) {
         .on_edit(summary_edit)
         .build(&theme::controls(k))
         .key("summary");
+    let mut popups = Vec::new();
     body = body
         .child(verdicts(s, review, dialog, live, k))
+        .child(merge_block(s, review, dialog, live, k, &mut popups))
         .child(labelled("Summary", k).child(field));
     let with_lines: Vec<&DraftComment> = review.drafts.with_lines().collect();
     if !with_lines.is_empty() {
@@ -80,24 +96,38 @@ pub fn submit_dialog(s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>) {
     if let Posting::Failed { code, message } = &dialog.posting
         && *code != ErrorCode::StaleGuide
     {
-        body = body.child(failure(*code, message, k));
+        body = body.child(alert(
+            "submit-error",
+            "Couldn’t post the review",
+            *code,
+            message,
+            k,
+        ));
     }
-    let silent = dialog.verdict != ReviewVerdict::Approve
-        && summary.trim().is_empty()
-        && with_lines.is_empty();
-    let can_post = s.can_submit() && !s.head_moved() && !silent && !live;
-    let hint = if silent {
-        text("Write a summary or a line comment")
+    let merge = merge_choice(s, review, dialog);
+    if let Merging::Failed { code, message } = &dialog.merging
+        && *code != ErrorCode::StaleGuide
+    {
+        let title = merge_failed_title(merge == Some(true));
+        body = body.child(alert("merge-error", title, *code, message, k));
+    }
+    let silent = dialog.is_silent(&review.drafts);
+    let can_post = s.can_submit() && !s.head_moved() && !live && (!silent || merge.is_some());
+    let hint = match (silent, merge) {
+        (false, _) | (true, Some(true)) => None,
+        (true, Some(false)) => Some("No summary or comment: only the merge is done."),
+        (true, None) => Some("Write a summary or a line comment"),
+    };
+    let hint = hint.map_or_else(el, |words| {
+        text(words)
             .key("nothing-to-post")
             .font(k.ty.text_small)
             .color(k.c.text_muted)
             .wrap()
-    } else {
-        el()
-    };
-    let cancel = (!live).then(|| on(|s, _| s.close_submit()));
+    });
+    let cancel = (!busy).then(|| on(|s, _| s.close_submit()));
     let post = can_post.then(|| on(|s, _| s.post()));
-    let label = if live { "Posting…" } else { "Post review" };
+    let label = post_label(&dialog.posting, &dialog.merging, merge, silent);
     let foot = row()
         .w_full()
         .gap(10.0)
@@ -118,24 +148,55 @@ pub fn submit_dialog(s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>) {
         .width(640.0)
         .fit()
         .close_button(false)
-        .close_disabled(live)
+        .close_disabled(busy)
         .on_close(|s: &mut State| s.close_submit())
         .child(scroll)
         .child(foot.px(PAD).pb(PAD))
         .build(k, layer);
+    layer.extend(popups);
 }
 
-fn failure(code: ErrorCode, message: &str, k: &Kit) -> El {
+fn post_label<P>(
+    posting: &Posting<P>,
+    merging: &Merging<P>,
+    merge: Option<bool>,
+    silent: bool,
+) -> &'static str {
+    if matches!(posting, Posting::Saving | Posting::Running(_)) {
+        return "Posting…";
+    }
+    match (merging, merge, silent) {
+        (Merging::Running(_), Some(true), _) => "Enabling auto-merge…",
+        (Merging::Running(_), ..) => "Merging…",
+        (_, None, _) => "Post review",
+        (_, Some(false), false) => "Post review and merge",
+        (_, Some(false), true) => "Merge pull request",
+        (_, Some(true), false) => "Post review and enable auto-merge",
+        (_, Some(true), true) => "Enable auto-merge",
+    }
+}
+
+/// `Some(auto)` while the tick is on and the merge it offers can run now.
+fn merge_choice(s: &State, review: &Review, dialog: &SubmitDialog) -> Option<bool> {
+    let stopped = review.merged.is_some() || s.head_moved();
+    dialog.merge_wanted().filter(|_| !stopped)
+}
+
+fn merge_failed_title(auto: bool) -> &'static str {
+    if auto {
+        "Couldn’t enable auto-merge"
+    } else {
+        "Couldn’t merge the pull request"
+    }
+}
+
+fn alert(key: &str, title: &str, code: ErrorCode, message: &str, k: &Kit) -> El {
     let danger = k.c.danger;
     let words = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(4.0)
-        .child(
-            text("Couldn’t post the review")
-                .font(strong(k.ty.body))
-                .color(danger.fg),
-        )
+        .child(text(title).font(strong(k.ty.body)).color(danger.fg))
         .child(
             text(message)
                 .font(k.ty.text_small.lh(19.0))
@@ -145,7 +206,7 @@ fn failure(code: ErrorCode, message: &str, k: &Kit) -> El {
                 .selectable(true),
         );
     let mut alert = row()
-        .key("submit-error")
+        .key(key)
         .role("alert")
         .w_full()
         .gap(12.0)
@@ -272,6 +333,7 @@ fn verdicts(s: &State, review: &Review, dialog: &SubmitDialog, live: bool, k: &K
             .on_select(move |s: &mut State| {
                 if let Some(dialog) = s.review_mut().dialog.as_mut() {
                     dialog.verdict = verdict;
+                    dialog.want_merge &= verdict != ReviewVerdict::RequestChanges;
                 }
             });
         group = group.child(item.build(k).key(key));
@@ -429,39 +491,506 @@ fn short(sha: &str) -> &str {
     sha.get(..7).unwrap_or(sha)
 }
 
-fn posted(review: &Review, verdict: ReviewVerdict, url: &str, k: &Kit, layer: &mut Vec<El>) {
-    let label = VERDICTS
+fn posted(s: &State, review: &Review, dialog: &SubmitDialog, k: &Kit, layer: &mut Vec<El>) {
+    let verdict = VERDICTS
         .iter()
-        .find(|(v, ..)| *v == verdict)
+        .find(|(v, ..)| *v == dialog.verdict)
         .map_or("", |(_, label, _)| label);
-    let comments = review.drafts.posted.last().map_or(0, |p| p.draft_ids.len());
+    let review_url = match &dialog.posting {
+        Posting::Done { url } => Some(url.as_str()),
+        _ => None,
+    };
+    let cancelling = !matches!(dialog.cancel_auto, Merging::Idle);
+    let auto_on = matches!(dialog.merging, Merging::Done(Merged::AutoOn(_))) || cancelling;
+    let title = match (&dialog.merging, review_url.is_some()) {
+        (Merging::Done(Merged::Now(_)), true) => format!("Review posted and merged · {verdict}"),
+        (Merging::Done(Merged::Now(_)), false) => "Pull request merged".to_owned(),
+        (_, true) if auto_on => "Review posted · auto-merge on".to_owned(),
+        (_, false) if auto_on => "Auto-merge is on".to_owned(),
+        _ => format!("Review posted · {verdict}"),
+    };
     let mut body = col().key("posted").w_full().gap(12.0).px(PAD).pb(PAD);
-    if comments > 0 {
-        let s = if comments == 1 { "" } else { "s" };
-        body = body.child(
-            text(format!("{comments} line comment{s}"))
-                .font(k.ty.body)
-                .color(k.c.text_muted),
-        );
+    let auto = merge_choice(s, review, dialog) == Some(true);
+    let mut retry = None;
+    match &dialog.merging {
+        Merging::Failed {
+            code: ErrorCode::StaleGuide,
+            ..
+        } => body = body.child(head_moved(s, k)),
+        Merging::Failed { code, message } => {
+            let title = merge_failed_title(auto);
+            body = body.child(alert("merge-error", title, *code, message, k));
+            let label = if auto {
+                "Try again"
+            } else {
+                "Try merging again"
+            };
+            let can = merge_choice(s, review, dialog).is_some() && s.can_submit();
+            let press = can.then(|| on(|s, _| s.merge()));
+            retry = Some(dialog_button(label, true, k, press).key("merge-again"));
+        }
+        _ => {}
     }
-    let https = url
-        .get(..6)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https:"));
-    if https {
-        let url = url.to_owned();
+    if let Merging::Failed { code, message } = &dialog.cancel_auto {
+        let title = "Couldn’t cancel auto-merge";
+        body = body.child(alert("merge-error", title, *code, message, k));
+    }
+    let comments = review.drafts.posted.last().map_or(0, |p| p.draft_ids.len());
+    if review_url.is_some() && comments > 0 {
+        let s = if comments == 1 { "" } else { "s" };
+        body = body.child(line(
+            format!("{comments} line comment{s}"),
+            k.c.text_muted,
+            k,
+        ));
+    }
+    if let Merging::Done(Merged::Now(record)) = &dialog.merging {
+        let words = format!(
+            "Merged into {} as {} ({}).",
+            record.base_ref,
+            short(record.sha.as_str()),
+            method_word(record.method)
+        );
+        body = body.child(line(words, k.c.text_weak, k).key("merged-line"));
+        if record.branch_deleted {
+            let words = format!("Branch {} deleted.", record.head_ref);
+            body = body.child(line(words, k.c.text_weak, k).key("branch-line"));
+        }
+        for why in &dialog.merge_warnings {
+            let words = format!("The branch was not deleted: {why}");
+            body = body.child(line(words, k.c.warning.fg, k).key("branch-warning"));
+        }
+    }
+    let mut cancel = None;
+    if auto_on {
+        let method = match &dialog.merging {
+            Merging::Done(Merged::AutoOn(record)) => Some(record.method),
+            _ => dialog.method,
+        };
+        let words = format!("Auto-merge is on{}. {AUTO_PASS}", in_brackets(method));
+        body = body.child(line(words, k.c.text_weak, k).key("auto-on"));
+        let label = if dialog.cancel_auto.is_live() {
+            "Cancelling…"
+        } else {
+            "Cancel auto-merge"
+        };
+        let press = (!dialog.cancel_auto.is_live()).then(|| on(|s, _| cancel_from_posted(s)));
+        cancel = Some(dialog_button(label, false, k, press).key("cancel-auto"));
+    }
+    let url = review_url
+        .map(str::to_owned)
+        .or_else(|| pr_url(review))
+        .filter(|url| {
+            url.get(..6)
+                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https:"))
+        });
+    let mut foot = row().w_full().gap(10.0).items_center();
+    if let Some(url) = url {
         let view = link("View on GitHub", k, move |_, tx| {
             tx.open_url(&url).ok();
         });
-        body = body.child(view.font(k.ty.body).key("review-link"));
+        foot = foot.child(view.font(k.ty.body).key("review-link"));
     }
-    let done = dialog_button("Done", true, k, Some(on(|s, _| s.close_submit())));
-    body = body.child(row().w_full().child(el().grow(1.0)).child(done.key("done")));
-    Dialog::new(KEY, format!("Review posted · {label}"))
+    let closable = !dialog.merging.is_live() && !dialog.cancel_auto.is_live();
+    let done = closable.then(|| on(|s, _| s.close_submit()));
+    let done = dialog_button("Done", retry.is_none(), k, done).key("done");
+    foot = foot
+        .child(el().grow(1.0))
+        .children(retry)
+        .children(cancel)
+        .child(done);
+    Dialog::new(KEY, title)
         .open(true)
         .width(640.0)
         .fit()
         .close_button(false)
+        .close_disabled(!closable)
         .on_close(|s: &mut State| s.close_submit())
-        .child(body)
+        .child(body.child(foot))
         .build(k, layer);
+}
+
+/// Drops the posted record of auto-merge, so the dialog follows the cancel and the `--check` after it.
+fn cancel_from_posted(s: &mut State) {
+    s.cancel_auto_in_dialog();
+    if let Some(dialog) = s.review_mut().dialog.as_mut()
+        && dialog.cancel_auto.is_live()
+    {
+        dialog.merging = Merging::Idle;
+        dialog.want_merge = false;
+    }
+}
+
+fn pr_url(review: &Review) -> Option<String> {
+    match &review.guide.change.source {
+        ChangeSource::Pr { url, .. } => Some(url.as_str().to_owned()),
+        ChangeSource::Branch { .. } => None,
+    }
+}
+
+const AUTO_PASS: &str = "GitHub merges this pull request when its requirements pass.";
+const AUTO_NOTE: &str = "Checks have not passed yet. GitHub merges this pull request when its requirements pass. If they already pass once the review is posted, it is merged then.";
+const PUSH_NOTE: &str = "If new commits are pushed, GitHub may still merge them. Cicerone cancels auto-merge when it sees them, while it is running.";
+/// The kit checkbox's box and gap, so lines under a tick start under its label.
+const INDENT: f32 = 28.0;
+const METHODS: [(MergeMethod, &str); 3] = [
+    (MergeMethod::Merge, "A merge commit"),
+    (MergeMethod::Squash, "Squash and merge"),
+    (MergeMethod::Rebase, "Rebase and merge"),
+];
+
+thread_local! {
+    static METHOD_OPEN: Cell<bool> = const { Cell::new(false) };
+}
+
+fn merge_block(
+    s: &State,
+    review: &Review,
+    dialog: &SubmitDialog,
+    live: bool,
+    k: &Kit,
+    popups: &mut Vec<El>,
+) -> El {
+    let block = col()
+        .key("merge")
+        .w_full()
+        .gap(8.0)
+        .child(caption("Merge", k));
+    if let Some(record) = &review.merged {
+        let words = format!("You merged this pull request on {}.", when(record.at));
+        return block.child(line(words, k.c.text_muted, k).key("merged"));
+    }
+    let silent = dialog.is_silent(&review.drafts);
+    let options = match &dialog.asked {
+        Asked::Asking(_) => {
+            let asking = line(
+                "Asking GitHub whether this can be merged…",
+                k.c.text_muted,
+                k,
+            );
+            let tick = tick("want", want_label(false, silent), false, None, k);
+            return block.child(asking.key("asking")).child(tick);
+        }
+        Asked::Failed(why) => {
+            let words = format!("Couldn’t ask GitHub whether this can be merged: {why}");
+            let again = on(|s, _| s.ask_merge_again());
+            let again = button("Ask again", Look::Plain, true, k, Some(again));
+            let failed = row()
+                .w_full()
+                .gap(12.0)
+                .items_center()
+                .child(
+                    line(words, k.c.danger.fg, k)
+                        .key("unknown")
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .child(again.key("ask-again"));
+            return block.child(failed);
+        }
+        Asked::Known(options) => options,
+    };
+    if let Some(merged) = options
+        .blocks
+        .iter()
+        .find(|b| b.code == MergeOptionsBlocksItemCode::Merged)
+    {
+        return block.child(line(&merged.message, k.c.text_muted, k).key("merged"));
+    }
+    if options.auto_merge.is_some() || !matches!(dialog.cancel_auto, Merging::Idle) {
+        return auto_on(review, dialog, options, block, k);
+    }
+    let auto = options.offer == MergeOffer::AutoMerge;
+    let label = want_label(auto, silent);
+    let refused = match options.blocks.first() {
+        Some(b) if b.code == MergeOptionsBlocksItemCode::HeadMoved && s.head_moved() => Some(None),
+        Some(b) => Some(Some(b.message.as_str())),
+        None if options.offer == MergeOffer::None || s.head_moved() => Some(None),
+        None if dialog.verdict == ReviewVerdict::RequestChanges => {
+            Some(Some("A review that requests changes is not merged."))
+        }
+        None => None,
+    };
+    if let Some(why) = refused {
+        let block = block.child(tick("want", label, false, None, k));
+        return match why {
+            Some(why) => block.child(under(line(why, k.c.text_muted, k).key("blocked"))),
+            None => block,
+        };
+    }
+    let ticked = dialog.want_merge;
+    let toggle = (!live).then(|| {
+        on(|s, _| {
+            METHOD_OPEN.set(false);
+            if let Some(dialog) = s.review_mut().dialog.as_mut() {
+                dialog.want_merge = !dialog.want_merge;
+            }
+        })
+    });
+    let mut block = block.child(tick("want", label, ticked, toggle, k));
+    if auto {
+        block = block.child(under(line(AUTO_NOTE, k.c.text_muted, k).key("auto-note")));
+    } else if let Some(caution) = options.cautions.first() {
+        let caution = line(&caution.message, k.c.warning.fg, k).key("caution");
+        block = block.child(under(caution));
+    }
+    if !ticked {
+        return block;
+    }
+    let number = match &review.guide.change.source {
+        ChangeSource::Pr { number, .. } => format!("#{number} "),
+        ChangeSource::Branch { .. } => String::new(),
+    };
+    let head = short(review.guide.guide.change_head.as_str());
+    let until = if auto {
+        " when its requirements pass"
+    } else {
+        ""
+    };
+    let what = format!("Merges {number}into {} at {head}{until}.", options.base_ref);
+    let what = line(what, k.c.text_muted, k)
+        .key("what")
+        .grow(1.0)
+        .min_w(0.0);
+    let chosen = row()
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .child(method_select(dialog, options, live, k, popups))
+        .child(what);
+    let mut details = col().w_full().gap(8.0).child(chosen);
+    if auto {
+        let note = "The branch is left to the repository’s own setting.";
+        details = details
+            .child(line(note, k.c.text_muted, k).key("branch-note"))
+            .child(line(PUSH_NOTE, k.c.warning.fg, k).key("push-note"));
+    } else if options.deletes_branch {
+        let note = "This repository deletes merged branches itself.";
+        details = details
+            .child(branch_tick(&options.head_ref, true, None, k))
+            .child(line(note, k.c.text_muted, k).key("branch-note"));
+    } else if options.can_delete_branch {
+        let toggle = (!live).then(|| {
+            on(|s, _| {
+                if let Some(dialog) = s.review_mut().dialog.as_mut() {
+                    dialog.delete_branch = !dialog.delete_branch;
+                }
+            })
+        });
+        details = details.child(branch_tick(
+            &options.head_ref,
+            dialog.delete_branch,
+            toggle,
+            k,
+        ));
+    } else {
+        let note = "The branch is in a fork and is left alone.";
+        details = details.child(line(note, k.c.text_muted, k).key("branch-note"));
+    }
+    block.child(under(details))
+}
+
+fn auto_on(
+    review: &Review,
+    dialog: &SubmitDialog,
+    options: &MergeOptions,
+    block: El,
+    k: &Kit,
+) -> El {
+    let (method, by) = match &options.auto_merge {
+        Some(on) if on.by_cicerone => (Some(on.method), Some(None)),
+        Some(on) => (Some(on.method), on.by.as_deref().map(Some)),
+        None => (dialog.method, Some(None)),
+    };
+    let head = if options.auto_merge.is_some() {
+        options.head_sha.as_str()
+    } else {
+        review.guide.guide.change_head.as_str()
+    };
+    let by = match by {
+        Some(None) => format!(", enabled by you at {}", short(head)),
+        Some(Some(login)) => format!(", enabled by {login}"),
+        None => String::new(),
+    };
+    let words = format!("Auto-merge is on{}{by}. {AUTO_PASS}", in_brackets(method));
+    let running = dialog.cancel_auto.is_live();
+    let label = if running {
+        "Cancelling…"
+    } else {
+        "Cancel auto-merge"
+    };
+    let press = (!running).then(|| on(|s, _| s.cancel_auto_in_dialog()));
+    let state = row()
+        .w_full()
+        .gap(14.0)
+        .items_center()
+        .child(
+            line(words, k.c.text_weak, k)
+                .key("auto-on")
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(button(label, Look::Plain, true, k, press).key("cancel-auto"));
+    let block = block.child(state);
+    match &dialog.cancel_auto {
+        Merging::Failed { code, message } => block.child(alert(
+            "merge-error",
+            "Couldn’t cancel auto-merge",
+            *code,
+            message,
+            k,
+        )),
+        _ => block,
+    }
+}
+
+fn method_select(
+    dialog: &SubmitDialog,
+    options: &MergeOptions,
+    live: bool,
+    k: &Kit,
+    popups: &mut Vec<El>,
+) -> El {
+    let labels: Vec<&str> = METHODS
+        .iter()
+        .filter(|(m, _)| options.methods.contains(m))
+        .map(|(_, label)| *label)
+        .collect();
+    let current = METHODS
+        .iter()
+        .find(|(m, _)| Some(*m) == dialog.method)
+        .map(|(_, label)| *label);
+    let select = Select::new("merge-method", &labels)
+        .label("Merge method")
+        .appearance(SelectAppearance::Field)
+        .width(210.0)
+        .current(current)
+        .open(METHOD_OPEN.get() && !live)
+        .disabled(live || labels.is_empty())
+        .on_toggle(|_: &mut State| METHOD_OPEN.set(!METHOD_OPEN.get()))
+        .on_close(|_: &mut State| METHOD_OPEN.set(false))
+        .on_choose(|s: &mut State, label: &str, _| {
+            METHOD_OPEN.set(false);
+            let picked = METHODS.iter().find(|(_, l)| *l == label).map(|(m, _)| *m);
+            if let (Some(dialog), Some(method)) = (s.review_mut().dialog.as_mut(), picked) {
+                dialog.method = Some(method);
+            }
+        })
+        .build(k, popups);
+    row().key("method").h(34.0).center_y().child(select)
+}
+
+fn tick(key: &str, label: &str, checked: bool, toggle: Option<Press>, k: &Kit) -> El {
+    let disabled = toggle.is_none();
+    let mut tick = Checkbox::new(checked).label(label).disabled(disabled);
+    if let Some(toggle) = toggle {
+        tick = tick.on_toggle_tx(move |s: &mut State, tx: &mut Tx| toggle(s, tx));
+    }
+    tick.build(k).key(key)
+}
+
+fn branch_tick(branch: &str, checked: bool, toggle: Option<Press>, k: &Kit) -> El {
+    let label = format!("Delete the branch {branch}");
+    tick("delete-branch", &label, checked, toggle, k)
+}
+
+fn want_label(auto: bool, silent: bool) -> &'static str {
+    match (auto, silent) {
+        (false, false) => "Merge this pull request after posting",
+        (false, true) => "Merge this pull request",
+        (true, false) => "Enable auto-merge after posting",
+        (true, true) => "Enable auto-merge",
+    }
+}
+
+fn under(content: El) -> El {
+    row()
+        .w_full()
+        .pl(INDENT)
+        .child(content.grow(1.0).min_w(0.0))
+}
+
+fn line(words: impl Into<String>, color: Color, k: &Kit) -> El {
+    text(words.into())
+        .font(k.ty.text_small.lh(19.5))
+        .color(color)
+        .wrap()
+        .w_full()
+}
+
+fn method_word(method: MergeMethod) -> &'static str {
+    match method {
+        MergeMethod::Merge => "merge commit",
+        MergeMethod::Squash => "squash",
+        MergeMethod::Rebase => "rebase",
+    }
+}
+
+fn in_brackets(method: Option<MergeMethod>) -> String {
+    method.map_or_else(String::new, |m| format!(" ({})", method_word(m)))
+}
+
+fn when(at: DateTime<Utc>) -> String {
+    at.with_timezone(&Local)
+        .format("%-d %b at %H:%M")
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn label(
+        posting: Posting<()>,
+        merging: Merging<()>,
+        merge: Option<bool>,
+        silent: bool,
+    ) -> &'static str {
+        post_label(&posting, &merging, merge, silent)
+    }
+
+    #[test]
+    fn the_button_names_what_pressing_it_does() {
+        assert_eq!(
+            label(Posting::Idle, Merging::Idle, None, false),
+            "Post review"
+        );
+        assert_eq!(
+            label(Posting::Idle, Merging::Idle, Some(false), false),
+            "Post review and merge"
+        );
+        assert_eq!(
+            label(Posting::Idle, Merging::Idle, Some(false), true),
+            "Merge pull request"
+        );
+        assert_eq!(
+            label(Posting::Idle, Merging::Idle, Some(true), false),
+            "Post review and enable auto-merge"
+        );
+        assert_eq!(
+            label(Posting::Idle, Merging::Idle, Some(true), true),
+            "Enable auto-merge"
+        );
+    }
+
+    #[test]
+    fn the_button_says_which_step_is_running() {
+        assert_eq!(
+            label(Posting::Saving, Merging::Idle, Some(false), false),
+            "Posting…"
+        );
+        assert_eq!(
+            label(Posting::Running(()), Merging::Idle, Some(true), false),
+            "Posting…"
+        );
+        let posted = || Posting::Done { url: String::new() };
+        assert_eq!(
+            label(posted(), Merging::Running(()), Some(false), false),
+            "Merging…"
+        );
+        assert_eq!(
+            label(Posting::Idle, Merging::Running(()), Some(true), true),
+            "Enabling auto-merge…"
+        );
+    }
 }

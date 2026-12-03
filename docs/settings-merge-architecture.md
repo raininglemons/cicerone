@@ -891,7 +891,7 @@ impl State { pub fn merge(&mut self); pub fn ask_merge_again(&mut self); pub fn 
 
 - **Home** already shows it: `prs` reads `merged` or `closed` for every guide on disk, and the row moves to "Merged and closed". If its head moved before the merge, rule 3 ("New commits since your guide") still applies and "Update guide" still works: the guide can be brought to what was merged.
 - **The reader's header** shows "Merged" or "Closed" (`pr-state`) from the Home row's `state` when it is one of them, so the reviewer sees it without opening the dialog. It is the row's last known state: a guide opened by path before Home's first answer shows nothing yet.
-- **The submit dialog** asks GitHub afresh: the merge block reads "This pull request was merged by octocat on 2 Dec at 21:40." or "This pull request is closed.", and there is no tick. Posting a review is left as it is: GitHub accepts or refuses, and a refusal shows in its words (M5's error state).
+- **The submit dialog** asks GitHub afresh: the merge block reads "This pull request was merged by octocat on 2 Dec at 21:40." with no tick, or "This pull request is closed." under a disabled tick, as any block (§11.1, and MM-1 as approved). Posting a review is left as it is: GitHub accepts or refuses, and a refusal shows in its words (M5's error state).
 - **Merged at another head.** `--check` puts `merged` before `head-moved`, so the block says merged; the dialog's "Head moved" banner still shows from the plan and still blocks Post until the guide is updated.
 - A `merge` that loses the race (someone merged between the dialog opening and the button) fails with "the pull request is already merged"; the app asks `--check` again when a merge fails with `usage`, so the block then shows who merged it.
 
