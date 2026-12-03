@@ -30,13 +30,14 @@ use crate::schema::{
     AgentChoice, AgentProvider, AgentSessionProvider, Appearance, ChangeSource, ConfigReport,
     DraftComment, ErrorCode, Fragment, HomeRow, HomeRowState, LineSpan, LineSpanSide, MergeMethod,
     MergeOffer, MergeRecord, ReadMark, RefreshPlan, ReviewVerdict, SectionRole, Strategy, Thread,
-    ThreadMessageRole,
+    ThreadMessageRole, TidyReportRemovedItemKind, TidyReportUsage,
 };
 use crate::settings::{Group, Patch, Settings, peek_appearance};
 use crate::setup::Setup;
 use crate::submit::{Posting, last_review};
 use crate::tidy::{Tidy, TidyJob};
 use crate::toasts::Toasts;
+use crate::view::settings::settle_fields;
 
 pub const NOTES: &str = "section-notes";
 pub const COMPOSER: &str = "composer";
@@ -57,6 +58,7 @@ pub struct State {
     pub setup: Setup,
     pub toasts: Toasts,
     pub settings: Settings,
+    pub settings_ui: SettingsUi,
     pub appearance: Appearance,
     pub tidy: Tidy,
     pub orders: Orders,
@@ -71,6 +73,16 @@ pub struct AutoCancel<P = Job> {
     pub head: String,
     pub merging: Merging<P>,
     pub dismissed: bool,
+}
+
+/// The Settings screen's own state: its open menu, the add row's provider, the Storage card's answers.
+#[derive(Default)]
+pub struct SettingsUi {
+    pub menu: Option<&'static str>,
+    pub provider: Option<AgentProvider>,
+    pub usage: Option<TidyReportUsage>,
+    pub tidied: Option<usize>,
+    pub storage_error: Option<(Option<String>, String)>,
 }
 
 pub struct RemoveDialog {
@@ -230,6 +242,7 @@ impl State {
             setup: Setup::default(),
             toasts: Toasts::default(),
             settings: Settings::default(),
+            settings_ui: SettingsUi::default(),
             appearance,
             tidy: Tidy::default(),
             orders: Orders::default(),
@@ -1209,6 +1222,7 @@ impl State {
 
     pub fn close_settings(&mut self) {
         self.settings.close();
+        self.settings_ui.menu = None;
     }
 
     pub fn save_settings(&mut self, patch: Patch) {
@@ -1221,6 +1235,13 @@ impl State {
 
     pub fn apply_config(&mut self, report: ConfigReport) {
         let old = self.home.config.as_ref().map(|r| &r.config);
+        let settings = &mut self.settings;
+        settle_fields(
+            &mut settings.fields,
+            &mut settings.editing_order,
+            old,
+            &report.config,
+        );
         let watched = old.is_some_and(|o| o.watched_repos != report.config.watched_repos);
         let minutes = report.config.new_commit_check_minutes;
         let interval = old.is_some_and(|o| o.new_commit_check_minutes != minutes);
@@ -1468,8 +1489,25 @@ impl State {
                     self.toasts.tidied(&report);
                     self.home.rejoin(&self.cicerone, &self.waker);
                 }
-                (TidyJob::Now | TidyJob::Clone(_), Ok(_)) => {
+                (TidyJob::Usage, Ok(report)) => self.settings_ui.usage = report.usage,
+                (job @ (TidyJob::Now | TidyJob::Clone(_)), Ok(report)) => {
+                    if job == TidyJob::Now {
+                        let copies = report.removed.iter();
+                        let copies =
+                            copies.filter(|r| r.kind == TidyReportRemovedItemKind::WorkingCopy);
+                        self.settings_ui.tidied = Some(copies.count());
+                    }
                     self.home.rejoin(&self.cicerone, &self.waker);
+                    // The sizes and the clone list changed under a Storage card that is in view.
+                    if self.settings.open {
+                        self.tidy_usage();
+                    }
+                }
+                (TidyJob::Usage | TidyJob::Now, Err(why)) => {
+                    self.settings_ui.storage_error = Some((None, why));
+                }
+                (TidyJob::Clone(repo), Err(why)) => {
+                    self.settings_ui.storage_error = Some((Some(repo), why));
                 }
                 _ => {}
             }
