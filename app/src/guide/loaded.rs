@@ -31,6 +31,7 @@ pub struct Loaded {
     pub(super) tools: [Vec<FragmentView>; 2],
     pub(super) consumers_first: Vec<SectionRef>,
     pub(super) definitions_first: Vec<SectionRef>,
+    pub(super) custom: Vec<(String, Vec<SectionRef>)>,
     pub(super) highlighter: Highlighter,
     pub(super) contexts: HashMap<String, FileContext>,
 }
@@ -51,6 +52,42 @@ impl Loaded {
         }
     }
 
+    pub fn custom(&self, id: &str) -> Option<&[SectionRef]> {
+        let (_, order) = self.custom.iter().find(|(c, _)| c == id)?;
+        Some(order)
+    }
+
+    /// A custom list that does not hold every section once is left out, so picking it works it out again.
+    pub fn index_custom(&mut self) {
+        let tools: Vec<SectionRef> = ToolSection::ALL
+            .into_iter()
+            .filter(|&tool| !self.tools[tool as usize].is_empty())
+            .map(SectionRef::Tool)
+            .collect();
+        let sections = &self.guide.sections;
+        let index = |id: &String| sections.iter().position(|s| s.id.as_str() == id);
+        self.custom = self
+            .guide
+            .order
+            .custom
+            .iter()
+            .filter_map(|custom| {
+                let indices: Vec<usize> =
+                    custom.sections.iter().map(index).collect::<Option<_>>()?;
+                let mut sorted = indices.clone();
+                sorted.sort_unstable();
+                if !sorted.into_iter().eq(0..sections.len()) {
+                    return None;
+                }
+                let order = indices.into_iter().map(SectionRef::Guide);
+                Some((
+                    custom.id.clone(),
+                    order.chain(tools.iter().copied()).collect(),
+                ))
+            })
+            .collect();
+    }
+
     pub fn fragments(&self, section: SectionRef) -> &[FragmentView] {
         match section {
             SectionRef::Guide(i) => &self.sections[i],
@@ -61,7 +98,7 @@ impl Loaded {
     pub fn locate_span(
         &self,
         span: &LineSpan,
-        strategy: Strategy,
+        order: &[SectionRef],
     ) -> Option<(SectionRef, usize, LineRef)> {
         let file = self.find_file(span)?;
         let side = match span.side {
@@ -70,7 +107,7 @@ impl Loaded {
         };
         let range = u64::from(span.start)..=u64::from(span.end);
         let mut context_only = None;
-        for &section in self.order(strategy) {
+        for &section in order {
             for (index, view) in self.fragments(section).iter().enumerate() {
                 if view.fragment.path.as_str() != file.path.as_str() {
                     continue;
@@ -167,7 +204,7 @@ mod tests {
 
     use super::super::{load, sample};
     use super::SectionRef;
-    use crate::schema::{LineSpan, LineSpanSide, Strategy};
+    use crate::schema::{LineSpan, LineSpanSide, Strategy, ToolSection};
 
     const USES: SectionRef = SectionRef::Guide(0);
     const DEFS: SectionRef = SectionRef::Guide(1);
@@ -185,17 +222,18 @@ mod tests {
     fn an_old_span_finds_a_renamed_file_by_its_old_path() {
         let guide = load(sample::write("renamed")).unwrap();
         let old = span("src/old.ts", LineSpanSide::Old, 9, 9);
-        let at = guide.locate_span(&old, Strategy::ConsumersFirst);
+        let consumers = guide.order(Strategy::ConsumersFirst);
+        let at = guide.locate_span(&old, consumers);
         assert_eq!(at, Some((DEFS, 1, LineRef::new(Side::Old, 9))));
         let new_path = span("src/new.ts", LineSpanSide::Old, 9, 9);
-        assert_eq!(guide.locate_span(&new_path, Strategy::ConsumersFirst), None);
+        assert_eq!(guide.locate_span(&new_path, consumers), None);
     }
 
     #[test]
     fn a_fragment_that_changes_a_line_in_range_wins_over_one_with_context_only() {
         let guide = load(sample::write("changed-first")).unwrap();
         let split = span("src/split.ts", LineSpanSide::New, 3, 5);
-        let at = guide.locate_span(&split, Strategy::DefinitionsFirst);
+        let at = guide.locate_span(&split, guide.order(Strategy::DefinitionsFirst));
         assert_eq!(at, Some((USES, 0, LineRef::new(Side::New, 5))));
     }
 
@@ -262,8 +300,35 @@ mod tests {
         let guide = load(sample::write("context-only")).unwrap();
         let split = span("src/split.ts", LineSpanSide::New, 2, 3);
         let first = Some((DEFS, 0, LineRef::new(Side::New, 2)));
-        assert_eq!(guide.locate_span(&split, Strategy::DefinitionsFirst), first);
+        let definitions = guide.order(Strategy::DefinitionsFirst);
+        assert_eq!(guide.locate_span(&split, definitions), first);
         let first = Some((USES, 0, LineRef::new(Side::New, 2)));
-        assert_eq!(guide.locate_span(&split, Strategy::ConsumersFirst), first);
+        assert_eq!(
+            guide.locate_span(&split, guide.order(Strategy::ConsumersFirst)),
+            first
+        );
+    }
+
+    #[test]
+    fn a_custom_order_lists_tool_sections_last_and_spans_resolve_in_it() {
+        let paths = sample::write("custom");
+        sample::edit(&paths.guide_dir.join("guide.json"), |guide| {
+            guide["order"]["custom"] = json!([
+                { "id": "o-defs", "sections": ["defs", "uses"] },
+                { "id": "o-short", "sections": ["defs"] },
+                { "id": "o-twice", "sections": ["defs", "defs"] },
+            ]);
+        });
+        let guide = load(paths).unwrap();
+        let tool = SectionRef::Tool(ToolSection::NoLineChanges);
+        assert_eq!(guide.custom("o-defs"), Some(&[DEFS, USES, tool][..]));
+        assert_eq!(guide.custom("o-short"), None);
+        assert_eq!(guide.custom("o-twice"), None);
+        let split = span("src/split.ts", LineSpanSide::New, 2, 3);
+        let first = Some((DEFS, 0, LineRef::new(Side::New, 2)));
+        assert_eq!(
+            guide.locate_span(&split, guide.custom("o-defs").unwrap()),
+            first
+        );
     }
 }

@@ -65,7 +65,7 @@ pub struct FragmentView { pub fragment: Fragment, pub diff: FileDiff }
 impl Loaded {
     pub fn order(&self, strategy: Strategy) -> &[SectionRef];   // guide.order, then the tool sections that have fragments
     pub fn fragments(&self, section: SectionRef) -> &[FragmentView]; // fragments.json order
-    pub fn locate_span(&self, span: &LineSpan, strategy: Strategy) -> Option<(SectionRef, usize, LineRef)>;
+    pub fn locate_span(&self, span: &LineSpan, order: &[SectionRef]) -> Option<(SectionRef, usize, LineRef)>; // order: as displayed
 }
 // Loaded holds FileDiff, which holds an Rc: it is !Send, built and used on the UI thread only.
 

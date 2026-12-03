@@ -126,6 +126,7 @@ pub struct Review {
     pub writer: Writer,
     pub notice: Option<String>,
     pub order: OrderChoice,
+    pub order_open: bool,
     pub screen: Screen,
     pub reader: Reader,
     pub auto_collapse: bool,
@@ -1248,6 +1249,16 @@ impl State {
         let minutes = report.config.new_commit_check_minutes;
         let interval = old.is_some_and(|o| o.new_commit_check_minutes != minutes);
         self.appearance = report.config.appearance;
+        if let Phase::Ready(review) = &mut self.phase
+            && let OrderChoice::Custom(id) = &review.order
+            && !report
+                .config
+                .reading_orders
+                .iter()
+                .any(|o| o.id.as_str() == id)
+        {
+            review.set_strategy(review.guide.guide.ordering.strategy);
+        }
         self.home.set_config(report);
         if watched {
             self.home.refresh();
@@ -1352,7 +1363,10 @@ impl State {
                         .start(&review.guide_dir, id, &self.cicerone, &self.waker);
                 }
             }
-            _ => review.set_order(choice),
+            _ => {
+                self.orders.cancel(&review.guide_dir);
+                review.set_order(choice);
+            }
         }
     }
 
@@ -1692,6 +1706,7 @@ impl Review {
             writer,
             notice,
             order: OrderChoice::Strategy(strategy),
+            order_open: false,
             screen: Screen::Overview,
             reader: Reader {
                 at,

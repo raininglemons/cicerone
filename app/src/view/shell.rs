@@ -44,6 +44,7 @@ fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El 
         Screen::Reader => reader(s, k),
     };
     let header = header(s, review, cx.titlebar_inset(), k);
+    let mut layer = Vec::new();
     // Keyed, so a banner appearing above it does not mount the reader again at the top.
     let body = row().key("review-body").w_full().grow(1.0).min_h(0.0);
     let body = match (&review.panel, review.screen) {
@@ -60,9 +61,8 @@ fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El 
                 .child(panel)
                 .child(panel_edge(w, window_w, k))
         }
-        _ => body.child(sidebar(review, k, cx)).child(main),
+        _ => body.child(sidebar(s, review, k, &mut layer)).child(main),
     };
-    let mut layer = Vec::new();
     submit_dialog(s, review, k, &mut layer);
     remove_guide(s, review, k, &mut layer);
     let screen = col()

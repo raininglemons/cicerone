@@ -103,7 +103,7 @@ pub fn load(paths: Paths) -> Result<Loaded, LoadError> {
             view.windows = context.windows(&view.diff);
         }
     }
-    Ok(Loaded {
+    let mut loaded = Loaded {
         contexts,
         highlighter,
         guide,
@@ -113,7 +113,10 @@ pub fn load(paths: Paths) -> Result<Loaded, LoadError> {
         tools,
         consumers_first,
         definitions_first,
-    })
+        custom: Vec::new(),
+    };
+    loaded.index_custom();
+    Ok(loaded)
 }
 
 fn contexts(

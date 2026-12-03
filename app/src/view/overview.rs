@@ -3,6 +3,7 @@ use rune_kit::{Button, Card, ControlSize, Kit, Markdown, ScrollBar};
 
 use super::reader::numbered;
 use crate::components::{link, markdown_text, pill};
+use crate::orders::{self, OrderChoice};
 use crate::schema::{ChangeSource, LineSpan, Strategy, TicketCheck, TicketCheckVerdict};
 use crate::state::{Review, State};
 use crate::theme;
@@ -18,7 +19,7 @@ pub fn overview(s: &State, review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El 
         .children(old_voice(s, review, k))
         .children(no_working_copy(s, review, k))
         .child(summary(review, k))
-        .child(ordering(review, k))
+        .child(ordering(s, review, k))
         .children(ticket_check(review, k))
         .child(remove_guide(k));
     col()
@@ -200,17 +201,29 @@ fn lost(review: &Review, k: &Kit) -> Option<El> {
     )
 }
 
-fn ordering(review: &Review, k: &Kit) -> El {
-    let other = match review.strategy() {
-        Strategy::ConsumersFirst => Strategy::DefinitionsFirst,
-        Strategy::DefinitionsFirst => Strategy::ConsumersFirst,
+fn ordering(s: &State, review: &Review, k: &Kit) -> El {
+    let own = review.guide.guide.ordering.strategy;
+    let custom = match &review.order {
+        OrderChoice::Custom(id) => custom_order(s, review, id),
+        OrderChoice::Strategy(_) => None,
+    };
+    let (title, reason, other) = match custom {
+        Some((name, reason)) => (name, reason, own),
+        None => {
+            let other = match review.strategy() {
+                Strategy::ConsumersFirst => Strategy::DefinitionsFirst,
+                Strategy::DefinitionsFirst => Strategy::ConsumersFirst,
+            };
+            let reason = review.guide.guide.ordering.reason.as_str();
+            (strategy_name(review.strategy()).to_owned(), reason, other)
+        }
     };
     let switch = Button::new(format!("Switch to {}", strategy_name(other)))
         .control_size(ControlSize::Large)
-        .on_press(move |s: &mut State| s.review_mut().set_strategy(other))
+        .on_press(move |s: &mut State| s.pick_order(OrderChoice::Strategy(other)))
         .build(k)
         .key("switch-order");
-    let title = format!("Reading order: {}", strategy_name(review.strategy()));
+    let title = format!("Reading order: {title}");
     let body = col()
         .w_full()
         .gap(8.0)
@@ -228,7 +241,7 @@ fn ordering(review: &Review, k: &Kit) -> El {
                 .child(switch),
         )
         .child(
-            text(review.guide.guide.ordering.reason.as_str())
+            text(reason)
                 .font(k.ty.body.lh(21.7))
                 .color(k.c.text_weak)
                 .wrap()
@@ -242,6 +255,22 @@ fn ordering(review: &Review, k: &Kit) -> El {
         .fill(k.c.layer_02)
         .border(1.0, k.c.border_muted)
         .radius(10.0)
+}
+
+fn custom_order<'a>(s: &State, review: &'a Review, id: &str) -> Option<(String, &'a str)> {
+    let stored = review
+        .guide
+        .guide
+        .custom_orders
+        .iter()
+        .find(|o| o.id == id)?;
+    let configured = s
+        .home
+        .config
+        .as_ref()
+        .map_or(&[][..], |r| &r.config.reading_orders);
+    let name = orders::name(&OrderChoice::Custom(id.to_owned()), configured);
+    Some((name, stored.reason.as_str()))
 }
 
 fn ticket_check(review: &Review, k: &Kit) -> Option<El> {
@@ -338,7 +367,7 @@ fn evidence(review: &Review, span: &LineSpan, k: &Kit) -> El {
     } else {
         format!("{}–{}", span.start, span.end)
     };
-    let Some((section, index, line)) = review.guide.locate_span(span, review.strategy()) else {
+    let Some((section, index, line)) = review.guide.locate_span(span, review.sections()) else {
         return text(format!("{file} {lines}"))
             .font(k.ty.text_small.lh(21.0))
             .color(k.c.text_muted)
