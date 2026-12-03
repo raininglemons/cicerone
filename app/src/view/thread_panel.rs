@@ -424,7 +424,7 @@ fn composer(s: &State, review: &Review, open: &Panel, live: bool, k: &Kit) -> El
 /// In the composer's place while the guide has no session: the messages stay readable.
 fn no_session(can_write: bool, k: &Kit) -> El {
     let on = can_write.then(|| press(write_new)).flatten();
-    let write = button("Write a new guide", Look::Plain, false, k, on);
+    let write = button("Rewrite guide", Look::Plain, false, k, on);
     row()
         .w_full()
         .gap(12.0)

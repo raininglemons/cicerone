@@ -1,10 +1,14 @@
 use std::path::Path;
 
 use rune::{Color, El, TextStyle, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, StateColors};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, StateColors,
+};
 
 use super::reader::numbered;
 use crate::components::{banner, banner_with, link};
+use crate::home::RowId;
+use crate::merge::Merging;
 use crate::runs::{Run, RunKind, RunStatus, WAITING};
 use crate::schema::{ErrorCode, RefreshPlan};
 use crate::state::{Phase, Review, State};
@@ -14,16 +18,61 @@ enum Piece {
     Link(El),
 }
 
-/// The banners under the header on both screens: new commits, an update, an older head's guide.
+/// The banners under the header on both screens: a cancelled auto-merge, new commits, an update,
+/// an older head's guide.
 pub fn new_head(s: &State, review: &Review, k: &Kit) -> Vec<El> {
-    let banners: Vec<El> = [head_banner(s, review, k), no_agent(s, review, k)]
-        .into_iter()
-        .flatten()
-        .collect();
+    let banners: Vec<El> = [
+        auto_cancel(s, review, k),
+        head_banner(s, review, k),
+        no_agent(s, review, k),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     if banners.is_empty() {
         return Vec::new();
     }
     vec![col().w_full().px(20.0).pt(12.0).gap(6.0).children(banners)]
+}
+
+fn auto_cancel(s: &State, review: &Review, k: &Kit) -> Option<El> {
+    let row = review.row();
+    let cancel = s.auto_cancels.get(&row).filter(|c| !c.dismissed)?;
+    match &cancel.merging {
+        Merging::Done(_) => Some(auto_cancelled(row, k)),
+        Merging::Failed { message, .. } => Some(auto_still_on(row, message, k)),
+        Merging::Idle | Merging::Running(_) => None,
+    }
+}
+
+fn auto_cancelled(row: RowId, k: &Kit) -> El {
+    let tone = k.c.info;
+    let message = "Auto-merge was cancelled: new commits were pushed after you enabled it. Update the guide, then enable it again.";
+    let mut inked = k.clone();
+    inked.c.icon_muted = tone.fg;
+    let close = IconButton::new(k.glyph.close)
+        .variant(IconButtonVariant::GhostMuted)
+        .label("Close")
+        .on_press(move |s: &mut State| s.dismiss_auto_cancel(&row))
+        .build(&inked)
+        .key("close");
+    banner(message, tone, Some(close), k).key("auto-cancelled")
+}
+
+fn auto_still_on(row: RowId, why: &str, k: &Kit) -> El {
+    let message = format!(
+        "Auto-merge is still on and new commits were pushed. GitHub may merge them unread: {why}"
+    );
+    let again = primary(
+        "Cancel auto-merge",
+        false,
+        k,
+        move |s: &mut State, _: &mut Tx| s.cancel_auto_merge(&row),
+    )
+    .key("cancel-auto");
+    banner(message, k.c.danger, Some(again), k)
+        .role("alert")
+        .key("auto-still-on")
 }
 
 fn head_banner(s: &State, review: &Review, k: &Kit) -> Option<El> {
@@ -125,12 +174,9 @@ fn done(review: &Review, run: Option<&Run>, plan: Option<&RefreshPlan>, dir: &Pa
 fn failed(run: &Run, code: ErrorCode, message: &str, k: &Kit) -> El {
     let tone = k.c.danger;
     let (message, actions) = if code == ErrorCode::SessionGone {
-        let new_guide = primary(
-            "Write a new guide",
-            false,
-            k,
-            |s: &mut State, tx: &mut Tx| s.write_new_guide(tx),
-        )
+        let new_guide = primary("Rewrite guide", false, k, |s: &mut State, tx: &mut Tx| {
+            s.write_new_guide(tx)
+        })
         .key("new-guide");
         let no_agent = secondary(
             "Update without the agent",
@@ -179,7 +225,7 @@ fn no_agent(s: &State, review: &Review, k: &Kit) -> Option<El> {
     }
     let message = "Updated without the agent. Changed sections keep their old explanations, new lines are under Unexplained changes, and questions cannot be asked.";
     let off = !review.is_latest || s.is_updating();
-    let write = primary("Write a new guide", off, k, |s: &mut State, tx: &mut Tx| {
+    let write = primary("Rewrite guide", off, k, |s: &mut State, tx: &mut Tx| {
         s.write_new_guide(tx)
     })
     .key("new-guide");

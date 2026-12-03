@@ -274,7 +274,7 @@ fn new_guide(s: &State, id: &RowId, run: &Run, k: &Kit) -> El {
         s.runs
             .start(id.clone(), url, title, agent, kind, &s.cicerone, &s.waker);
     });
-    button("Write a new guide", true, k, Some(write)).key("new-guide")
+    button("Rewrite guide", true, k, Some(write)).key("new-guide")
 }
 
 fn no_agent(id: &RowId, run: &Run, guide_dir: PathBuf, primary: bool, k: &Kit) -> El {
