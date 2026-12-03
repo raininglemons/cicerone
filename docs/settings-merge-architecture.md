@@ -677,13 +677,13 @@ States of the whole screen:
 // settings.rs
 pub enum Group { Appearance, Watched, Agents, Instructions, Orders, Interval, Merging, Tickets, Storage }
 pub struct Patch { pub group: Group, pub line: String }       // one top-level key of Config, as the JSON line `--set` reads
-pub enum Save<P = Job> { Idle, Running { job: P, patch: Patch, next: Option<Patch> }, Failed(String) }
+pub enum Save<P = Job> { Idle, Running { job: P, patch: Patch, next: VecDeque<Patch> }, Failed(String) }
 pub struct Settings<P: Process = Job> {
     pub open: bool,
     pub at: Option<Group>,                    // the card to scroll to when it opens
     pub loading: bool,
     pub invalid: Option<String>,              // the core's message for a file that does not parse
-    pub draft: Option<Config>,                // the last report with the running patch applied: what the controls show
+    pub draft: Option<Config>,                // the last report with the running and waiting patches applied: what the controls show
     pub limits: Option<ConfigLimits>,
     pub problems: Vec<(Group, ConfigProblem)>,
     pub save: Save<P>,
@@ -691,9 +691,9 @@ pub struct Settings<P: Process = Job> {
     pub editing_order: Option<String>,        // an order id, or "" for a new one
 }
 impl<P: Process> Settings<P> {
-    pub fn show(&mut self, at: Option<Group>, cicerone: &Cicerone, waker: &Waker);   // open, and `config --json`
+    pub fn show(&mut self, at: Option<Group>, cicerone: &Cicerone, waker: &Waker);   // open, and `config --json` unless a load or save running will answer
     pub fn close(&mut self);
-    pub fn send(&mut self, patch: Patch, cicerone: &Cicerone, waker: &Waker);        // `config --json --set`, the line on stdin; one at a time, the latest waiting patch wins
+    pub fn send(&mut self, patch: Patch, cicerone: &Cicerone, waker: &Waker);        // `config --json --set`, the line on stdin; one at a time; ignored while loading
     pub fn reset(&mut self, cicerone: &Cicerone, waker: &Waker);                     // `config --json --reset`
     pub fn drain(&mut self) -> Option<ConfigReport>;   // poll: a report to apply (a load, a save, a reset); problems and Failed are kept here
     pub fn is_saving(&self) -> bool;
@@ -701,9 +701,10 @@ impl<P: Process> Settings<P> {
 pub fn peek_appearance(home: &Path) -> Appearance;      // config.json's `appearance`; System for anything else, a missing or unreadable file included
 ```
 
-- The patch travels as the first stdin line of `Cicerone::spawn`, as an ask's question does; a patch over `MAX_FIRST_LINE` fails at once with "Too long to save". The app then closes stdin: `config` takes no lifeline.
+- The patch travels as the first stdin line of `Cicerone::spawn`, as an ask's question does; a patch over `MAX_FIRST_LINE` is not sent and is a problem under its control, "Too long to save". `config` takes no lifeline and reads only to the first newline, so it exits with stdin still open; the app does not close it early (`Process::cancel` would also arm the 5 s kill).
 - `Settings` reads the answer line itself, not through `process::Answer`, which treats a non-zero exit as a failure with no value: a refused save exits 2 and still carries the report.
-- One save at a time. A change made while one runs waits; a second one waiting replaces the first when both are of the same group (two clicks on Appearance send the last), else it queues behind it.
+- One save at a time. A change made while one runs waits; a later one replaces a waiting one of the same top-level key (two clicks on Appearance send the last), else it queues behind it. By key, not group: Agents sends both `agent` and `agentChoices`. A save that could not run drops what was waiting; a refused one starts the next.
+- While `loading`, `send` does nothing: a patch is a whole key built from the controls, which show the previous report until the load answers. A load that exits 2 with no answer is the invalid file (`invalid`, the core's message without `error: `); any other failure of a load, reset or save is `Save::Failed`. A refused save returns no report and leaves `draft` at the saved value; its problems are cleared when that key is sent again.
 - `poll` redraws on every wake while `loading` or `is_saving()` holds, and once more when `drain` returns a report, so `Settings` keeps `loading` true while a load or a reset runs; a refused save or a failure shows from that redraw without a report of its own.
 - **`State::apply_config(report)`** is the only place a report takes effect, for a load and for a save alike, Home's own `config --json` at launch included (`Home::take_config` hands it over): `home.config` is replaced (`Home::set_config`, which keeps the picker's entry when it still exists, unless the default agent changed: then the new default is preselected, as ST6 asks); `State.appearance` is set; when `watchedRepos` differs, `home.refresh()` is asked for, and `poll` holds Home's fetches while Settings is open, so the fetch runs when it closes; when `newCommitCheckMinutes` differs and a latest guide is open, its `next_check` is counted again from now.
 - Typed and unsaved text stays in `fields` for the app's lifetime, so leaving Settings and coming back shows it with its Save still offered. It is lost at quit; there is no prompt.
@@ -1068,7 +1069,7 @@ On `home_fixture`.
 | CL4   | Settings shows the space used and removes only an unused clone         | The Storage card: `storage-use` reads sizes after `tidy --usage` answers; `clone-use-0/remove` is disabled while a working copy uses it; "Keep them" writes `tidy.afterDays: null`, after which a fetch starts no `tidy`                                                                                                                                                                                  | Remove enabled for a clone in use                                         |
 | RN1   | one name for writing a guide again                                     | Under `home/refresh-gone` the banner's `new-guide`, the header's and Home's row action all read "Rewrite guide"; no element reads "Write a new guide"                                                                                                                                                                                                                                                     | A label left unrenamed                                                    |
 
-Unit tests beside their modules: `Settings` with a fake `Process` (one save at a time; the latest of a group wins; a refused save restores the draft and keeps the text; a report after exit 2 is read), `peek_appearance` (each value; a missing file; `{`), `Merging` and `Asked` (done reads `merge.json`, or `auto-merge.json` after `--auto`; a warning kept; an exit with no event), the dialog's button label (the four cases of §11.1 and the two of §11.5), the auto-cancel rule (ours and moved; another's; already off; once per head), `Tidy` (not before a fetch; not twice in a day; `--keep`), the strip's index in `Loaded` (two test fragments for one section, in reading order; none).
+Unit tests beside their modules: `Settings` with a fake `Process` (one save at a time; the latest waiting patch of a key wins; a refused save restores the draft and keeps the text; a report after exit 2 is read), `peek_appearance` (each value; a missing file; `{`), `Merging` and `Asked` (done reads `merge.json`, or `auto-merge.json` after `--auto`; a warning kept; an exit with no event), the dialog's button label (the four cases of §11.1 and the two of §11.5), the auto-cancel rule (ours and moved; another's; already off; once per head), `Tidy` (not before a fetch; not twice in a day; `--keep`), the strip's index in `Loaded` (two test fragments for one section, in reading order; none).
 
 Every app test is seen failing under its break, run as one scratch build with `CICERONE_BREAK` switches, and listed in app-architecture §7's table by SP9b.
 
