@@ -172,7 +172,7 @@ describe('settleDraft', () => {
       ProblemKind.UNCOVERED
     ]);
 
-    expect(settle(input)).toEqual({ draft: input, dropped: [] });
+    expect(settle(input)).toEqual({ draft: input, dropped: [], droppedTests: [] });
   });
 
   it('removes an unknown criterion and an invalid evidence span', () => {

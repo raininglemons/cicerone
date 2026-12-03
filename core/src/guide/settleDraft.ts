@@ -1,6 +1,7 @@
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { ChangeSet } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
+import type { GuideValidation } from '../schema/Guide.js';
 import type { GuideDraft } from '../schema/GuideDraft.js';
 import type { LineRange } from '../schema/LineRange.js';
 import type { LineSpan } from '../schema/LineSpan.js';
@@ -13,6 +14,7 @@ import type { Edge } from './findCycles.js';
 import { ProblemKind } from './guideProblems.js';
 import type { Problem } from './guideProblems.js';
 import { findFile, isValidSpan } from './hunkSpans.js';
+import { settleTests } from './settleTests.js';
 
 const UNSETTLEABLE = new Set([ProblemKind.SCHEMA, ProblemKind.SECTION_ID]);
 
@@ -78,7 +80,7 @@ export function settleDraft(
   problems: Problem[],
   brokenEdges: Edge[],
   { changeSet, ticket }: { changeSet: ChangeSet; ticket: Ticket | null }
-): { draft: GuideDraft; dropped: LineSpan[] } {
+): { draft: GuideDraft; dropped: LineSpan[]; droppedTests: GuideValidation['droppedTests'] } {
   const fatal = problems.find((problem) => UNSETTLEABLE.has(problem.kind));
   if (fatal) {
     throw new CiceroneError(
@@ -88,9 +90,9 @@ export function settleDraft(
   }
   const ids = new Set(draft.sections.map((section) => section.id));
   const dropped: LineSpan[] = [];
-  const sections = draft.sections.map((section) =>
-    settleSection(section, ids, brokenEdges, changeSet, dropped)
+  const { sections, droppedTests } = settleTests(
+    draft.sections.map((section) => settleSection(section, ids, brokenEdges, changeSet, dropped))
   );
   const ticketCheck = settleTicketCheck(draft.ticketCheck, changeSet, ticket);
-  return { draft: { ...draft, sections, ticketCheck }, dropped };
+  return { draft: { ...draft, sections, ticketCheck }, dropped, droppedTests };
 }

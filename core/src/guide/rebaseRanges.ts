@@ -101,7 +101,11 @@ export function rebaseRanges(
     ticketCheck,
     sections: sections.map((section) => ({
       ...section,
-      uses: section.uses.filter((id) => ids.has(id))
+      uses: section.uses.filter((id) => ids.has(id)),
+      ranges: section.ranges.map((range) => ({
+        ...range,
+        tests: range.tests.filter((id) => ids.has(id))
+      }))
     }))
   };
 }

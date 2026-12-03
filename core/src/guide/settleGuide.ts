@@ -58,7 +58,7 @@ export function settleGuide(
       droppedRanges: settled.dropped,
       brokenEdges,
       unexplainedLines: uncovered.length,
-      droppedTests: []
+      droppedTests: settled.droppedTests
     }
   };
 }

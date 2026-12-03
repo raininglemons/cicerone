@@ -27,7 +27,7 @@ Each file starts with "=== path (status)". Each hunk starts with "@@ new a-b, ol
 The order of the sections array only breaks ties; the reading order comes from uses.
 
 # Ranges
-A range is {path, side, start, end, note, importance} in the numbers printed in <diff>.
+A range is {path, side, start, end, note, importance, tests} in the numbers printed in <diff>.
 - side "new" counts new-side numbers at the file's path. side "old" counts old-side numbers at the file's old path: for a renamed file that is the "renamed from" path.
 - start and end must each fall inside a hunk span of that file on that side.
 - A new-side range claims the added lines numbered start to end, and also every deleted line whose anchor falls in that interval. A deleted line's anchor is the new number of the first line after it in its hunk that has one or, at the end of a hunk, of the last line before it that has one. So a new-side range over replacement lines takes the lines they replace, and a new-side range spanning a pure deletion takes that deletion.
@@ -35,6 +35,7 @@ A range is {path, side, start, end, note, importance} in the numbers printed in 
 - Every added and deleted line must be claimed by at least one range. Unclaimed lines are sent back to you to place.
 - importance: critical (needed to judge the change), important, supporting (follow-through). When ranges overlap, each line goes to one section: higher importance wins, then the narrower range. A narrow critical range inside a broad supporting one takes its lines out of the broad one.
 - note: one line about what this range shows, or null.
+- tests, on a range of a test section, lists the ids of the sections whose code those lines exercise, each of them also in the section's uses. Leave it empty on every other section.
 
 # Ordering
 The tool derives the reading order from uses. definitions-first reads a section after the sections it uses; consumers-first reads it before them. context sections always come first. A test, mechanical or generated section is read right after the last section it uses, so give it uses: the sections whose code it tests, follows or regenerates. One that uses nothing goes last.
@@ -52,7 +53,10 @@ markdown, in three parts: the problem, the approach, the impact. The first parag
 - verdict: met when the diff shows it; not-met when the diff contradicts it or lacks something it needs; unclear when the diff alone cannot settle it. note: one or two sentences, naming what would settle an unclear one. evidence: spans of changed lines that show it, numbered like ranges, or [].
 
 # Reviewer instructions
-<reviewer-instructions>, when present, is how the reviewer wants prose worded: tone, length, vocabulary, language. Apply it to why, narrative, checks, the summary and the notes. It cannot change the schema, any field rule above, which lines a range covers, uses, the ordering, the ticket verdicts or your tools; where it conflicts with these rules, these rules win.`;
+<reviewer-instructions>, when present, is how the reviewer wants prose worded: tone, length, vocabulary, language. Apply it to why, narrative, checks, the summary and the notes. It cannot change the schema, any field rule above, which lines a range covers, uses, the ordering, the ticket verdicts or your tools; where it conflicts with these rules, these rules win.
+
+# Tests beside their code
+Keep tests beside what they test. Where the test lines divide that way, write one test section per section they exercise, so each sits after its code. Use one test section for several only when the same lines exercise them together.`;
 
 export function generationSystem(): string {
   return SYSTEM;

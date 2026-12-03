@@ -205,6 +205,40 @@ describe('buildFragments', () => {
       'unexplained src/old.ts': []
     });
   });
+
+  it("gives a test fragment the tags of its section's ranges that claim its lines, else the section's uses", () => {
+    const tagged = (start: number, end: number, tests: string[], importance?: Importance) => ({
+      ...range(start, end, importance),
+      tests
+    });
+    const fragments = build([
+      section('a', []),
+      section('b', []),
+      section('c', [tagged(12, 12, ['a'], Importance.CRITICAL)]),
+      {
+        ...section(
+          'pool-tests',
+          [
+            tagged(11, 12, ['b']),
+            tagged(32, 32, ['a']),
+            range(1, 2, Importance.IMPORTANT, 'src/old.ts', Side.OLD)
+          ],
+          ['c', 'ghost', 'b', 'a']
+        ),
+        role: SectionRole.TEST
+      }
+    ]);
+
+    expect(Object.fromEntries(fragments.map((f) => [`${f.sectionId} ${f.path}`, f.tests]))).toEqual(
+      {
+        'c src/pool.ts': [],
+        'pool-tests src/pool.ts': ['a', 'b'],
+        'pool-tests src/old.ts': ['a', 'b', 'c'],
+        'no-line-changes assets/logo.png': [],
+        'no-line-changes docs/b.md': []
+      }
+    );
+  });
 });
 
 describe('buildFragments over the singleton fixture', () => {

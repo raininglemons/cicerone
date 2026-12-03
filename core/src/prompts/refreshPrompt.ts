@@ -14,7 +14,7 @@ import { reviewerInstructions, WORDING_ONLY } from './reviewerInstructions.js';
 const CLOSING = [
   'The pull request moved to a new head and the working directory is now at it.',
   '<guide> is your guide with its ranges moved to the new line numbers.',
-  'Rewrite only the sections listed in <stale-sections>: their title, why, narrative, checks, ranges and uses.',
+  'Rewrite only the sections listed in <stale-sections>: their title, why, narrative, checks, ranges with their tests, and uses.',
   'Give every line in <unplaced> to a stale section or to a new section, never to another one.',
   'Leave out a section marked removed.',
   'Update the summary, the ordering reason and the ticket check where the new commits change them.',

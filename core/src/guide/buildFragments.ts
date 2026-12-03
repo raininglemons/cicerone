@@ -5,6 +5,8 @@ import { DiffLineKind } from '../schema/DiffLine.js';
 import type { DiffLine } from '../schema/DiffLine.js';
 import { ToolSection } from '../schema/Fragment.js';
 import type { Fragment } from '../schema/Fragment.js';
+import type { Hunk } from '../schema/Hunk.js';
+import { SectionRole } from '../schema/Section.js';
 import type { Section } from '../schema/Section.js';
 import { lineId } from './allocateLines.js';
 import { claimsLine } from './claimsLine.js';
@@ -14,17 +16,42 @@ import { lineKeys } from './lineKeys.js';
 import { renderPatch } from './renderPatch.js';
 import { sliceHunks } from './sliceHunks.js';
 
+type Owned = { hunk: Hunk; index: number };
+
 function fragment(
   sectionId: string,
   file: ChangedFile,
   patch: string,
   keys: string[],
-  alsoIn: string[],
+  { alsoIn, tests }: { alsoIn: string[]; tests: string[] },
   lines: DiffLine[]
 ): Fragment {
   const key = createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
   const commentOnly = isCommentOnly(file.path, lines);
-  return { key, sectionId, path: file.path, patch, lineKeys: keys, alsoIn, commentOnly, tests: [] };
+  return { key, sectionId, path: file.path, patch, lineKeys: keys, alsoIn, commentOnly, tests };
+}
+
+function testsOf(
+  owner: Section | undefined,
+  owned: Owned[],
+  file: ChangedFile,
+  sections: Section[],
+  changeSet: ChangeSet
+): string[] {
+  if (owner?.role !== SectionRole.TEST) {
+    return [];
+  }
+  const tagged = new Set(
+    owner.ranges
+      .filter(
+        (range) =>
+          isValidSpan(changeSet, range) &&
+          owned.some(({ hunk, index }) => claimsLine(range, file, hunk, index))
+      )
+      .flatMap((range) => range.tests)
+  );
+  const named = tagged.size > 0 ? tagged : new Set(owner.uses);
+  return sections.map(({ id }) => id).filter((id) => named.has(id));
 }
 
 function fileFragments(
@@ -41,7 +68,8 @@ function fileFragments(
       .filter(({ line }) => line.kind !== DiffLineKind.CTX)
   );
   if (changed.length === 0) {
-    return [fragment(ToolSection.NO_LINE_CHANGES, file, renderPatch(file, []), keys, [], [])];
+    const none = { alsoIn: [], tests: [] };
+    return [fragment(ToolSection.NO_LINE_CHANGES, file, renderPatch(file, []), keys, none, [])];
   }
   const ownerOf = (line: DiffLine) =>
     owners.get(lineId(file.path, line)) ?? ToolSection.UNEXPLAINED;
@@ -66,9 +94,16 @@ function fileFragments(
         .map((section) => section.id)
     );
     const alsoIn = definitionsFirst.filter((id) => id !== owner && claimants.has(id));
+    const tests = testsOf(
+      sections.find(({ id }) => id === owner),
+      owned,
+      file,
+      sections,
+      changeSet
+    );
     const ownedKeys = keys.filter((_, i) => lineOwners[i] === owner);
     const lines = owned.map(({ line }) => line);
-    return fragment(owner, file, renderPatch(file, hunks), ownedKeys, alsoIn, lines);
+    return fragment(owner, file, renderPatch(file, hunks), ownedKeys, { alsoIn, tests }, lines);
   });
 }
 

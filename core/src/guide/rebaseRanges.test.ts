@@ -93,19 +93,23 @@ describe('rebaseRanges', () => {
     expect(sections[0]?.ranges).toEqual([range(Side.NEW, 3, 3)]);
   });
 
-  it('removes a section left with no range from the guide and from every uses', () => {
+  it('removes a section left with no range from the guide, from every uses and from every tests', () => {
     const sections = rebase(
       '@@ -1,2 +1,4 @@\n c\n+x\n+y\n c2\n',
-      '@@ -1,2 +1,4 @@\n c\n+X\n+y\n c2\n',
+      '@@ -1,2 +1,5 @@\n c\n+top\n+X\n+y\n c2\n',
       [
         section('gone', [range(Side.NEW, 2, 2)]),
-        section('kept', [range(Side.NEW, 3, 3)], ['gone', 'prose']),
+        section(
+          'kept',
+          [{ ...range(Side.NEW, 3, 3), tests: ['gone', 'prose'] }],
+          ['gone', 'prose']
+        ),
         section('prose', [])
       ]
     );
-    expect(sections.map(({ id, uses }) => ({ id, uses }))).toEqual([
-      { id: 'kept', uses: ['prose'] },
-      { id: 'prose', uses: [] }
+    expect(sections.map(({ id, uses, ranges }) => ({ id, uses, ranges }))).toEqual([
+      { id: 'kept', uses: ['prose'], ranges: [{ ...range(Side.NEW, 4, 4), tests: ['prose'] }] },
+      { id: 'prose', uses: [], ranges: [] }
     ]);
   });
 });
