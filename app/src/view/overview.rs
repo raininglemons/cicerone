@@ -3,11 +3,11 @@ use rune_kit::{Button, Card, ControlSize, Kit, Markdown, ScrollBar};
 
 use super::reader::numbered;
 use crate::components::{link, markdown_text, pill};
-use crate::schema::{LineSpan, Strategy, TicketCheck, TicketCheckVerdict};
+use crate::schema::{ChangeSource, LineSpan, Strategy, TicketCheck, TicketCheckVerdict};
 use crate::state::{Review, State};
 use crate::theme;
 
-pub fn overview(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
+pub fn overview(s: &State, review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
     let content = col()
         .w_full()
         .max_w(1000.0)
@@ -15,9 +15,12 @@ pub fn overview(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
         .py(26.0)
         .gap(22.0)
         .children(updated(review, k))
+        .children(old_voice(s, review, k))
+        .children(no_working_copy(s, review, k))
         .child(summary(review, k))
         .child(ordering(review, k))
-        .children(ticket_check(review, k));
+        .children(ticket_check(review, k))
+        .child(remove_guide(k));
     col()
         .key("overview")
         .grow(1.0)
@@ -26,6 +29,61 @@ pub fn overview(review: &Review, k: &Kit, _cx: &mut Cx<State>) -> El {
         .scroll(ScrollSpec::default())
         .child(content)
         .scroll_bar(k)
+}
+
+/// A guide in its old voice is not wrong, so this is a note on the Overview, not a banner.
+fn old_voice(s: &State, review: &Review, k: &Kit) -> Option<El> {
+    if !s.old_voice() {
+        return None;
+    }
+    let is_pr = matches!(review.guide.change.source, ChangeSource::Pr { .. });
+    let rewrite = Button::new("Rewrite guide")
+        .control_size(ControlSize::Large)
+        .disabled(!is_pr || s.is_updating())
+        .on_press_tx(|s: &mut State, tx: &mut Tx| s.write_new_guide(tx))
+        .build(k)
+        .key("new-guide");
+    let words = "This guide was written before your instructions for the agents changed.";
+    Some(note(words, Some(rewrite), k).key("old-voice"))
+}
+
+fn no_working_copy(s: &State, review: &Review, k: &Kit) -> Option<El> {
+    let row = s.home.row(&review.row())?;
+    if row.guide.as_ref()?.working_copy {
+        return None;
+    }
+    let words = "The working copy for this guide was removed to save space. Whole files and hidden lines can’t be shown here; asking a question or updating the guide brings it back.";
+    Some(note(words, None, k).key("no-working-copy"))
+}
+
+fn note(label: &str, action: Option<El>, k: &Kit) -> El {
+    row()
+        .w_full()
+        .gap(14.0)
+        .px(16.0)
+        .py(12.0)
+        .center_y()
+        .radius(10.0)
+        .fill(k.c.layer_02)
+        .border(1.0, k.c.border_muted)
+        .child(
+            text(label)
+                .font(k.ty.body.lh(21.0))
+                .color(k.c.text_weak)
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .children(action)
+}
+
+fn remove_guide(k: &Kit) -> El {
+    link("Remove this guide…", k, |s: &mut State, _: &mut Tx| {
+        s.ask_remove_guide()
+    })
+    .color(k.c.text_muted)
+    .group_color(k.c.text_base)
+    .key("remove-guide")
 }
 
 fn summary(review: &Review, k: &Kit) -> El {

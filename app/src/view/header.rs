@@ -1,9 +1,9 @@
 use chrono::Local;
 use rune::{El, HelpKey, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress, StateColors};
 
-use crate::components::{back_link, link, title_bar};
-use crate::schema::{ChangeSource, DiffLineKind, ReviewVerdict};
+use crate::components::{back_link, link, pill, title_bar};
+use crate::schema::{ChangeSource, DiffLineKind, HomeRow, HomeRowState, ReviewVerdict};
 use crate::state::{Review, Screen, State};
 
 pub const WAITS: &str = "Waits for the updated guide";
@@ -11,10 +11,12 @@ pub const NO_SESSION: &str = "This guide has no session to ask";
 
 /// `inset` is what the macOS traffic lights take of the window's top-left corner.
 pub fn header(s: &State, review: &Review, inset: f32, k: &Kit) -> El {
-    let mut about = col()
-        .grow(1.0)
+    let row_data = s.home.row(&review.row());
+    let heading = row()
+        .w_full()
         .min_w(0.0)
-        .gap(2.0)
+        .gap(8.0)
+        .center_y()
         .child(
             text(title(review))
                 .key("title")
@@ -26,8 +28,15 @@ pub fn header(s: &State, review: &Review, inset: f32, k: &Kit) -> El {
                 })
                 .color(k.c.text_base)
                 .truncate()
-                .w_full(),
+                .shrink()
+                .min_w(0.0),
         )
+        .children(pr_state(review, row_data, k));
+    let mut about = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(heading)
         .child(subtitle(review, k));
     if let Some(notice) = &review.notice {
         about = about.child(
@@ -57,6 +66,7 @@ pub fn header(s: &State, review: &Review, inset: f32, k: &Kit) -> El {
         .child(collapse)
         .child(ask(s, review, k))
         .children(reviewed(review, k))
+        .children(merge_state(review, row_data, k))
         .child(submit(s, review, k));
     let content = row()
         .gap(20.0)
@@ -88,7 +98,7 @@ fn ask(s: &State, review: &Review, k: &Kit) -> El {
     if review.has_session() {
         return ask;
     }
-    let write = Button::new("Write a new guide")
+    let write = Button::new("Rewrite guide")
         .control_size(ControlSize::Large)
         .disabled(!review.is_latest || s.is_updating())
         .on_press_tx(|s: &mut State, tx: &mut Tx| s.write_new_guide(tx))
@@ -141,6 +151,51 @@ fn reviewed(review: &Review, k: &Kit) -> Option<El> {
         },
     );
     Some(to.single_line().key("reviewed"))
+}
+
+fn pr_state(review: &Review, row: Option<&HomeRow>, k: &Kit) -> Option<El> {
+    if review.merged.is_some() {
+        return None;
+    }
+    let (label, tone) = match row?.state {
+        HomeRowState::Merged => ("Merged", k.c.success),
+        HomeRowState::Closed => {
+            let quiet = StateColors {
+                bg: k.c.border_muted,
+                fg: k.c.text_weak,
+                border: k.c.border_muted,
+                icon: k.c.text_weak,
+            };
+            ("Closed", quiet)
+        }
+        _ => return None,
+    };
+    Some(pill(label, tone, k).key("pr-state"))
+}
+
+/// Only auto-merge Cicerone switched on shows here: that is what it cancels when the head moves.
+fn merge_state(review: &Review, row: Option<&HomeRow>, k: &Kit) -> Option<El> {
+    if let Some(merged) = &review.merged {
+        let at = merged.at.with_timezone(&Local).format("%H:%M");
+        let line = text(format!("Merged {at}"))
+            .key("merged")
+            .font(k.ty.text_small)
+            .color(k.c.success.fg)
+            .single_line();
+        return Some(line);
+    }
+    let row = row?;
+    let ended = matches!(row.state, HomeRowState::Merged | HomeRowState::Closed);
+    if ended || row.guide.as_ref()?.auto_merge.is_none() {
+        return None;
+    }
+    let on = link("Auto-merge on", k, |s: &mut State, _: &mut Tx| {
+        s.open_submit()
+    })
+    .help("Merges when checks pass")
+    .single_line()
+    .key("auto-merge");
+    Some(on)
 }
 
 fn title(review: &Review) -> String {

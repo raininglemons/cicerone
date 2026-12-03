@@ -40,7 +40,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// The thread and draft panels take the sidebar's place, so the diff keeps its width beside them.
 fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El {
     let main = match review.screen {
-        Screen::Overview => overview(review, k, cx),
+        Screen::Overview => overview(s, review, k, cx),
         Screen::Reader => reader(s, k),
     };
     let header = header(s, review, cx.titlebar_inset(), k);

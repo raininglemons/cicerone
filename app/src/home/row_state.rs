@@ -133,6 +133,27 @@ fn generating(run: &Run, now: Instant) -> RowState {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    MergedByYou(DateTime<Utc>),
+    MergedByAutoMerge,
+    AutoMergeOn,
+}
+
+pub fn ending(row: &HomeRow) -> Option<Ending> {
+    let guide = row.guide.as_ref();
+    if let Some(merged) = guide.and_then(|g| g.merged.as_ref()) {
+        return Some(Ending::MergedByYou(merged.at));
+    }
+    match row.state {
+        HomeRowState::Merged => guide
+            .and_then(|g| g.auto_merge.as_ref())
+            .map(|_| Ending::MergedByAutoMerge),
+        HomeRowState::Open => row.auto_merge.as_ref().map(|_| Ending::AutoMergeOn),
+        _ => None,
+    }
+}
+
 pub fn action(state: &RowState) -> Action {
     match state {
         RowState::NoGuide { failed: None } => Action::Generate,
@@ -160,7 +181,7 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use super::{Action, ReadProgress, RowState, action, row_state};
+    use super::{Action, Ending, ReadProgress, RowState, action, ending, row_state};
     use crate::runs::{Run, RunKind, RunStatus, StepState, WAITING};
     use crate::schema::{ErrorCode, HomeRow, ReviewVerdict};
 
@@ -526,5 +547,45 @@ mod tests {
                 reviewed: false,
             }
         );
+    }
+
+    fn with_guide(mut row: HomeRow, key: &str, value: Value) -> HomeRow {
+        let mut guide = serde_json::to_value(row.guide.take().unwrap()).unwrap();
+        guide[key] = value;
+        row.guide = Some(serde_json::from_value(guide).unwrap());
+        row
+    }
+
+    fn record() -> Value {
+        json!({ "commitId": GUIDE_HEAD, "method": "squash", "at": "2026-12-02T21:30:00Z" })
+    }
+
+    #[test]
+    fn a_merge_from_this_mac_is_named_whatever_github_says() {
+        let merged = json!({ "at": "2026-12-02T21:42:00Z", "method": "squash" });
+        let open = with_guide(row(json!({})), "merged", merged.clone());
+        let auto = with_guide(row(json!({ "state": "merged" })), "autoMerge", record());
+
+        let mine = ending(&open);
+        let by_auto = ending(&with_guide(auto.clone(), "merged", merged));
+
+        let at = "2026-12-02T21:42:00Z".parse().unwrap();
+        assert_eq!(mine, Some(Ending::MergedByYou(at)));
+        assert_eq!(by_auto, Some(Ending::MergedByYou(at)));
+        assert_eq!(ending(&auto), Some(Ending::MergedByAutoMerge));
+    }
+
+    #[test]
+    fn auto_merge_on_is_github_s_word_not_the_record_s() {
+        let github = json!({ "by": "octocat", "method": "merge" });
+        let on = row(json!({ "autoMerge": github }));
+        let switched_off = with_guide(row(json!({})), "autoMerge", record());
+        let merged_by_hand = row(json!({ "state": "merged", "autoMerge": github }));
+        let closed = with_guide(row(json!({ "state": "closed" })), "autoMerge", record());
+
+        assert_eq!(ending(&on), Some(Ending::AutoMergeOn));
+        assert_eq!(ending(&switched_off), None);
+        assert_eq!(ending(&merged_by_hand), None);
+        assert_eq!(ending(&closed), None);
     }
 }

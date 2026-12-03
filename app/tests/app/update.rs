@@ -449,7 +449,7 @@ fn a_gone_session_offers_a_new_guide_first_and_an_update_without_the_agent() {
     tap(&mut rt, "all-prs");
     wait_for_rows(&mut rt);
     wait_for(&mut rt, "#7's action after the gone session", |rt| {
-        row_ids(rt).iter().any(|id| id == PR7) && row_action(rt, PR7) == "Write a new guide"
+        row_ids(rt).iter().any(|id| id == PR7) && row_action(rt, PR7) == "Rewrite guide"
     });
 
     let dir = old.change_dir.clone();

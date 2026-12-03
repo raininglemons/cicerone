@@ -197,8 +197,7 @@ fn edit_names_an_invalid_config_json() {
     });
 
     tap(&mut rt, "problem-edit");
-    wait_shown(&mut rt, "config-path");
-    assert_eq!(text(&rt, "config-path"), config.display().to_string());
+    wait_shown(&mut rt, "settings-back");
 }
 
 #[test]

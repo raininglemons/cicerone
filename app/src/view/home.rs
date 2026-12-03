@@ -8,12 +8,15 @@ use rune::{Align, Color, Cursor, Cx, El, GrowthSpec, ScrollSpec, TextStyle, col,
 use rune_kit::{Checkbox, Kit, ScrollBar, Select, SelectAppearance, TextInput};
 
 use crate::components::{TabItem, banner, link, tabs, title_bar};
-use crate::home::{Action, Fetch, Group, Home, RowId, RowState, Tab, action, key_id, row_state};
+use crate::home::{
+    Action, Ending, Fetch, Group, Home, RowId, RowState, Tab, action, ending, key_id, row_state,
+};
 use crate::keys;
 use crate::schema::{
     AgentChoice, ChangeSource, ChecksState, HomeRow, HomeRowState, ListStatus,
     ListStatusProblemCode, ReviewVerdict, ToolReportName,
 };
+use crate::settings::Group as Card;
 use crate::state::State;
 use crate::theme;
 
@@ -21,6 +24,7 @@ const TABS: [Tab; 4] = [Tab::ReviewRequested, Tab::Mine, Tab::Watched, Tab::Guid
 const ROW_HEIGHT: f32 = 72.0;
 const GROUP_HEIGHT: f32 = 32.0;
 const RADIUS: f32 = 10.0;
+const STATE_W: f32 = 280.0;
 
 /// One line of the list: a group's header, or a row with where it sits in its group's card.
 enum Item {
@@ -154,6 +158,13 @@ fn header(s: &State, inset: f32, k: &Kit, layer: &mut Vec<El>) -> El {
         )
         .child(form)
         .child(el().grow(1.0))
+        .child(
+            link("Settings", k, |s: &mut State, _| s.open_settings(None))
+                .font(k.ty.text_xsmall)
+                .single_line()
+                .no_window_drag()
+                .key("settings"),
+        )
         .child(setup_status(s, k));
     title_bar("home-header", inset, None, content, k)
 }
@@ -361,10 +372,11 @@ fn main(s: &State, k: &Kit) -> El {
 }
 
 fn problem(home: &Home, k: &Kit) -> Option<El> {
-    let edit =
-        |k: &Kit| link("Edit", k, |s: &mut State, _| s.home.edit_config()).key("problem-edit");
+    let edit = |at: Option<Card>, k: &Kit| {
+        link("Edit", k, move |s: &mut State, _| s.open_settings(at)).key("problem-edit")
+    };
     if let Fetch::Failed(why) = &home.fetch {
-        let action = why.contains("config.json").then(|| edit(k));
+        let action = why.contains("config.json").then(|| edit(None, k));
         return Some(banner(why.as_str(), k.c.warning, action, k).key("list-problem"));
     }
     let status = list_status(home)?;
@@ -377,7 +389,7 @@ fn problem(home: &Home, k: &Kit) -> Option<El> {
         ListStatusProblemCode::SignedOut => {
             Some(link("Open setup", k, |s: &mut State, _| s.open_setup()).key("open-setup"))
         }
-        ListStatusProblemCode::NotFound => Some(edit(k)),
+        ListStatusProblemCode::NotFound => Some(edit(Some(Card::Watched), k)),
         _ => None,
     };
     Some(banner(message, k.c.warning, action, k).key("list-problem"))
@@ -491,9 +503,10 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), k: &Kit) -> El {
                 .w_full(),
         )
         .child(meta(row_data, k));
+    let detail = detail(&look, clause(&state, &look, row_data), k);
     let status = col()
         .key("state")
-        .w(280.0)
+        .w(STATE_W)
         .gap(3.0)
         .child(
             text(look.state)
@@ -503,14 +516,7 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), k: &Kit) -> El {
                 .truncate()
                 .w_full(),
         )
-        .children((!look.detail.is_empty()).then(|| {
-            text(look.detail)
-                .key("state-detail")
-                .font(k.ty.text_xsmall)
-                .color(look.detail_color)
-                .truncate()
-                .w_full()
-        }))
+        .children(detail)
         .children(look.problem.map(|problem| {
             text(problem)
                 .key("state-problem")
@@ -564,7 +570,7 @@ fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
         detail_color: c.text_muted,
         problem: None,
     };
-    match state {
+    let mut look = match state {
         RowState::Generating {
             queued: true,
             waiting: false,
@@ -682,7 +688,66 @@ fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
             }
             plain(outline(c.border_active), state, c.text_base, detail)
         }
+    };
+    let ended = matches!(row.state, HomeRowState::Merged | HomeRowState::Closed);
+    let reading = matches!(
+        state,
+        RowState::Reviewed { .. } | RowState::AllRead { .. } | RowState::Ready { .. }
+    );
+    if ended && reading {
+        look.ring = outline(c.text_faint.alpha(0.6));
     }
+    look
+}
+
+fn clause(state: &RowState, look: &Look, row: &HomeRow) -> Option<String> {
+    let busy = matches!(
+        state,
+        RowState::Generating { .. } | RowState::NoGuide { failed: Some(_) }
+    );
+    if busy || look.problem.is_some() {
+        return None;
+    }
+    Some(match ending(row)? {
+        Ending::MergedByYou(at) => format!("merged by you {}", posted(at, Utc::now())),
+        Ending::MergedByAutoMerge => "merged by auto-merge".to_owned(),
+        Ending::AutoMergeOn => "Auto-merge on · merges when checks pass".to_owned(),
+    })
+}
+
+/// The clause joins the detail when the two fit the column, and takes a line of its own when not.
+fn detail(look: &Look, clause: Option<String>, k: &Kit) -> Option<El> {
+    let line = |label: &str, color: Color| {
+        text(label.to_owned())
+            .font(k.ty.text_xsmall)
+            .color(color)
+            .truncate()
+            .w_full()
+    };
+    let detail = look.detail.as_str();
+    let Some(clause) = clause else {
+        return (!detail.is_empty()).then(|| line(detail, look.detail_color).key("state-detail"));
+    };
+    if detail.is_empty() {
+        return Some(line(&clause, k.c.text_muted).key("state-detail"));
+    }
+    let joined = format!("{detail} · {clause}");
+    if rune::text::advance(&joined, k.ty.text_xsmall) <= STATE_W {
+        return Some(line(&joined, look.detail_color).key("state-detail"));
+    }
+    let split = col()
+        .key("state-detail")
+        .w_full()
+        .gap(3.0)
+        .child(line(detail, look.detail_color).a11y_hidden())
+        .child(
+            line(&clause, k.c.text_muted)
+                .key("state-ending")
+                .a11y_hidden(),
+        )
+        .role("group")
+        .label(joined);
+    Some(split)
 }
 
 fn verdict_label(verdict: ReviewVerdict) -> &'static str {
@@ -739,7 +804,7 @@ fn action_label(action: Action) -> &'static str {
         Action::ViewProgress => "View progress",
         Action::Cancel => "Cancel",
         Action::UpdateGuide => "Update guide",
-        Action::WriteNewGuide => "Write a new guide",
+        Action::WriteNewGuide => "Rewrite guide",
         Action::SubmitReview => "Submit review",
         Action::Continue => "Continue",
     }
@@ -882,20 +947,13 @@ fn empty(s: &State, k: &Kit) -> El {
             "Your open PRs show here, so you can read an agent’s PR before asking anyone to review it.".to_owned(),
         ),
         Tab::Watched if watched_repos(home).is_empty() => {
-            let config = config_path(s);
             action = Some(
-                button("Edit config", false, k)
+                button("Add a repository in Settings", false, k)
                     .key("empty-edit")
                     .mt(6.0)
-                    .on_press(|s: &mut State| s.home.edit_config()),
+                    .on_press(|s: &mut State| s.open_settings(Some(Card::Watched))),
             );
-            (
-                "No repos watched yet".to_owned(),
-                format!(
-                    "Add repos to watchedRepos in {} to list their open PRs here.",
-                    tilde(&config)
-                ),
-            )
+            ("No repos watched yet".to_owned(), String::new())
         }
         Tab::Watched => (
             format!(
@@ -961,24 +1019,13 @@ fn about(s: &State, k: &Kit) -> El {
             .min_w(0.0),
         )
         .child(
-            link("Edit", k, |s: &mut State, _| s.home.edit_config())
-                .font(k.ty.text_xsmall)
-                .key("watched-edit"),
+            link("Edit", k, |s: &mut State, _| {
+                s.open_settings(Some(Card::Watched))
+            })
+            .font(k.ty.text_xsmall)
+            .key("watched-edit"),
         )
         .child(note(").".to_owned()).single_line());
-    let path_note = s.home.show_config_path.then(|| {
-        row()
-            .gap(6.0)
-            .center_y()
-            .child(note("Edit this file, then Refresh:".to_owned()).single_line())
-            .child(
-                text(config_path(s).display().to_string())
-                    .key("config-path")
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
-                    .selectable(true),
-            )
-    });
     col()
         .w_full()
         .gap(4.0)
@@ -993,7 +1040,6 @@ fn about(s: &State, k: &Kit) -> El {
             .wrap()
             .w_full(),
         )
-        .children(path_note)
 }
 
 fn watched_repos(home: &Home) -> Vec<String> {
@@ -1007,14 +1053,6 @@ fn watched_repos(home: &Home) -> Vec<String> {
             .collect(),
         (None, None) => Vec::new(),
     }
-}
-
-/// The core's answer when it has given one; while config.json is invalid it gives none.
-fn config_path(s: &State) -> PathBuf {
-    s.home.config.as_ref().map_or_else(
-        || cicerone_home(s).join("config.json"),
-        |c| PathBuf::from(c.path.as_str()),
-    )
 }
 
 /// The CICERONE_HOME every `cicerone` gets: the last one in its environment wins.
