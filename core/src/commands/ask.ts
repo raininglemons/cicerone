@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import type { AgentRun } from '../agent/AgentAdapter.js';
 import { pickAdapter } from '../agent/pickAdapter.js';
+import { restoreWorkingCopy } from '../change/restoreWorkingCopy.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { findFile, isValidSpan } from '../guide/hunkSpans.js';
@@ -51,6 +52,9 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const lock = await lockChange(dirname(dir), LockHolder.ASK);
   try {
     await checkLatest(dir, guide);
+    await restoreWorkingCopy(guide, changeSet.source, emit, () =>
+      guideSessionGone(changeSet.source)
+    );
     await checkOutHead(guide, changeSet.source);
     const threadPath = join(dir, 'threads', `${args.threadId}.json`);
     // Read under the lock: the thread file is read, extended and rewritten.

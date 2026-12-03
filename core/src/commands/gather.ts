@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,6 +10,7 @@ import { locateRepo } from '../change/locateRepo.js';
 import { parseTarget } from '../change/parseTarget.js';
 import type { Target } from '../change/parseTarget.js';
 import { prChangeSource } from '../change/prChangeSource.js';
+import { tidyRecordPath } from '../change/removeWorkingCopy.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
@@ -116,12 +118,17 @@ export async function gatherResolved(
 
 export async function moveWorktree({ changeSet, repoDir }: Gathered, emit: Emit): Promise<string> {
   const worktree = worktreeDir(changeSet.source);
+  const tidied = tidyRecordPath(changeSet.source);
+  const isComingBack = existsSync(tidied) && !existsSync(join(worktree, '.git'));
   emit({
     kind: EventKind.PROGRESS,
     stage: Stage.WORKTREE,
-    message: `checking out ${changeSet.headSha.slice(0, 12)} in ${worktree}`
+    message: isComingBack
+      ? 'bringing the working copy back'
+      : `checking out ${changeSet.headSha.slice(0, 12)} in ${worktree}`
   });
   await ensureWorktree(repoDir, worktree, changeSet.headSha);
+  await rm(tidied, { force: true });
   return worktree;
 }
 
