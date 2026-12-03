@@ -466,7 +466,7 @@ cicerone order <guide> --order <id> [--events] [--lifeline]
 2. Take the change's lock (holder `order`), else `busy`. Check the worktree out at the guide's head, as `ask` does.
 3. `adapter.resume({ sessionId: guide.session.sessionId, …, prompt: orderPrompt(order, guide), schema: orderEdgesJsonSchema() })`. The guide's own session, resumed, for both agents: codex has no fork, and a fork with a schema is unverified for claude (spec risk 2).
 4. Parse `OrderEdges = { reason: string, edges: { section: string, after: string }[] }`. A reply that never parses is `agent`.
-5. `guide/customOrder.ts`, pure: drop edges whose ends are unknown, equal, or `context` sections (their count goes into an `order-edges-dropped` warning); `context` sections first, in their built-in order; every other section in one band, cycles broken by `breakCycles`, sorted by `deriveOrder`'s Kahn step with the section's index as the tie-break. The role bands of the built-in orders do not apply: where tests go is the prompt's to say.
+5. `guide/customOrder.ts`, pure: drop edges whose ends are unknown, equal, or `context` sections (their count goes into an `order-edges-dropped` warning; a repeated edge counts once and is not reported); `context` sections first, in their built-in order; every other section in one band, cycles broken by `breakCycles`, sorted by `deriveOrder`'s Kahn step with the section's index as the tie-break. The role bands of the built-in orders do not apply: where tests go is the prompt's to say.
 6. Write `guide.json` again with the order upserted, under the lock. Emit `done`.
 
 ```ts

@@ -193,7 +193,7 @@ function checkLines(lines: LineSpan[], section: AskSection, changeSet: ChangeSet
   }
 }
 
-async function checkLatest(dir: string, guide: Guide): Promise<void> {
+export async function checkLatest(dir: string, guide: Guide): Promise<void> {
   const latest = await readJson(join(dirname(dir), 'latest.json'), LatestGuide);
   if (latest?.headSha !== guide.changeHead) {
     const newer = latest === null ? 'the current head' : latest.headSha.slice(0, 7);
@@ -205,7 +205,7 @@ async function checkLatest(dir: string, guide: Guide): Promise<void> {
 }
 
 // A failed update can leave the worktree at a newer head; under the lock nothing else is using it.
-async function checkOutHead(guide: Guide, source: ChangeSource): Promise<void> {
+export async function checkOutHead(guide: Guide, source: ChangeSource): Promise<void> {
   const { worktree } = guide.session;
   const head = await runGit(['rev-parse', 'HEAD'], { cwd: worktree }).catch(() => '');
   if (head.trim() === guide.changeHead) {
@@ -243,7 +243,7 @@ function rewordSessionGone(isGuideSession: boolean, source: ChangeSource) {
   };
 }
 
-function guideSessionGone(source: ChangeSource): CiceroneError {
+export function guideSessionGone(source: ChangeSource): CiceroneError {
   const target =
     source.kind === ChangeSourceKind.PR ? source.url : `${source.base}..${source.head}`;
   return new CiceroneError(
@@ -259,7 +259,10 @@ function threadSessionGone(): CiceroneError {
   );
 }
 
-async function readRequired<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S>> {
+export async function readRequired<S extends z.ZodType>(
+  path: string,
+  schema: S
+): Promise<z.output<S>> {
   const value = await readJson(path, schema);
   if (value === null) {
     throw new CiceroneError(ErrorCode.USAGE, `${path} is missing; run cicerone generate --force`);

@@ -7,6 +7,7 @@ import { worktreeClone } from '../change/locateRepo.js';
 import type { Target } from '../change/parseTarget.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
+import { withCustomOrders } from '../guide/customOrder.js';
 import { inputHash } from '../guide/inputHash.js';
 import { keepUnstale, keptLines } from '../guide/keepUnstale.js';
 import { changedContent, planRefresh } from '../guide/planRefresh.js';
@@ -114,15 +115,18 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
       newChange
     ]);
     const kept = new Set(written.guide.sections.map(({ id }) => id));
-    const guide: Guide = {
-      ...written.guide,
-      update: {
-        fromHead: old.changeHead,
-        changedSectionIds: [...changed, ...removed.filter((id) => kept.has(id))],
-        agent: isAgentRun || (!args.noAgent && old.update?.agent !== false),
-        at: new Date().toISOString()
-      }
-    };
+    const guide = withCustomOrders(
+      {
+        ...written.guide,
+        update: {
+          fromHead: old.changeHead,
+          changedSectionIds: [...changed, ...removed.filter((id) => kept.has(id))],
+          agent: isAgentRun || (!args.noAgent && old.update?.agent !== false),
+          at: new Date().toISOString()
+        }
+      },
+      old.customOrders
+    );
     const into = {
       dir: gathered.guideDir,
       changeSet: newChange,
