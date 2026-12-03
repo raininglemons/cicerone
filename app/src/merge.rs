@@ -32,7 +32,7 @@ pub enum Merged {
 
 pub enum Merging<P = Job> {
     Idle,
-    Running(P),
+    Running(P, Option<String>),
     Failed { code: ErrorCode, message: String },
     Done(Merged),
 }
@@ -99,33 +99,34 @@ impl<P: Process> Merging<P> {
 
     fn run(args: &[&str], cicerone: &Cicerone, waker: &Waker) -> Merging<P> {
         match spawn(args, cicerone, waker) {
-            Ok(job) => Merging::Running(job),
+            Ok(job) => Merging::Running(job, None),
             Err((code, message)) => Merging::Failed { code, message },
         }
     }
 
-    /// A cancel that found another's auto-merge left it on, so it ends as that and not as off.
+    /// A cancel that found another's auto-merge left it on ends as that, not as off, even when `done` comes in a later drain.
     pub fn drain(&mut self, warnings: &mut Vec<String>) -> bool {
-        let Merging::Running(job) = self else {
+        let Merging::Running(job, not_ours) = self else {
             return false;
         };
-        let mut not_ours = None;
         let ended = drain_events(job, &mut |code, message| match code {
             WarningCode::BranchNotDeleted => warnings.push(message),
-            WarningCode::AutoMergeNotOurs => not_ours = Some(message),
+            WarningCode::AutoMergeNotOurs => *not_ours = Some(message),
             _ => {}
         });
-        *self = match (ended, not_ours) {
-            (None, _) => return false,
-            (Some(Ended::Done { .. }), Some(warning)) => Merging::Done(Merged::NotOurs(warning)),
-            (Some(Ended::Done { guide_dir, .. }), None) => settle(Path::new(&guide_dir)),
-            (Some(Ended::Failed { code, message }), _) => Merging::Failed { code, message },
+        let Some(ended) = ended else {
+            return false;
+        };
+        *self = match (ended, not_ours.take()) {
+            (Ended::Done { .. }, Some(warning)) => Merging::Done(Merged::NotOurs(warning)),
+            (Ended::Done { guide_dir, .. }, None) => settle(Path::new(&guide_dir)),
+            (Ended::Failed { code, message }, _) => Merging::Failed { code, message },
         };
         true
     }
 
     pub fn is_live(&self) -> bool {
-        matches!(self, Merging::Running(_))
+        matches!(self, Merging::Running(..))
     }
 }
 
@@ -210,7 +211,7 @@ mod tests {
     fn merging(merging: &Merging<Fake>) -> String {
         match merging {
             Merging::Idle => "idle".to_owned(),
-            Merging::Running(_) => "running".to_owned(),
+            Merging::Running(..) => "running".to_owned(),
             Merging::Failed { code, message } => format!("failed {code}: {message}"),
             Merging::Done(Merged::Now(r)) => format!("merged {} {}", r.method, r.sha.as_str()),
             Merging::Done(Merged::AutoOn(r)) => {
@@ -347,6 +348,17 @@ mod tests {
             merging(&cancel)
         );
         assert!(warnings.is_empty());
+
+        let mut cancel = Merging::<Fake>::cancel_auto(&guide_dir, &cicerone("c"), &waker());
+        send(vec![out(warning)]);
+        assert!(!cancel.drain(&mut warnings));
+        send(vec![done(&guide_dir), exit(0, "")]);
+        assert!(cancel.drain(&mut warnings));
+        assert!(
+            merging(&cancel).starts_with("not ours: "),
+            "{}",
+            merging(&cancel)
+        );
     }
 
     #[test]

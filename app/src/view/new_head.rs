@@ -42,7 +42,7 @@ fn auto_cancel(s: &State, review: &Review, k: &Kit) -> Option<El> {
         Merging::Done(Merged::NotOurs(why)) => Some(auto_left_on(row, why, k)),
         Merging::Done(_) => Some(auto_cancelled(row, k)),
         Merging::Failed { message, .. } => Some(auto_still_on(row, message, k)),
-        Merging::Idle | Merging::Running(_) => None,
+        Merging::Idle | Merging::Running(..) => None,
     }
 }
 

@@ -163,8 +163,8 @@ fn post_label<P>(
         return "Posting…";
     }
     match (merging, merge, silent) {
-        (Merging::Running(_), Some(true), _) => "Enabling auto-merge…",
-        (Merging::Running(_), ..) => "Merging…",
+        (Merging::Running(..), Some(true), _) => "Enabling auto-merge…",
+        (Merging::Running(..), ..) => "Merging…",
         (_, None, _) => "Post review",
         (_, Some(false), false) => "Post review and merge",
         (_, Some(false), true) => "Merge pull request",
@@ -989,11 +989,11 @@ mod tests {
         );
         let posted = || Posting::Done { url: String::new() };
         assert_eq!(
-            label(posted(), Merging::Running(()), Some(false), false),
+            label(posted(), Merging::Running((), None), Some(false), false),
             "Merging…"
         );
         assert_eq!(
-            label(Posting::Idle, Merging::Running(()), Some(true), true),
+            label(Posting::Idle, Merging::Running((), None), Some(true), true),
             "Enabling auto-merge…"
         );
     }
