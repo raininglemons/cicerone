@@ -90,6 +90,16 @@ fn toast(s: &State, toast: &Toast, k: &Kit) -> El {
             headline,
             Some(still_on(s, &toast.id, why, k)),
         ),
+        (ToastKind::AutoLeftOn { why }, _) => (
+            Look::Tone(k.c.warning),
+            "Auto-merge not cancelled".to_owned(),
+            headline,
+            Some(
+                text(format!("new commits were pushed; {why}"))
+                    .color(k.c.text_muted)
+                    .wrap(),
+            ),
+        ),
     };
     let what = col()
         .grow(1.0)
@@ -189,7 +199,7 @@ fn open(s: &mut State, id: &RowId, tx: &mut Tx) {
         }
         ToastKind::Tidied { .. } => s.open_settings(Some(Group::Storage)),
         ToastKind::Removed => {}
-        ToastKind::AutoCancelled { .. } => {
+        ToastKind::AutoCancelled { .. } | ToastKind::AutoLeftOn { .. } => {
             let guide = s.home.row(&toast.id).and_then(|r| r.guide.as_ref());
             if let Some(dir) = guide.map(|g| PathBuf::from(g.dir.as_str())) {
                 s.open_guide(&dir, tx);

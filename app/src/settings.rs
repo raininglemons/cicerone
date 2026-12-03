@@ -188,7 +188,12 @@ impl<P: Process> Settings<P> {
             return None;
         };
         let accepted = match ended {
-            Ended::Report(report) if report.problems.is_empty() => self.accept(*report),
+            Ended::Report(report) if report.problems.is_empty() => {
+                if holds_typed(&patch.line, &self.fields.watched.text) {
+                    self.fields.watched.clear();
+                }
+                self.accept(*report)
+            }
             Ended::Report(report) => {
                 let refused = report.problems.into_iter().map(|p| (patch.group, p));
                 self.problems.extend(refused);
@@ -318,6 +323,15 @@ fn keys(line: &str) -> Vec<String> {
     serde_json::from_str::<Map<String, Value>>(line)
         .map(|patch| patch.into_iter().map(|(key, _)| key).collect())
         .unwrap_or_default()
+}
+
+/// A repo already listed leaves the list as it was, so the field is cleared by what was sent.
+fn holds_typed(line: &str, typed: &str) -> bool {
+    let sent = serde_json::from_str::<Map<String, Value>>(line).ok();
+    let list = sent
+        .as_ref()
+        .and_then(|patch| patch.get("watchedRepos")?.as_array());
+    list.is_some_and(|repos| repos.iter().any(|r| r.as_str() == Some(typed.trim())))
 }
 
 fn top(key: &str) -> &str {

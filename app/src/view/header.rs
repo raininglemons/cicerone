@@ -66,7 +66,7 @@ pub fn header(s: &State, review: &Review, inset: f32, k: &Kit) -> El {
         .child(collapse)
         .child(ask(s, review, k))
         .children(reviewed(review, k))
-        .children(merge_state(review, row_data, k))
+        .children(merge_state(s, review, row_data, k))
         .child(submit(s, review, k));
     let content = row()
         .gap(20.0)
@@ -173,8 +173,8 @@ fn pr_state(review: &Review, row: Option<&HomeRow>, k: &Kit) -> Option<El> {
     Some(pill(label, tone, k).key("pr-state"))
 }
 
-/// Only auto-merge Cicerone switched on shows here: that is what it cancels when the head moves.
-fn merge_state(review: &Review, row: Option<&HomeRow>, k: &Kit) -> Option<El> {
+/// Cicerone's record, which it cancels when the head moves, unless GitHub, asked since, says it is off.
+fn merge_state(s: &State, review: &Review, row: Option<&HomeRow>, k: &Kit) -> Option<El> {
     if let Some(merged) = &review.merged {
         let at = merged.at.with_timezone(&Local).format("%H:%M");
         let line = text(format!("Merged {at}"))
@@ -185,8 +185,9 @@ fn merge_state(review: &Review, row: Option<&HomeRow>, k: &Kit) -> Option<El> {
         return Some(line);
     }
     let row = row?;
-    let ended = matches!(row.state, HomeRowState::Merged | HomeRowState::Closed);
-    if ended || row.guide.as_ref()?.auto_merge.is_none() {
+    row.guide.as_ref()?.auto_merge.as_ref()?;
+    let off = row.auto_merge.is_none() && s.home.asked_since_record(row);
+    if off || matches!(row.state, HomeRowState::Merged | HomeRowState::Closed) {
         return None;
     }
     let on = link("Auto-merge on", k, |s: &mut State, _: &mut Tx| {

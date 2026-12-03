@@ -11,6 +11,12 @@ use crate::schema::{
 };
 use crate::submit::{Ended, drain_events, exit_message, not_started, not_understood, spawn};
 
+pub const METHODS: [(MergeMethod, &str); 3] = [
+    (MergeMethod::Merge, "A merge commit"),
+    (MergeMethod::Squash, "Squash and merge"),
+    (MergeMethod::Rebase, "Rebase and merge"),
+];
+
 pub enum Asked<P = Job> {
     Asking(P),
     Known(MergeOptions),
@@ -21,6 +27,7 @@ pub enum Merged {
     Now(MergeRecord),
     AutoOn(AutoMergeRecord),
     AutoOff,
+    NotOurs(String),
 }
 
 pub enum Merging<P = Job> {
@@ -40,7 +47,6 @@ impl<P: Process> Asked<P> {
         }
     }
 
-    /// True when the state changed. The answer is the one line `--check` prints; its exit adds nothing.
     pub fn drain(&mut self) -> bool {
         let Asked::Asking(job) = self else {
             return false;
@@ -98,20 +104,22 @@ impl<P: Process> Merging<P> {
         }
     }
 
-    /// True when the state changed. `branch-not-deleted` warnings are kept in `warnings`, the rest dropped.
+    /// A cancel that found another's auto-merge left it on, so it ends as that and not as off.
     pub fn drain(&mut self, warnings: &mut Vec<String>) -> bool {
         let Merging::Running(job) = self else {
             return false;
         };
-        let mut keep = |code, message| {
-            if code == WarningCode::BranchNotDeleted {
-                warnings.push(message);
-            }
-        };
-        *self = match drain_events(job, &mut keep) {
-            None => return false,
-            Some(Ended::Done { guide_dir, .. }) => settle(Path::new(&guide_dir)),
-            Some(Ended::Failed { code, message }) => Merging::Failed { code, message },
+        let mut not_ours = None;
+        let ended = drain_events(job, &mut |code, message| match code {
+            WarningCode::BranchNotDeleted => warnings.push(message),
+            WarningCode::AutoMergeNotOurs => not_ours = Some(message),
+            _ => {}
+        });
+        *self = match (ended, not_ours) {
+            (None, _) => return false,
+            (Some(Ended::Done { .. }), Some(warning)) => Merging::Done(Merged::NotOurs(warning)),
+            (Some(Ended::Done { guide_dir, .. }), None) => settle(Path::new(&guide_dir)),
+            (Some(Ended::Failed { code, message }), _) => Merging::Failed { code, message },
         };
         true
     }
@@ -121,7 +129,6 @@ impl<P: Process> Merging<P> {
     }
 }
 
-/// What the core wrote before `done`: `merge.json` for a merge, `auto-merge.json` once auto-merge is on, neither once it is off.
 fn settle<P>(guide_dir: &Path) -> Merging<P> {
     let change_dir = guide_dir.parent().unwrap_or(guide_dir);
     let merged = read(&guide_dir.join("merge.json")).and_then(|now| match now {
@@ -210,6 +217,7 @@ mod tests {
                 format!("auto-on {} {}", r.method, r.commit_id.as_str())
             }
             Merging::Done(Merged::AutoOff) => "auto-off".to_owned(),
+            Merging::Done(Merged::NotOurs(why)) => format!("not ours: {why}"),
         }
     }
 
@@ -323,6 +331,22 @@ mod tests {
         assert!(cancel.drain(&mut Vec::new()));
         assert_eq!(merging(&cancel), "auto-off");
         assert!(merged(&guide_dir).is_none());
+    }
+
+    #[test]
+    fn a_cancel_that_finds_anothers_auto_merge_says_it_was_left_on() {
+        let guide_dir = scratch("others");
+        let warning = r#"{"kind":"warning","code":"auto-merge-not-ours","message":"the auto-merge on GitHub is not the one Cicerone enabled (it was enabled by octocat at 2026-12-02T22:10:00Z); it is left on"}"#;
+        let mut cancel = Merging::<Fake>::cancel_auto(&guide_dir, &cicerone("c"), &waker());
+        let mut warnings = Vec::new();
+        send(vec![out(warning), done(&guide_dir), exit(0, "")]);
+        assert!(cancel.drain(&mut warnings));
+        assert!(
+            merging(&cancel).starts_with("not ours: the auto-merge on GitHub is not the one"),
+            "{}",
+            merging(&cancel)
+        );
+        assert!(warnings.is_empty());
     }
 
     #[test]

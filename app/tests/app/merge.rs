@@ -1,3 +1,4 @@
+use std::fs;
 use std::time::Duration;
 
 use cicerone_app::guide::Source;
@@ -9,9 +10,9 @@ use serde_json::{Value, json};
 
 use crate::home::{PR7, TOOLS, wait_for_rows};
 use crate::support::{
-    Fixture, HomeFixture, Rt, Tick, fetched, holds, home_fixture, idle, is_disabled, is_shown,
-    options, row_detail, row_ids, tap, text, tick, type_text, wait_for, wait_shown, wait_text,
-    with_state,
+    Fixture, HomeFixture, Rt, Tick, derived_scenario, fetched, holds, home_fixture, idle,
+    is_disabled, is_shown, options, row_detail, row_ids, tap, text, tick, type_text, wait_for,
+    wait_shown, wait_text, with_state,
 };
 use crate::update::open_pr7;
 
@@ -252,6 +253,53 @@ fn a_failed_merge_keeps_the_posted_review_and_can_be_tried_again() {
         with_state(rt, |s| !s.is_merging())
     });
     assert_eq!(pr7_posts(&home).len(), 1, "the review is not posted again");
+}
+
+#[test]
+fn trying_a_merge_again_keeps_the_method_picked() {
+    let home = home_fixture("trying_a_merge_again_keeps_the_method", "home/merge");
+    home.edit_config(|c| c["merge"] = json!({ "method": "squash", "deleteBranch": false }));
+    let conflicted_once = derived_scenario(&home, "home/merge", |dir| {
+        let pull = dir.join("files/merge-pull-raininglemons-cicerone-7.json");
+        let mut answer: Value = serde_json::from_slice(&fs::read(&pull).unwrap()).unwrap();
+        answer["mergeableState"] = json!("dirty");
+        fs::write(
+            dir.join("files/merge-pull-7-dirty.json"),
+            answer.to_string(),
+        )
+        .unwrap();
+        let path = dir.join("gh.json");
+        let mut entries: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let all = entries.as_array_mut().unwrap();
+        let at = all
+            .iter()
+            .position(|e| e["stdoutFile"] == "merge-pull-raininglemons-cicerone-7.json");
+        let at = at.expect("the merge's pull request call is recorded");
+        let mut second = all[at].clone();
+        second["nth"] = json!(2);
+        second["stdoutFile"] = json!("merge-pull-7-dirty.json");
+        all.insert(at, second);
+        fs::write(&path, entries.to_string()).unwrap();
+    });
+    let home = home.with_scenario(&conflicted_once);
+    let (mut rt, _) = open_pr7(&home);
+    open_merge_block(&mut rt);
+    tap(&mut rt, "merge/want");
+    tap(&mut rt, "merge-method-trigger");
+    tap(&mut rt, "merge-method-scroll-area/scroll/rows/option0");
+    assert!(holds(&text(&rt, "merge/method"), "A merge commit"));
+    tap(&mut rt, "verdict/approve");
+    tap(&mut rt, "post");
+    wait_shown(&mut rt, "posted/merge-error");
+    assert!(holds(
+        &text(&rt, "posted/merge-error"),
+        "conflicts with main"
+    ));
+    wait_asked(&mut rt);
+
+    tap(&mut rt, "merge-again");
+    wait_for(&mut rt, "the merge", |_| pr7_merges(&home).len() == 1);
+    assert_eq!(pr7_merges(&home)[0].1["merge_method"], "merge");
 }
 
 #[test]

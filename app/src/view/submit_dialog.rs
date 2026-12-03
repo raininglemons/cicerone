@@ -7,7 +7,7 @@ use super::thread_panel::{Look, button, strong, subject};
 use crate::components::{banner, link};
 use crate::drafts::{in_summary, with_block};
 use crate::home::Tab;
-use crate::merge::{Asked, Merged, Merging};
+use crate::merge::{Asked, METHODS, Merged, Merging};
 use crate::schema::{
     ChangeSource, DraftComment, ErrorCode, LineSpan, LineSpanSide, MergeMethod, MergeOffer,
     MergeOptions, MergeOptionsBlocksItemCode, ReviewVerdict,
@@ -532,6 +532,7 @@ fn posted(s: &State, review: &Review, dialog: &SubmitDialog, k: &Kit, layer: &mu
         let title = "Couldn’t cancel auto-merge";
         body = body.child(alert("merge-error", title, *code, message, k));
     }
+    body = body.children(not_ours(dialog, k));
     let comments = review.drafts.posted.last().map_or(0, |p| p.draft_ids.len());
     if review_url.is_some() && comments > 0 {
         let s = if comments == 1 { "" } else { "s" };
@@ -630,11 +631,6 @@ const AUTO_NOTE: &str = "Checks have not passed yet. GitHub merges this pull req
 const PUSH_NOTE: &str = "If new commits are pushed, GitHub may still merge them. Cicerone cancels auto-merge when it sees them, while it is running.";
 /// The kit checkbox's box and gap, so lines under a tick start under its label.
 const INDENT: f32 = 28.0;
-const METHODS: [(MergeMethod, &str); 3] = [
-    (MergeMethod::Merge, "A merge commit"),
-    (MergeMethod::Squash, "Squash and merge"),
-    (MergeMethod::Rebase, "Rebase and merge"),
-];
 
 fn merge_block(
     s: &State,
@@ -824,7 +820,7 @@ fn auto_on(
                 .min_w(0.0),
         )
         .child(button(label, Look::Plain, true, k, press).key("cancel-auto"));
-    let block = block.child(state);
+    let block = block.child(state).children(not_ours(dialog, k));
     match &dialog.cancel_auto {
         Merging::Failed { code, message } => block.child(alert(
             "merge-error",
@@ -835,6 +831,14 @@ fn auto_on(
         )),
         _ => block,
     }
+}
+
+fn not_ours(dialog: &SubmitDialog, k: &Kit) -> Option<El> {
+    let Merging::Done(Merged::NotOurs(why)) = &dialog.cancel_auto else {
+        return None;
+    };
+    let words = format!("Not cancelled: {why}");
+    Some(line(words, k.c.warning.fg, k).key("auto-not-ours"))
 }
 
 fn method_select(

@@ -3,10 +3,12 @@ mod row_state;
 mod target;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use rune::{TextEdit, Tx, Waker};
 
 pub use row_state::{Action, Ending, RowState, action, ending, row_state};
@@ -16,7 +18,7 @@ use crate::plans::{PlanState, Plans};
 use crate::process::{Answer, Cicerone, Job};
 use crate::schema::{
     AgentChoice, AgentProvider, ChangeSource, ChecksState, Config, ConfigReport, HomeData, HomeRow,
-    HomeRowListsItem, HomeRowState,
+    HomeRowListsItem, HomeRowState, ListStatus,
 };
 use progress::{Counted, Unplanned, read_progress};
 
@@ -26,6 +28,23 @@ const FETCH: &[&str] = &["prs", "--json"];
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RowId(pub String);
+
+/// When GitHub's fields on `row` were asked for: the fetch of its lists, or of any list for a row in none.
+fn read_at(data: &HomeData, row: &HomeRow) -> Option<DateTime<Utc>> {
+    let lists = &data.lists;
+    let status = |list: &HomeRowListsItem| match list {
+        HomeRowListsItem::ReviewRequested => &lists.review_requested,
+        HomeRowListsItem::Mine => &lists.mine,
+        HomeRowListsItem::Watched => &lists.watched,
+    };
+    let every: [&ListStatus; 3] = [&lists.review_requested, &lists.mine, &lists.watched];
+    let asked: Vec<&ListStatus> = if row.lists.is_empty() {
+        every.to_vec()
+    } else {
+        row.lists.iter().map(status).collect()
+    };
+    asked.iter().filter_map(|s| s.fetched_at).max()
+}
 
 /// A row id inside an element key: rune's key paths split on '/', which every row id holds.
 pub fn key_id(id: &str) -> String {
@@ -148,6 +167,7 @@ pub struct Home {
     counting: Option<Receiver<Counted>>,
     unplanned: Vec<Unplanned>,
     asked: BTreeSet<(PathBuf, String)>,
+    recorded: BTreeMap<String, DateTime<Utc>>,
 }
 
 impl Home {
@@ -184,6 +204,14 @@ impl Home {
         }
         let hides = |row: &HomeRow| self.tab.holds(row) && !self.tab.counts(row);
         data.rows.iter().filter(|row| hides(row)).count()
+    }
+
+    /// Both times are this Mac's: when `prs` asked GitHub, and when Cicerone wrote `auto-merge.json`.
+    pub fn asked_since_record(&self, row: &HomeRow) -> bool {
+        let (Some(data), Some(written)) = (&self.data, self.recorded.get(row.id.as_str())) else {
+            return false;
+        };
+        read_at(data, row).is_some_and(|at| at > *written)
     }
 
     pub fn row(&self, id: &RowId) -> Option<&HomeRow> {
@@ -331,6 +359,7 @@ impl Home {
             Ok(data) => {
                 self.fetch = Fetch::Idle;
                 self.fetched |= self.fetching;
+                self.recorded = recorded(&data);
                 self.data = Some(data);
                 self.count_progress(waker);
             }
@@ -378,6 +407,19 @@ impl Home {
             }
         }
     }
+}
+
+fn recorded(data: &HomeData) -> BTreeMap<String, DateTime<Utc>> {
+    let written = |row: &HomeRow| {
+        let guide = row.guide.as_ref().filter(|g| g.auto_merge.is_some())?;
+        let change = Path::new(guide.dir.as_str()).parent()?;
+        let modified = fs::metadata(change.join("auto-merge.json"))
+            .ok()?
+            .modified()
+            .ok()?;
+        Some((row.id.to_string(), DateTime::<Utc>::from(modified)))
+    };
+    data.rows.iter().filter_map(written).collect()
 }
 
 fn matches(row: &HomeRow, needle: &str) -> bool {

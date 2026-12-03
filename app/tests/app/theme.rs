@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::home::PR7;
 use crate::support::{
     Fixture, HomeFixture, Rt, added_row, element, element_in, home_fixture, open_section,
-    press_cmd, reveal_new_line, settle, tap, wait_for, wait_shown, with_state,
+    press_cmd, reveal_new_line, settle, tap, tap_now, wait_for, wait_shown, with_state,
 };
 use crate::update::open_pr7;
 
@@ -91,6 +91,29 @@ fn the_chosen_appearance_wins_over_the_systems() {
 
     appear(&mut rt, &home, "dark", Appearance::Dark);
     assert_eq!(look(&mut rt), expected(true), "Dark in Settings");
+
+    press_cmd(&mut rt, Key::Command(','));
+    wait_shown(&mut rt, "appearance");
+    wait_for(&mut rt, "Settings' own report", |rt| {
+        with_state(rt, |s| s.settings.draft.is_some() && !s.settings.loading)
+    });
+    tap_now(&mut rt, "appearance/light");
+    press_cmd(&mut rt, Key::Command(','));
+    let early = with_state(&mut rt, |s| {
+        !s.settings.open && s.settings.is_saving() && s.appearance == Appearance::Dark
+    });
+    assert!(early, "the reader is drawn again before Light is saved");
+    wait_for(&mut rt, "Light saved and applied under the reader", |rt| {
+        with_state(rt, |s| {
+            s.appearance == Appearance::Light && !s.settings.is_saving()
+        })
+    });
+    settle(&mut rt);
+    assert_eq!(
+        look(&mut rt),
+        expected(false),
+        "Light while the reader shows"
+    );
 
     appear(&mut rt, &home, "system", Appearance::System);
     assert_eq!(look(&mut rt), expected(true), "System on a dark system");

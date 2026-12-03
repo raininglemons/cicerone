@@ -136,7 +136,6 @@ pub fn last_review(guide_dir: &Path) -> Option<PostedReview> {
     reviews(guide_dir).pop()
 }
 
-/// A scripted `Process` for the unit tests of the modules that start `cicerone`.
 #[cfg(test)]
 pub(crate) mod fake {
     use std::cell::RefCell;
@@ -199,7 +198,6 @@ pub(crate) mod fake {
         Arc::new(|| {})
     }
 
-    /// The last job started on this thread.
     pub(crate) fn last() -> Rc<RefCell<Script>> {
         SPAWNED.with(|s| s.borrow().last().cloned().expect("a job was started"))
     }
@@ -208,7 +206,6 @@ pub(crate) mod fake {
         SPAWNED.with(|s| s.borrow().len())
     }
 
-    /// Lines for the last job to print, read at its next drain.
     pub(crate) fn send(lines: Vec<Line>) {
         last().borrow_mut().lines.extend(lines);
     }

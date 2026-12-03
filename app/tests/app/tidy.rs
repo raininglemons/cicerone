@@ -7,6 +7,7 @@ use cicerone_app::home::{Fetch, RowId};
 use cicerone_app::schema::ThreadMessageRole;
 use cicerone_app::settings::Group;
 use cicerone_app::state::Phase;
+use cicerone_app::tidy::TidyJob;
 use rune::Key;
 use serde_json::{Value, json};
 
@@ -68,7 +69,16 @@ fn fetch_again(rt: &mut Rt, home: &HomeFixture) {
 fn due_working_copies_are_removed_after_a_fetch_and_the_app_says_so() {
     let home = home_fixture_with_working_copies("due_working_copies_are_removed", "home/tidy");
     assert!(worktree(&home, TOOLS).exists());
-    let mut rt = home.launch_logged(Source::Home);
+    let cache: Value =
+        serde_json::from_slice(&fs::read(home.home.join("cache/home.json")).unwrap()).unwrap();
+    let mut cached = cache["rows"].as_array().unwrap().iter();
+    let tools = cached.find(|r| r["id"] == TOOLS).unwrap();
+    assert_eq!(
+        tools["state"], "open",
+        "only the fetch learns #5 was merged"
+    );
+    let slow = derived_scenario(&home, "home/tidy", |dir| slow_searches(dir, 2000));
+    let mut rt = home.with_scenario(&slow).launch_logged(Source::Home);
     wait_shown(&mut rt, "toast-tidy");
 
     let toast = text(&rt, "toast-tidy");
@@ -147,6 +157,85 @@ fn the_open_guide_is_kept_and_a_tidied_guide_says_what_is_missing() {
         !is_shown(rt, "no-working-copy")
     });
     quit(&mut rt);
+}
+
+#[test]
+fn a_due_guide_opened_while_the_tidy_runs_opens_once_it_has_reported() {
+    let home = home_fixture_with_working_copies("a_due_guide_opened_while", "home/tidy");
+    let dir = home.guide(TOOLS).change_dir;
+    let copy = worktree(&home, TOOLS);
+    let mut rt = home.launch_logged(Source::Home);
+    wait_for(&mut rt, "the automatic tidy", |rt| {
+        with_state(rt, |s| s.tidy.pending(&TidyJob::Due))
+    });
+    let mut shown = None;
+    rt.update_if(|s, tx| {
+        assert!(s.tidy.pending(&TidyJob::Due), "opened while it runs");
+        s.open_guide(&dir, tx);
+        shown = Some(s.open_row());
+        true
+    });
+    assert_eq!(shown, Some(None), "the guide waits for the tidy's report");
+    let (mut open_with_copy, mut lost) = (false, false);
+    wait_for(&mut rt, "the tidy's report and #5's guide", |rt| {
+        let (open, idle) = with_state(rt, |s| {
+            let open = s.open_row() == Some(RowId(TOOLS.to_owned()));
+            (open, !s.tidy.is_running())
+        });
+        let present = copy.exists();
+        open_with_copy |= open && present;
+        lost |= open && !present && open_with_copy;
+        open && idle
+    });
+    assert!(!lost, "the working copy went from under the open guide");
+    assert!(
+        !copy.exists(),
+        "#5 was due, and went before its guide opened"
+    );
+    wait_shown(&mut rt, "no-working-copy");
+}
+
+#[test]
+fn leaving_the_guide_while_it_is_removed_still_says_so() {
+    let home = home_fixture("leaving_the_guide_while_it_is_removed", "home");
+    let pr7 = home.guide(PR7);
+    let (mut rt, _) = open_pr7(&home);
+    wait_for(&mut rt, "#7's row", |rt| {
+        with_state(rt, |s| s.home.row(&RowId(PR7.to_owned())).is_some())
+    });
+    tap(&mut rt, "remove-guide");
+    wait_shown(&mut rt, "remove-dialog/body/confirm");
+    rt.update(|s, tx| {
+        s.remove_guide(tx);
+        s.go_home(tx);
+    });
+    let toast = format!("toast-{}", PR7.replace('/', ":"));
+    wait_shown(&mut rt, &toast);
+    assert!(holds(&text(&rt, &toast), "Guide removed"));
+    assert!(!pr7.change_dir.exists());
+    wait_for(&mut rt, "#7's row without its guide", |rt| {
+        with_state(rt, |s| {
+            let row = s.home.row(&RowId(PR7.to_owned()));
+            row.is_some_and(|r| r.guide.is_none())
+        })
+    });
+}
+
+#[test]
+fn a_guide_whose_auto_merge_is_on_is_not_removed_and_the_dialog_says_why() {
+    let home = home_fixture("a_guide_whose_auto_merge_is_on", "home");
+    let pr7 = home.guide(PR7);
+    let head = pr7.guide().change_head.as_str().to_owned();
+    let record = json!({ "commitId": head, "method": "squash", "at": "2026-12-02T21:45:00Z" });
+    fs::write(pr7.change_dir.join("auto-merge.json"), record.to_string()).unwrap();
+    let (mut rt, _) = open_pr7(&home);
+    tap(&mut rt, "remove-guide");
+    tap(&mut rt, "remove-dialog/body/confirm");
+    wait_shown(&mut rt, "remove-dialog/body/remove-error");
+    let why = text(&rt, "remove-dialog/body/remove-error");
+    assert!(holds(&why, "cancel it first"), "{why:?}");
+    assert!(with_state(&mut rt, |s| matches!(s.phase, Phase::Ready(_))));
+    assert!(pr7.guide_dir.join("guide.json").exists());
 }
 
 #[test]

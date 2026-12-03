@@ -25,11 +25,15 @@ pub enum ToastKind {
     Tidied { count: usize },
     Removed,
     AutoCancelled { failure: Option<String> },
+    AutoLeftOn { why: String },
 }
 
 impl ToastKind {
     fn lasts(&self) -> bool {
-        matches!(self, ToastKind::Failed | ToastKind::AutoCancelled { .. })
+        matches!(
+            self,
+            ToastKind::Failed | ToastKind::AutoCancelled { .. } | ToastKind::AutoLeftOn { .. }
+        )
     }
 }
 
@@ -71,6 +75,13 @@ impl Toasts {
     pub fn auto_cancelled(&mut self, id: &RowId, title: &str, failure: Option<&str>) {
         let failure = failure.map(str::to_owned);
         let kind = ToastKind::AutoCancelled { failure };
+        self.add(id.clone(), title.to_owned(), kind, false);
+    }
+
+    pub fn auto_left_on(&mut self, id: &RowId, title: &str, why: &str) {
+        let kind = ToastKind::AutoLeftOn {
+            why: why.to_owned(),
+        };
         self.add(id.clone(), title.to_owned(), kind, false);
     }
 

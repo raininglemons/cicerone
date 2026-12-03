@@ -1,6 +1,7 @@
 use std::fs;
 
 use cicerone_app::guide::Source;
+use cicerone_app::home::Fetch;
 use cicerone_app::runs::RunKind;
 use rune::Key;
 use serde_json::{Value, json};
@@ -120,6 +121,8 @@ fn adding_a_watched_repo_writes_it_and_fetches() {
     });
     wait_text(&mut rt, "watched-2", "github:acme/widgets");
     assert_eq!(sets(&home), 1, "the core wrote the file");
+    let typed = with_state(&mut rt, |s| s.settings.fields.watched.text.clone());
+    assert_eq!(typed, "", "the field is cleared once saved");
     let sets = with_state(&mut rt, |s| {
         s.home.config.as_ref().map(|r| r.config.watched_repos.len())
     });
@@ -141,6 +144,25 @@ fn adding_a_watched_repo_writes_it_and_fetches() {
     wait_for(&mut rt, "the list call for acme/widgets", |_| {
         lists(&home) == 1
     });
+}
+
+#[test]
+fn a_repo_already_watched_clears_the_field_once_saved() {
+    let home = home_fixture("a_repo_already_watched_clears_the_field", "home");
+    let mut rt = open_from_home(&home);
+    type_into(&mut rt, "watched-input", "Raininglemons/Cicerone");
+    tap(&mut rt, "watched-add");
+    wait_for(&mut rt, "the save", |_| sets(&home) == 1);
+    idle_save(&mut rt);
+    let listed = json!(["github:raininglemons/cicerone", "github:acme/gone"]);
+    assert_eq!(
+        home.config()["watchedRepos"],
+        listed,
+        "nothing new to watch"
+    );
+    assert!(!is_shown(&rt, "watched-error"));
+    let typed = with_state(&mut rt, |s| s.settings.fields.watched.text.clone());
+    assert_eq!(typed, "");
 }
 
 #[test]
@@ -296,6 +318,12 @@ fn an_invalid_config_json_can_be_reset_from_settings() {
     );
     let fresh: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
     assert_eq!(fresh["watchedRepos"], json!([]));
+
+    tap(&mut rt, "settings-back");
+    wait_for(&mut rt, "Home's list from the repaired file", |rt| {
+        let listed = with_state(rt, |s| matches!(s.home.fetch, Fetch::Idle));
+        listed && !is_shown(rt, "list-problem") && !row_ids(rt).is_empty()
+    });
 }
 
 #[test]

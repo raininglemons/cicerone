@@ -8,7 +8,7 @@ use rune_kit::{
 use super::reader::numbered;
 use crate::components::{banner, banner_with, link};
 use crate::home::RowId;
-use crate::merge::Merging;
+use crate::merge::{Merged, Merging};
 use crate::runs::{Run, RunKind, RunStatus, WAITING};
 use crate::schema::{ErrorCode, RefreshPlan};
 use crate::state::{Phase, Review, State};
@@ -39,6 +39,7 @@ fn auto_cancel(s: &State, review: &Review, k: &Kit) -> Option<El> {
     let row = review.row();
     let cancel = s.auto_cancels.get(&row).filter(|c| !c.dismissed)?;
     match &cancel.merging {
+        Merging::Done(Merged::NotOurs(why)) => Some(auto_left_on(row, why, k)),
         Merging::Done(_) => Some(auto_cancelled(row, k)),
         Merging::Failed { message, .. } => Some(auto_still_on(row, message, k)),
         Merging::Idle | Merging::Running(_) => None,
@@ -46,8 +47,16 @@ fn auto_cancel(s: &State, review: &Review, k: &Kit) -> Option<El> {
 }
 
 fn auto_cancelled(row: RowId, k: &Kit) -> El {
-    let tone = k.c.info;
     let message = "Auto-merge was cancelled: new commits were pushed after you enabled it. Update the guide, then enable it again.";
+    closable(row, message, k.c.info, k).key("auto-cancelled")
+}
+
+fn auto_left_on(row: RowId, why: &str, k: &Kit) -> El {
+    let message = format!("New commits were pushed, and auto-merge was not cancelled: {why}");
+    closable(row, &message, k.c.warning, k).key("auto-not-ours")
+}
+
+fn closable(row: RowId, message: &str, tone: StateColors, k: &Kit) -> El {
     let mut inked = k.clone();
     inked.c.icon_muted = tone.fg;
     let close = IconButton::new(k.glyph.close)
@@ -56,7 +65,7 @@ fn auto_cancelled(row: RowId, k: &Kit) -> El {
         .on_press(move |s: &mut State| s.dismiss_auto_cancel(&row))
         .build(&inked)
         .key("close");
-    banner(message, tone, Some(close), k).key("auto-cancelled")
+    banner(message, tone, Some(close), k)
 }
 
 fn auto_still_on(row: RowId, why: &str, k: &Kit) -> El {

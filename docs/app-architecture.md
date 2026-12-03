@@ -619,6 +619,24 @@ Thirty-seven more for Settings, merge and auto-merge, tests beside their code, c
 
 Rows 156–193 (M7) were one scratch build with `CICERONE_BREAK` switches (row 164's in the core, which the fixture home rebuilds), the named test run once per switch, then the switches removed; each failed at the place named. The whole app suite was not run per switch. Row 190 is the fix CL2 found, in `state.rs`: Home was not re-joined after a question, so a working copy the question brought back still read as removed. ST8 first passed under "`apply_config` leaves `next_check` alone": `check_for_commits` already shortens a pending check to the configured interval on every poll (the fix for row 130), so the break takes away both. MG8 first passed under "`rejoin` skipped": going to Home re-joins anyway, so the test now also waits, with the guide still open, for Home's row to carry `guide.merged`.
 
+The M7 review's app fixes added AM6–AM10, CL5–CL7, MG12 and ST12, and extended ST3, ST9, TH1, AM3 and CL1 (settings-merge-architecture §12).
+
+| 194 | a listed head counts whatever GitHub was asked before the record was written | AM6: a `merge --cancel-auto` run | — |
+| 195 | `removed` ignores a `--guide` answer once the guide is left (the code before the fix) | CL6: no "Guide removed" toast within 60 s | — |
+| 196 | `open_guide` opens at once while the automatic tidy runs (the code before the fix) | CL5: "the guide waits for the tidy's report" (#5's row shown at once) | — |
+| 197 | every `--check` answer resets the method to the config's (the code before the fix) | MG12: the second `PUT` sends `squash` | — |
+| 198 | a finished update leaves `dismissed` alone (the code before the fix) | AM8: `auto-cancelled` in the updated guide | — |
+| 199 | the header follows the record alone (the code before the fix) | AM3: `header/auto-merge` shown while GitHub, asked since, says off | — |
+| 200 | a Settings report asks Home for no fetch (the code before the fix) | ST9: `list-problem` still shown 60 s after Back | — |
+| 201 | once per head holds only while a cancel runs | AM7: "one try per head" (3 disable mutations); AM4 still passes, which is why AM7 exists | — |
+| 202 | the notes' memo key without `k.dark` | TH1: "Light while the reader shows" (the notes' caption still dark) | — |
+| 203 | `tidy_due` also at launch, before the fetch | CL1: no `toast-tidy` within 60 s (the early tidy read #5 as open and took the day's run) | — |
+| 204 | the watched field cleared only when the list grew (the code before the fix) | ST12: the field keeps `Raininglemons/Cicerone` | — |
+| 205 | `auto-merge-not-ours` dropped, so the cancel ends as off | unit `a_cancel_that_finds_anothers…`; AM9: the toast reads "Auto-merge cancelled"; AM10: no `merge/auto-not-ours` within 60 s | — |
+| 206 | the remove dialog drops the refusal | CL7: no `remove-error` within 60 s | — |
+
+Rows 194–206 were one scratch build with `CICERONE_BREAK` switches, the named tests run once per switch, then the switches removed; each failed at the place named. TH1's memo-key break could not fail before: every appearance change went through Settings, which unmounts the reader and so rebuilds the memo; the new step closes Settings before the save answers, so the reader draws its notes under the old appearance first. CL1's could not reliably fail: the early tidy raced the fetch that writes #5 as merged into the cache, so the searches now answer 2 s late. AM4's "no second cancel" cannot fail when once-per-head is lost, since the first cancel removes the record; AM7 keeps the record by failing the disable mutation.
+
 ### Reference PNGs
 
 Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), from the repo root after `cargo build --bin cicerone-app` in `app/`:

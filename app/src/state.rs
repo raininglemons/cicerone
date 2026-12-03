@@ -63,6 +63,7 @@ pub struct State {
     pub tidy: Tidy,
     pub orders: Orders,
     pub auto_cancels: BTreeMap<RowId, AutoCancel>,
+    opening: Option<PathBuf>,
     pub cicerone: Cicerone,
     pub waker: Waker,
     pub panel_w: Option<f32>,
@@ -249,6 +250,7 @@ impl State {
             tidy: Tidy::default(),
             orders: Orders::default(),
             auto_cancels: BTreeMap::new(),
+            opening: None,
             cicerone,
             waker,
             panel_w: None,
@@ -319,9 +321,13 @@ impl State {
         changed |= self.settings.loading || self.settings.is_saving();
         if let Some(report) = self.settings.drain() {
             changed = true;
+            // Home's list failed on the file Settings just repaired, so it asks GitHub again now.
+            if self.home.config.is_none() {
+                self.home.refresh();
+            }
             self.apply_config(report);
         }
-        changed |= self.drain_tidy();
+        changed |= self.drain_tidy(tx);
         changed |= self.toasts.poll(now, tx);
         if self.runs.is_running() && matches!(self.phase, Phase::Home | Phase::Progress(_)) {
             tx.wake_after(Duration::from_secs(1));
@@ -340,6 +346,7 @@ impl State {
     }
 
     pub fn open_setup(&mut self) {
+        self.opening = None;
         self.settings.close();
         self.flush_review();
         self.phase = Phase::Setup;
@@ -347,9 +354,26 @@ impl State {
     }
 
     pub fn open_guide(&mut self, dir: &Path, _tx: &mut Tx) {
+        self.opening = self.may_be_tidied(dir).then(|| dir.to_path_buf());
+        if self.opening.is_some() {
+            return;
+        }
         self.flush_review();
         self.phase = open(dir, &self.waker);
         self.sync_asked(false);
+    }
+
+    /// The running automatic tidy's `--keep` was fixed when it started, so it may remove this guide's working copy.
+    fn may_be_tidied(&self, dir: &Path) -> bool {
+        if !self.tidy.pending(&TidyJob::Due) {
+            return false;
+        }
+        let Ok(paths) = locate(dir) else {
+            return false;
+        };
+        let row = row_of(&paths.change_dir);
+        let ended = |r: &HomeRow| matches!(r.state, HomeRowState::Merged | HomeRowState::Closed);
+        self.open_row().as_ref() != Some(&row) && self.home.row(&row).is_some_and(ended)
     }
 
     pub fn act(&mut self, id: &RowId, tx: &mut Tx) {
@@ -613,9 +637,6 @@ impl State {
         let Some(dir) = review.updated.clone() else {
             return;
         };
-        if let Some(cancel) = self.auto_cancels.get_mut(&review.row()) {
-            cancel.dismissed = true;
-        }
         let kept = Kept {
             screen: review.screen,
             order: review.order.clone(),
@@ -1105,6 +1126,11 @@ impl State {
             .is_some_and(|r| matches!(r.kind, RunKind::Generate { .. }));
         match &finished.outcome {
             Outcome::Done { guide_dir } => {
+                if let Some(cancel) = self.auto_cancels.get_mut(&finished.id)
+                    && matches!(cancel.merging, Merging::Done(_))
+                {
+                    cancel.dismissed = true;
+                }
                 self.home.rejoin(&self.cicerone, &self.waker);
                 if open {
                     self.review_mut().written(guide_dir, generated);
@@ -1422,10 +1448,10 @@ impl State {
         };
         let mut changed = dialog.asked.drain();
         if let (true, merge::Asked::Known(options)) = (changed, &dialog.asked) {
-            let preferred = merge_config
-                .map(|m| m.method)
-                .filter(|m| options.methods.contains(m));
-            dialog.method = preferred.or(options.methods.first().copied());
+            let offered = |m: &MergeMethod| options.methods.contains(m);
+            let preferred = merge_config.map(|m| m.method).filter(offered);
+            let kept = dialog.method.filter(offered);
+            dialog.method = kept.or(preferred).or(options.methods.first().copied());
         }
         let mut rejoin = false;
         if dialog.merging.drain(&mut dialog.merge_warnings) {
@@ -1446,8 +1472,10 @@ impl State {
         }
         if dialog.cancel_auto.drain(&mut Vec::new()) {
             changed = true;
-            if let Merging::Done(_) = dialog.cancel_auto {
-                dialog.cancel_auto = Merging::Idle;
+            if let Merging::Done(merged) = &dialog.cancel_auto {
+                if !matches!(merged, Merged::NotOurs(_)) {
+                    dialog.cancel_auto = Merging::Idle;
+                }
                 dialog.asked = merge::Asked::start(guide_dir, &self.cicerone, &self.waker);
                 rejoin = true;
             }
@@ -1490,10 +1518,15 @@ impl State {
             .due(keep.as_ref(), &self.cicerone, &self.waker, now);
     }
 
-    fn drain_tidy(&mut self) -> bool {
+    fn drain_tidy(&mut self, tx: &mut Tx) -> bool {
         let mut changed = false;
         while let Some((job, result)) = self.tidy.drain() {
             changed = true;
+            if job == TidyJob::Due
+                && let Some(dir) = self.opening.take()
+            {
+                self.open_guide(&dir, tx);
+            }
             match (job, result) {
                 (TidyJob::Guide(dir), Ok(_)) => self.removed(&dir),
                 (TidyJob::Guide(dir), Err(why)) => {
@@ -1535,27 +1568,34 @@ impl State {
         changed
     }
 
+    /// The reviewer may have left the guide while the core removed it; Home and the toast follow anyway.
     fn removed(&mut self, guide_dir: &Path) {
-        let Phase::Ready(review) = &self.phase else {
-            return;
+        let row = row_of(guide_dir.parent().unwrap_or(guide_dir));
+        let title = match &self.phase {
+            Phase::Ready(review) if review.row() == row => {
+                let title = review.guide.change.title.clone();
+                self.phase = Phase::Home;
+                self.home.arrive(&self.cicerone, &self.waker);
+                title
+            }
+            _ => self
+                .home
+                .row(&row)
+                .map(|r| r.title.clone())
+                .unwrap_or_default(),
         };
-        if review.guide_dir != guide_dir {
-            return;
-        }
-        let (row, title) = (review.row(), review.guide.change.title.clone());
-        self.phase = Phase::Home;
-        self.home.arrive(&self.cicerone, &self.waker);
         self.home.rejoin(&self.cicerone, &self.waker);
         self.toasts.guide_removed(&row, &title);
     }
 
     fn cancel_moved_auto_merges(&mut self) {
-        let rows = self.home.data.as_ref().map_or(&[][..], |d| &d.rows[..]);
         let planned = match (&self.phase, self.pending_plan()) {
             (Phase::Ready(review), Some(plan)) => Some((review.row(), plan.to_head.to_string())),
             _ => None,
         };
-        for (row, head) in moved_auto_merges(rows, planned, &self.auto_cancels) {
+        let rows = self.home.data.as_ref().map_or(&[][..], |d| &d.rows[..]);
+        let fresh = |row: &HomeRow| self.home.asked_since_record(row);
+        for (row, head) in moved_auto_merges(rows, fresh, planned, &self.auto_cancels) {
             self.start_auto_cancel(&row, head);
         }
     }
@@ -1593,9 +1633,10 @@ impl State {
     }
 
     fn auto_cancel_ended(&mut self, row: &RowId) {
-        let failure = match self.auto_cancels.get(row).map(|c| &c.merging) {
-            Some(Merging::Failed { message, .. }) => Some(message.clone()),
-            _ => None,
+        let (failure, left_on) = match self.auto_cancels.get(row).map(|c| &c.merging) {
+            Some(Merging::Failed { message, .. }) => (Some(message.clone()), None),
+            Some(Merging::Done(Merged::NotOurs(why))) => (None, Some(why.clone())),
+            _ => (None, None),
         };
         if self.open_row().as_ref() != Some(row) {
             let title = self
@@ -1603,7 +1644,10 @@ impl State {
                 .row(row)
                 .map(|r| r.title.clone())
                 .unwrap_or_default();
-            self.toasts.auto_cancelled(row, &title, failure.as_deref());
+            match left_on {
+                Some(why) => self.toasts.auto_left_on(row, &title, &why),
+                None => self.toasts.auto_cancelled(row, &title, failure.as_deref()),
+            }
         }
         self.home.rejoin(&self.cicerone, &self.waker);
     }
@@ -1624,16 +1668,20 @@ impl State {
     }
 }
 
-/// GitHub's own word on auto-merge plays no part: cancelling what is already off removes the record.
+/// GitHub's word on auto-merge plays no part; a listed head counts only when GitHub was asked after the record.
 fn moved_auto_merges<P>(
     rows: &[HomeRow],
+    asked_since_record: impl Fn(&HomeRow) -> bool,
     planned: Option<(RowId, String)>,
     cancels: &BTreeMap<RowId, AutoCancel<P>>,
 ) -> Vec<(RowId, String)> {
-    let listed = rows.iter().filter_map(|row| {
-        let head = row.head_sha.as_ref()?;
-        Some((RowId(row.id.to_string()), head.to_string()))
-    });
+    let listed = rows
+        .iter()
+        .filter(|row| asked_since_record(row))
+        .filter_map(|row| {
+            let head = row.head_sha.as_ref()?;
+            Some((RowId(row.id.to_string()), head.to_string()))
+        });
     let mut moved: Vec<(RowId, String)> = Vec::new();
     for (id, head) in listed.chain(planned) {
         let row = rows.iter().find(|r| r.id.as_str() == id.0);
@@ -1649,6 +1697,18 @@ fn moved_auto_merges<P>(
         }
     }
     moved
+}
+
+/// The change's Home row and run id: the core keys both by the change directory's last three names.
+fn row_of(change_dir: &Path) -> RowId {
+    let names: Vec<_> = change_dir
+        .iter()
+        .rev()
+        .take(3)
+        .map(|n| n.to_string_lossy())
+        .collect();
+    let names: Vec<_> = names.into_iter().rev().collect();
+    RowId(names.join("/"))
 }
 
 fn start_merge(dialog: &mut SubmitDialog, guide_dir: &Path, cicerone: &Cicerone, waker: &Waker) {
@@ -1888,17 +1948,8 @@ impl Review {
             && (in_test_section || looks_like_test(&fragment.path) || fragment.comment_only)
     }
 
-    /// The change's Home row and run id: the core keys both by the change directory's last three names.
     pub fn row(&self) -> RowId {
-        let names: Vec<_> = self
-            .change_dir
-            .iter()
-            .rev()
-            .take(3)
-            .map(|n| n.to_string_lossy())
-            .collect();
-        let names: Vec<_> = names.into_iter().rev().collect();
-        RowId(names.join("/"))
+        row_of(&self.change_dir)
     }
 
     fn target(&self) -> String {
@@ -2300,6 +2351,10 @@ mod tests {
         .unwrap()
     }
 
+    fn asked(_: &HomeRow) -> bool {
+        true
+    }
+
     fn id(n: u64) -> RowId {
         RowId(format!("github/acme__tools/pr-{n}"))
     }
@@ -2320,29 +2375,35 @@ mod tests {
     #[test]
     fn auto_merge_cicerone_enabled_is_cancelled_once_the_head_moves() {
         let rows = [row(7, PUSHED, true, true), row(8, ENABLED_AT, true, true)];
-        let moved = moved_auto_merges(&rows, None, &none());
+        let moved = moved_auto_merges(&rows, asked, None, &none());
         assert_eq!(moved, [(id(7), PUSHED.to_owned())]);
+    }
+
+    #[test]
+    fn a_head_listed_before_auto_merge_was_enabled_is_not_a_push() {
+        let rows = [row(7, PUSHED, true, true)];
+        assert!(moved_auto_merges(&rows, |_| false, None, &none()).is_empty());
     }
 
     #[test]
     fn auto_merge_another_login_enabled_is_left_alone() {
         let rows = [row(7, PUSHED, false, true)];
-        assert!(moved_auto_merges(&rows, None, &cancelled(9, PUSHED)).is_empty());
+        assert!(moved_auto_merges(&rows, asked, None, &cancelled(9, PUSHED)).is_empty());
     }
 
     #[test]
     fn a_record_github_already_switched_off_is_still_cancelled() {
         let rows = [row(7, PUSHED, true, false)];
-        let moved = moved_auto_merges(&rows, None, &none());
+        let moved = moved_auto_merges(&rows, asked, None, &none());
         assert_eq!(moved, [(id(7), PUSHED.to_owned())]);
     }
 
     #[test]
     fn each_head_is_cancelled_for_once() {
         let rows = [row(7, PUSHED, true, true)];
-        assert!(moved_auto_merges(&rows, None, &cancelled(7, PUSHED)).is_empty());
+        assert!(moved_auto_merges(&rows, asked, None, &cancelled(7, PUSHED)).is_empty());
         let rows = [row(7, PUSHED_AGAIN, true, true)];
-        let moved = moved_auto_merges(&rows, None, &cancelled(7, PUSHED));
+        let moved = moved_auto_merges(&rows, asked, None, &cancelled(7, PUSHED));
         assert_eq!(moved, [(id(7), PUSHED_AGAIN.to_owned())]);
     }
 
@@ -2350,7 +2411,7 @@ mod tests {
     fn the_open_guides_plan_check_sees_the_head_move_before_the_list() {
         let rows = [row(7, ENABLED_AT, true, true)];
         let planned = Some((id(7), PUSHED.to_owned()));
-        let moved = moved_auto_merges(&rows, planned, &none());
+        let moved = moved_auto_merges(&rows, |_| false, planned, &none());
         assert_eq!(moved, [(id(7), PUSHED.to_owned())]);
     }
 }

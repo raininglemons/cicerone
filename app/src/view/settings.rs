@@ -11,6 +11,7 @@ use super::setup::title_font;
 use crate::components::{
     Size, add_row, entries, entry, entry_text, link, problem, setting_button, title_bar,
 };
+use crate::merge::METHODS;
 use crate::schema::{
     AgentChoice, AgentProvider, Appearance, Config, ConfigProblem, MergeMethod,
     TidyReportUsageClonesItem,
@@ -36,11 +37,6 @@ const INTERVALS: [(Option<u64>, &str); 8] = [
     (Some(30), "Every 30 minutes"),
     (Some(60), "Every hour"),
     (None, "Only when I open a guide"),
-];
-const METHODS: [(MergeMethod, &str); 3] = [
-    (MergeMethod::Merge, "A merge commit"),
-    (MergeMethod::Squash, "Squash and merge"),
-    (MergeMethod::Rebase, "Rebase and merge"),
 ];
 const TIDY: [(Option<u64>, &str); 4] = [
     (Some(1), "Remove after a day"),
@@ -1502,9 +1498,6 @@ pub fn settle_fields(
         }
     }
     let Some(old) = old else { return };
-    if new.watched_repos.len() > old.watched_repos.len() {
-        fields.watched.clear();
-    }
     if new.agent_choices.len() > old.agent_choices.len() {
         fields.model.clear();
     }
@@ -1591,22 +1584,13 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_entry_clears_its_add_field_and_closes_its_editor() {
+    fn a_saved_order_closes_its_editor() {
         let mut fields = Fields::default();
-        fields.watched.replace_text("Acme/Widgets");
         let before = config(
             None,
             &[],
             json!([{ "id": "o-1", "name": "Risk", "prompt": "Risky first" }]),
         );
-        let after = config(
-            None,
-            &["github:acme/widgets"],
-            json!([{ "id": "o-1", "name": "Risk", "prompt": "Risky first" }]),
-        );
-        settle_fields(&mut fields, &mut None, Some(&before), &after);
-        assert_eq!(fields.watched.text, "");
-
         let mut editing = Some("o-1".to_owned());
         fields.order_name.replace_text("Risk");
         fields.order_prompt.replace_text("Risky first");
