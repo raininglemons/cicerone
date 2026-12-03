@@ -1,4 +1,4 @@
-import { ListProblemCode } from '../schema/HomeData.js';
+import { ListProblemCode } from '../../schema/HomeData.js';
 
 const RULES: [RegExp, ListProblemCode][] = [
   [/gh auth login/, ListProblemCode.SIGNED_OUT],

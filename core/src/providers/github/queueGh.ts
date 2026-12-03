@@ -1,5 +1,5 @@
-import { runGhResult } from '../runners/runGhResult.js';
-import type { Collected } from '../runners/spawnCollect.js';
+import { runGhResult } from '../../runners/runGhResult.js';
+import type { Collected } from '../../runners/spawnCollect.js';
 
 const MAX_RUNNING = 6;
 let running = 0;

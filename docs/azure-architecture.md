@@ -98,11 +98,13 @@ export type ReviewPost = GuideAt & {
   body: string;
   comments: LineComment[];
 };
-export type LineComment = DraftTarget & { body: string; endText: string }; // endText: the last line's text
+export type LineComment = DraftTarget & { body: string; endText: string }; // endText: the last line's text; ZS1 adds it with Azure's postReview
+export type Merging = GuideAt & { method: MergeMethod; deleteBranch: boolean; emit: Emit };
+export type BehindAsk = { id: string; source: PrSource; base: string; head: string }; // countBehind's asks
 
 // core/src/providers/index.ts
 export const PROVIDERS: Provider[] = [github, azure];
-export function providerOf(host: RepoHost): Provider;
+export function providerOf(host: RepoHost): Provider; // usage error for a host with no provider registered
 ```
 
 - `parseTarget` asks each provider's `parsePull` in turn, then the `base..head` range. `locateRepo` uses `remoteRepo`, `pullUrl` and, through `managedClone` (which keeps the temporary directory, the rename and the sweep), `clone`.

@@ -9,10 +9,10 @@ import { gatherChange } from '../change/gatherChange.js';
 import { locateRepo } from '../change/locateRepo.js';
 import { parseTarget } from '../change/parseTarget.js';
 import type { Target } from '../change/parseTarget.js';
-import { prChangeSource } from '../change/prChangeSource.js';
 import { tidyRecordPath } from '../change/removeWorkingCopy.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
+import { providerOf } from '../providers/index.js';
 import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode, EventKind, Stage } from '../schema/Event.js';
 import { Ticket } from '../schema/Ticket.js';
@@ -78,7 +78,7 @@ export async function resolveTarget(
   const clone = await locateRepo(target, { repoDir, repos }, emit);
   const source =
     target.kind === ChangeSourceKind.PR
-      ? prChangeSource(target, clone.dir)
+      ? providerOf(target.host).changeSource(target, clone.dir)
       : branchChangeSource(target, clone.dir, clone.repo);
   return { resolved: await source.resolve(), repoDir: clone.dir };
 }
@@ -95,6 +95,7 @@ export async function gatherResolved(
     `diffing ${resolved.baseSha.slice(0, 12)}..${resolved.headSha.slice(0, 12)}`
   );
   const changeSet = await gatherChange(resolved, repoDir);
+  const { source } = changeSet;
 
   let ticket: Ticket | null;
   if ('carried' in choice) {
@@ -110,11 +111,16 @@ export async function gatherResolved(
         body: resolved.body,
         closingIssues: resolved.closingIssues
       },
-      [jiraTicketSource(), githubTicketSource(changeSet.source.repo)],
+      [
+        jiraTicketSource(),
+        ...(source.kind === ChangeSourceKind.PR
+          ? providerOf(source.host).ticketSources(source)
+          : [githubTicketSource(source.repo)])
+      ],
       emit
     );
   }
-  return { changeSet, ticket, guideDir: guideDir(changeSet.source, changeSet.headSha), repoDir };
+  return { changeSet, ticket, guideDir: guideDir(source, changeSet.headSha), repoDir };
 }
 
 export async function moveWorktree({ changeSet, repoDir }: Gathered, emit: Emit): Promise<string> {

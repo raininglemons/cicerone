@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { MergeMethod, MergeMethodSchema } from '../schema/MergeMethod.js';
-import { MergeBlockCode, MergeCautionCode, MergeOffer } from '../schema/MergeOptions.js';
-import type { MergeOptions } from '../schema/MergeOptions.js';
-import { sha } from '../schema/Sha.js';
+import { MergeMethod, MergeMethodSchema } from '../../schema/MergeMethod.js';
+import { MergeBlockCode, MergeCautionCode, MergeOffer } from '../../schema/MergeOptions.js';
+import type { MergeOptions } from '../../schema/MergeOptions.js';
+import { sha } from '../../schema/Sha.js';
 
 export enum MergeableState {
   CLEAN = 'clean',

@@ -12,7 +12,7 @@ export async function storageUse(home: string): Promise<Usage> {
     for (const name of await subdirs(join(repos, host))) {
       const dir = join(repos, host, name);
       clones.push({
-        repo: `${host}:${name.replace('__', '/')}`,
+        repo: (await keyOf(dir)) ?? `${host}:${name.replace('__', '/')}`,
         bytes: await bytes(dir),
         workingCopies: (await linkedWorktrees(dir).catch(() => [])).length
       });
@@ -35,6 +35,14 @@ export async function linkedWorktrees(clone: string): Promise<string[]> {
     .filter((lines) => !lines.some((line) => line.startsWith('prunable')))
     .flatMap((lines) => lines.filter((line) => line.startsWith('worktree ')))
     .map((line) => line.slice('worktree '.length));
+}
+
+// A clone without the entry is GitHub's, made before clones carried their key, so its name gives it.
+async function keyOf(clone: string): Promise<string | null> {
+  const key = await runGit(['config', '--local', '--default', '', '--get', 'cicerone.repo'], {
+    cwd: clone
+  }).catch(() => '');
+  return key.trim() || null;
 }
 
 async function subdirs(dir: string): Promise<string[]> {

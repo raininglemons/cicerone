@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MergeMethod } from '../schema/MergeMethod.js';
-import { MergeBlockCode, MergeCautionCode, MergeOffer } from '../schema/MergeOptions.js';
+import { MergeMethod } from '../../schema/MergeMethod.js';
+import { MergeBlockCode, MergeCautionCode, MergeOffer } from '../../schema/MergeOptions.js';
 import { allowedMethods, MergeableState, mergeBlocks } from './mergeBlocks.js';
 import type { PullAnswer, RepoAnswer } from './mergeBlocks.js';
 

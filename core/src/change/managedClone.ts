@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { runGh } from '../runners/runGh.js';
+import { providerOf } from '../providers/index.js';
+import { runGit } from '../runners/runGit.js';
 import type { Event } from '../schema/Event.js';
 import { EventKind, Stage } from '../schema/Event.js';
+import { formatRepoRef } from '../schema/RepoRef.js';
 import type { RepoRef } from '../schema/RepoRef.js';
 import { cloneDir } from '../storage/guidePaths.js';
 
@@ -18,7 +20,8 @@ export async function managedClone(ref: RepoRef, emit: (event: Event) => void): 
   await mkdir(repos, { recursive: true });
   const tmp = await mkdtemp(join(repos, `.${basename(dir)}-${process.pid}-`));
   try {
-    await runGh(['repo', 'clone', ref.repo, tmp, '--', '--filter=blob:none', '--no-checkout']);
+    await providerOf(ref.host).clone(ref, tmp);
+    await runGit(['config', 'cicerone.repo', formatRepoRef(ref)], { cwd: tmp });
     await rename(tmp, dir);
   } catch (error) {
     await rm(tmp, { recursive: true, force: true });

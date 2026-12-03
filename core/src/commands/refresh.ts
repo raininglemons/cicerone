@@ -13,7 +13,7 @@ import { keepUnstale, keptLines } from '../guide/keepUnstale.js';
 import { changedContent, planRefresh } from '../guide/planRefresh.js';
 import { PROMPT_VERSION, QUOTES_SINCE } from '../prompts/promptVersion.js';
 import { refreshPrompt } from '../prompts/refreshPrompt.js';
-import { runGh } from '../runners/runGh.js';
+import { providerOf } from '../providers/index.js';
 import type { AgentSession } from '../schema/AgentSession.js';
 import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
@@ -53,8 +53,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
       stage: Stage.RESOLVE,
       message: `asking for the head of ${source.repo}#${source.number}`
     });
-    const pulls = `repos/${source.repo}/pulls/${source.number}`;
-    const head = (await runGh(['api', pulls, '--jq', '.head.sha'])).trim();
+    const head = await providerOf(source.host).head(source);
     if (head === old.changeHead) {
       done(dir, head);
       return;

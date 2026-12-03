@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import { CiceroneError } from '../errors/CiceroneError.js';
-import { parseGhJson } from '../runners/parseGhJson.js';
-import { runGh } from '../runners/runGh.js';
-import { runGit } from '../runners/runGit.js';
-import { ChangeSourceKind } from '../schema/ChangeSet.js';
-import { ErrorCode } from '../schema/Event.js';
-import { Side } from '../schema/LineSpan.js';
-import type { ReviewComment } from '../schema/ReviewComment.js';
-import type { ChangeSource, ResolvedChange } from './ChangeSource.js';
-import type { Target } from './parseTarget.js';
+import { CiceroneError } from '../../errors/CiceroneError.js';
+import { parseCliJson } from '../../runners/parseCliJson.js';
+import { runGh } from '../../runners/runGh.js';
+import { runGit } from '../../runners/runGit.js';
+import { ChangeSourceKind } from '../../schema/ChangeSet.js';
+import { ErrorCode } from '../../schema/Event.js';
+import { Side } from '../../schema/LineSpan.js';
+import type { ReviewComment } from '../../schema/ReviewComment.js';
+import type { ChangeSource, ResolvedChange } from '../../change/ChangeSource.js';
+import type { PullRef } from '../Provider.js';
 
 const PR_FIELDS = 'number,title,body,url,baseRefName,headRefName,closingIssuesReferences';
 const COMMENT_JQ =
@@ -40,17 +40,14 @@ const GhComment = z.object({
   at: z.string()
 });
 
-export function prChangeSource(
-  target: Extract<Target, { kind: ChangeSourceKind.PR }>,
-  repoDir: string
-): ChangeSource {
+export function changeSource(target: PullRef, repoDir: string): ChangeSource {
   const { host, repo } = target;
   const git = (args: string[]) => runGit(args, { cwd: repoDir });
 
   return {
     async resolve(): Promise<ResolvedChange> {
       const url = `https://github.com/${repo}/pull/${target.number}`;
-      const pr = parseGhJson(await runGh(['pr', 'view', url, '--json', PR_FIELDS]), GhPr);
+      const pr = parseCliJson(await runGh(['pr', 'view', url, '--json', PR_FIELDS]), GhPr);
       if (pr === null) {
         throw unreadable(`gh pr view ${url}`);
       }
@@ -97,7 +94,7 @@ function parseComments(stdout: string, repo: string): ReviewComment[] {
     .split('\n')
     .filter((line) => line.trim() !== '')
     .map((line) => {
-      const comment = parseGhJson(line, GhComment);
+      const comment = parseCliJson(line, GhComment);
       if (comment === null) {
         throw unreadable(`gh api repos/${repo}/pulls/…/comments`);
       }

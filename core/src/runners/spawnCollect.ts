@@ -12,13 +12,19 @@ export class TimedOut extends CiceroneError {}
 export function spawnCollect(
   cmd: string,
   args: string[],
-  { cwd, stdin, timeoutMs }: { cwd?: string; stdin?: string; timeoutMs?: number } = {}
+  {
+    cwd,
+    stdin,
+    timeoutMs,
+    env
+  }: { cwd?: string; stdin?: string; timeoutMs?: number; env?: Record<string, string> } = {}
 ): Promise<Collected> {
   return new Promise((resolve, reject) => {
     let child: ChildProcess;
     try {
       child = spawn(cmd, args, {
         cwd,
+        env: env && { ...process.env, ...env },
         stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
         detached: true
       });

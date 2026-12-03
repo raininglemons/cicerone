@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ListProblemCode } from '../schema/HomeData.js';
+import { ListProblemCode } from '../../schema/HomeData.js';
 import { classifyGhFailure } from './classifyGhFailure.js';
 
 describe('classifyGhFailure', () => {

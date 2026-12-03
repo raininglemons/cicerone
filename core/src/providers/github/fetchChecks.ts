@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { ChangeSourceKind } from '../schema/ChangeSet.js';
-import type { ChangeSource } from '../schema/ChangeSet.js';
-import { ChecksState, PrState } from '../schema/HomeData.js';
+import { ChangeSourceKind } from '../../schema/ChangeSet.js';
+import type { ChangeSource } from '../../schema/ChangeSet.js';
+import { ChecksState, PrState } from '../../schema/HomeData.js';
 import { classifyGhFailure } from './classifyGhFailure.js';
-import type { ListedPr } from './joinRows.js';
-import { parseGhJson } from '../runners/parseGhJson.js';
+import type { ListedPr } from '../../home/joinRows.js';
+import { parseCliJson } from '../../runners/parseCliJson.js';
 import { queueGh } from './queueGh.js';
 
 type Fresh = Pick<ListedPr, 'isDraft' | 'checks' | 'conflicts'>;
@@ -90,7 +90,7 @@ async function fetchBatch(rows: OpenPr[]): Promise<[string, Fresh][]> {
   if (result.stdout.trim() === '') {
     return [];
   }
-  const reply = parseGhJson(result.stdout, GhReply);
+  const reply = parseCliJson(result.stdout, GhReply);
   if (reply === null) {
     process.stderr.write(
       `could not read checks: gh printed ${result.stdout.length} bytes that are not GitHub's JSON\n`

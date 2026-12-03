@@ -1,12 +1,17 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CiceroneError } from '../errors/CiceroneError.js';
-import { countBehind } from '../home/countBehind.js';
 import { joinRows } from '../home/joinRows.js';
+import type { ListedPr } from '../home/joinRows.js';
 import { cachedPrs, listPrs } from '../home/listPrs.js';
 import { scanGuides } from '../home/scanGuides.js';
+import type { GuideOnDisk } from '../home/scanGuides.js';
+import { providerOf } from '../providers/index.js';
+import type { BehindAsk } from '../providers/Provider.js';
+import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
 import { HomeData } from '../schema/HomeData.js';
+import type { RepoHost } from '../schema/RepoRef.js';
 import { ciceroneHome } from '../storage/home.js';
 import { loadConfig } from '../storage/loadConfig.js';
 import { readJson } from '../storage/readJson.js';
@@ -38,6 +43,37 @@ export async function run(argv: string[]): Promise<void> {
   });
   await writeJson(cachePath, HomeData, data);
   process.stdout.write(`${JSON.stringify(data)}\n`);
+}
+
+async function countBehind(
+  rows: ListedPr[],
+  guides: GuideOnDisk[],
+  cache: HomeData,
+  isCached: boolean
+): Promise<Map<string, number>> {
+  const guideById = new Map(guides.map((guide) => [guide.id, guide]));
+  const cachedById = new Map(cache.rows.map((row) => [row.id, row]));
+  const behind = new Map<string, number>();
+  const asks = new Map<RepoHost, BehindAsk[]>();
+  for (const row of rows) {
+    const base = guideById.get(row.id)?.summary.headSha;
+    const head = row.headSha;
+    if (base === undefined || head === null || head === base) {
+      continue;
+    }
+    const cached = cachedById.get(row.id);
+    const known = cached?.guide?.commitsBehind;
+    if (cached?.headSha === head && cached.guide?.headSha === base && known != null) {
+      behind.set(row.id, known);
+    } else if (!isCached && row.source.kind === ChangeSourceKind.PR) {
+      const { source } = row;
+      asks.set(source.host, [...(asks.get(source.host) ?? []), { id: row.id, source, base, head }]);
+    }
+  }
+  const counted = await Promise.all(
+    [...asks].map(([host, hosted]) => providerOf(host).countBehind(hosted))
+  );
+  return new Map([...behind, ...counted.flatMap((each) => [...each])]);
 }
 
 function parsePrsArgs(argv: string[]): { isCached: boolean } {

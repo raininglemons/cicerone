@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { CiceroneError } from '../errors/CiceroneError.js';
+import { PROVIDERS, providerOf } from '../providers/index.js';
 import { runGit } from '../runners/runGit.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { Event } from '../schema/Event.js';
@@ -10,11 +11,7 @@ import { worktreeDir } from '../storage/guidePaths.js';
 import { managedClone } from './managedClone.js';
 import type { Target } from './parseTarget.js';
 
-const GITHUB_HTTPS = /^https:\/\/(?:[^@/]+@)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
-// SSH remotes often go through a host alias from ~/.ssh/config, so only their path is checked.
-const SSH_REMOTE = /^(?:ssh:\/\/[^/]+\/|[\w.-]+@[\w.-]+:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
-
-type Clone = { dir: string; origin: string; originRepo: string | null };
+type Clone = { dir: string; origin: string };
 
 export async function locateRepo(
   target: Target,
@@ -26,11 +23,16 @@ export async function locateRepo(
       resolve(repoDir ?? process.cwd()),
       'run from inside the repository or pass --repo-dir'
     );
-    return { dir: clone.dir, repo: clone.originRepo ?? `local/${basename(clone.dir)}` };
+    const named = PROVIDERS.map((provider) => provider.remoteRepo(clone.origin));
+    return {
+      dir: clone.dir,
+      repo: named.find((repo) => repo !== null) ?? `local/${basename(clone.dir)}`
+    };
   }
 
   const { repo } = target;
-  const isOfRepo = (clone: Clone) => clone.originRepo === repo;
+  const provider = providerOf(target.host);
+  const isOfRepo = (clone: Clone) => provider.remoteRepo(clone.origin) === repo;
   const explicit = async (dir: string, fix: string) => {
     const clone = await requireClone(dir, fix);
     if (!isOfRepo(clone)) {
@@ -55,7 +57,7 @@ export async function locateRepo(
       host: target.host,
       repo: target.repo,
       number: target.number,
-      url: `https://github.com/${target.repo}/pull/${target.number}`
+      url: provider.pullUrl(target)
     })
   );
   if (owning !== null) {
@@ -98,10 +100,9 @@ async function readClone(start: string): Promise<Clone | null> {
   } catch {
     return null;
   }
-  // The configured URL, not `git remote get-url`, so an insteadOf rewrite does not hide the GitHub repo.
+  // The configured URL, not `git remote get-url`, so an insteadOf rewrite does not hide the host's repo.
   const origin = (
     await runGit(['config', '--default', '', '--get', 'remote.origin.url'], { cwd: dir })
   ).trim();
-  const remote = GITHUB_HTTPS.exec(origin) ?? SSH_REMOTE.exec(origin);
-  return { dir, origin, originRepo: remote ? `${remote[1]}/${remote[2]}`.toLowerCase() : null };
+  return { dir, origin };
 }

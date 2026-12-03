@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { CiceroneError } from '../errors/CiceroneError.js';
-import { parseGhJson } from '../runners/parseGhJson.js';
-import { runGh } from '../runners/runGh.js';
-import { ErrorCode } from '../schema/Event.js';
-import { MergeMethod } from '../schema/MergeMethod.js';
+import { CiceroneError } from '../../errors/CiceroneError.js';
+import { parseCliJson } from '../../runners/parseCliJson.js';
+import { runGh } from '../../runners/runGh.js';
+import { ErrorCode } from '../../schema/Event.js';
+import { MergeMethod } from '../../schema/MergeMethod.js';
 
 const ENABLE = `mutation ($id: ID!, $method: PullRequestMergeMethod!, $head: GitObjectID!) {
   enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $head }) {
@@ -86,7 +86,7 @@ function graphql(query: string, variables: Record<string, string>): Promise<stri
 }
 
 function expectAnswer<S extends z.ZodType>(stdout: string, schema: S, doing: string): z.output<S> {
-  const answer = parseGhJson(stdout, schema);
+  const answer = parseCliJson(stdout, schema);
   if (answer === null) {
     throw new CiceroneError(
       ErrorCode.EXTERNAL,

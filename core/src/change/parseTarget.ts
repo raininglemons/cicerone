@@ -1,25 +1,21 @@
 import { CiceroneError } from '../errors/CiceroneError.js';
+import { PROVIDERS } from '../providers/index.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
-import { RepoHost } from '../schema/RepoRef.js';
 import type { RepoRef } from '../schema/RepoRef.js';
 
 export type Target =
   | ({ kind: ChangeSourceKind.PR; number: number } & RepoRef)
   | { kind: ChangeSourceKind.BRANCH; base: string; head: string };
 
-const PR_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/([1-9]\d*)(?:[/?#].*)?$/;
 const RANGE = /^([^\s.-]\S*?)\.{2,3}([^\s.-]\S*)$/;
 
 export function parseTarget(arg: string): Target {
-  const pr = PR_URL.exec(arg);
-  if (pr) {
-    return {
-      kind: ChangeSourceKind.PR,
-      host: RepoHost.GITHUB,
-      repo: `${pr[1]}/${pr[2]}`.toLowerCase(),
-      number: Number(pr[3])
-    };
+  for (const provider of PROVIDERS) {
+    const pull = provider.parsePull(arg);
+    if (pull !== null) {
+      return { kind: ChangeSourceKind.PR, ...pull };
+    }
   }
   const range = RANGE.exec(arg);
   if (range) {

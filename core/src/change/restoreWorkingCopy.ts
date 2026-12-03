@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
-import { runGit } from '../runners/runGit.js';
+import { providerOf } from '../providers/index.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import { EventKind, Stage } from '../schema/Event.js';
@@ -41,10 +41,7 @@ export async function restoreWorkingCopy(
     { repoDir: null, repos },
     emit
   );
-  await runGit(
-    ['fetch', '--no-tags', 'origin', `+refs/pull/${number}/head:refs/cicerone/pr-${number}/head`],
-    { cwd: clone.dir }
-  );
+  await providerOf(host).fetchHead({ host, repo, number }, clone.dir, guide.changeHead);
   await ensureWorktree(clone.dir, worktree, guide.changeHead).catch(() => {
     throw gone();
   });
