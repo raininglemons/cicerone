@@ -1,0 +1,10 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "claude-version.txt"
+  },
+  {
+    "argv": ["auth", "status"],
+    "stdoutFile": "claude-auth-status.json"
+  }
+]

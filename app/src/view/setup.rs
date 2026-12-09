@@ -288,6 +288,7 @@ fn tool_line(tool: &ToolReport, agent_ready: bool) -> ToolLine {
             "One of claude and codex is needed to write guides."
         }
         ToolReportName::Acli => "Needed for Jira tickets only.",
+        ToolReportName::Az | ToolReportName::AzDevops => "Needed for Azure DevOps pull requests.",
     };
     let version = tool.version.clone().unwrap_or_default();
     let (look, status) = match (tool.installed, tool.signed_in) {

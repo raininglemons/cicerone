@@ -1745,6 +1745,14 @@
             "minLength": 1,
             "maxLength": 64
           }
+        },
+        "cloneOver": {
+          "default": "ssh",
+          "type": "string",
+          "enum": [
+            "ssh",
+            "https"
+          ]
         }
       },
       "additionalProperties": false
@@ -2474,7 +2482,9 @@
             "node",
             "claude",
             "codex",
-            "acli"
+            "acli",
+            "az",
+            "az-devops"
           ]
         },
         "installed": {

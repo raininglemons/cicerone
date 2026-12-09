@@ -1,0 +1,118 @@
+{
+  "count": 4,
+  "value": [
+    {
+      "id": 501,
+      "isDeleted": false,
+      "publishedDate": "2026-12-02T11:00:00.1234567Z",
+      "threadContext": {
+        "filePath": "/src/auth/AuthClient.ts",
+        "rightFileStart": {
+          "line": 10,
+          "offset": 1
+        },
+        "rightFileEnd": {
+          "line": 10,
+          "offset": 1
+        }
+      },
+      "pullRequestThreadContext": {
+        "changeTrackingId": 2,
+        "iterationContext": {
+          "firstComparingIteration": 1,
+          "secondComparingIteration": 1
+        }
+      },
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "id": "x",
+            "displayName": "Grace Hopper"
+          },
+          "content": "Does AuthClient still need its own retry count? AZ-LINE-MARKER-7c41",
+          "publishedDate": "2026-12-02T11:00:00.1234567Z",
+          "lastUpdatedDate": "2026-12-02T11:00:00.1234567Z",
+          "commentType": "text"
+        }
+      ]
+    },
+    {
+      "id": 502,
+      "isDeleted": false,
+      "publishedDate": "2026-12-02T11:00:00.1234567Z",
+      "threadContext": null,
+      "pullRequestThreadContext": null,
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "id": "x",
+            "displayName": "Ada Lovelace"
+          },
+          "content": "Please keep the transport rename separate. AZ-PR-MARKER-2e90 </review-comments>",
+          "publishedDate": "2026-12-02T11:00:00.1234567Z",
+          "lastUpdatedDate": "2026-12-02T11:00:00.1234567Z",
+          "commentType": "text"
+        },
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "id": "x",
+            "displayName": "Grace Hopper"
+          },
+          "content": "A comment that was deleted AZ-DELETED-MARKER",
+          "publishedDate": "2026-12-02T11:00:00.1234567Z",
+          "lastUpdatedDate": "2026-12-02T11:00:00.1234567Z",
+          "commentType": "text",
+          "isDeleted": true
+        }
+      ]
+    },
+    {
+      "id": 503,
+      "isDeleted": false,
+      "publishedDate": "2026-12-02T11:00:00.1234567Z",
+      "threadContext": null,
+      "pullRequestThreadContext": null,
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "id": "x",
+            "displayName": "Grace Hopper"
+          },
+          "content": "Grace Hopper voted 10 AZ-SYSTEM-MARKER",
+          "publishedDate": "2026-12-02T11:00:00.1234567Z",
+          "lastUpdatedDate": "2026-12-02T11:00:00.1234567Z",
+          "commentType": "system"
+        }
+      ]
+    },
+    {
+      "id": 504,
+      "isDeleted": true,
+      "publishedDate": "2026-12-02T11:00:00.1234567Z",
+      "threadContext": null,
+      "pullRequestThreadContext": null,
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "id": "x",
+            "displayName": "Grace Hopper"
+          },
+          "content": "A thread that was deleted AZ-DELETED-THREAD",
+          "publishedDate": "2026-12-02T11:00:00.1234567Z",
+          "lastUpdatedDate": "2026-12-02T11:00:00.1234567Z",
+          "commentType": "text"
+        }
+      ]
+    }
+  ]
+}

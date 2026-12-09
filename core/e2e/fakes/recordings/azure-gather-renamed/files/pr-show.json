@@ -1,0 +1,38 @@
+{
+  "pullRequestId": 42,
+  "codeReviewId": 42,
+  "status": "active",
+  "isDraft": false,
+  "title": "Share one connection",
+  "description": null,
+  "creationDate": "2026-12-01T09:00:00.1234567+00:00",
+  "closedDate": null,
+  "createdBy": {
+    "id": "{{azureAuthor}}",
+    "displayName": "Ada Lovelace",
+    "uniqueName": "ada@contoso.example"
+  },
+  "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+  "targetRefName": "refs/heads/main",
+  "mergeStatus": "succeeded",
+  "mergeId": "00000000-0000-4000-8000-000000000042",
+  "lastMergeCommit": {
+    "commitId": "{{mainSha}}"
+  },
+  "reviewers": [],
+  "autoCompleteSetBy": null,
+  "completionOptions": null,
+  "repository": {
+    "id": "r-1",
+    "name": "web-app",
+    "project": {
+      "id": "p-1",
+      "name": "Haystack (Web)"
+    },
+    "sshUrl": "git@ssh.dev.azure.com:v3/contoso/Haystack%20(Web)/web"
+  },
+  "supportsIterations": true,
+  "lastMergeSourceCommit": {
+    "commitId": "{{headSha}}"
+  }
+}

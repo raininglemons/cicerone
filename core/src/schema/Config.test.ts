@@ -22,7 +22,7 @@ describe('Config', () => {
       readingOrders: [],
       merge: { method: MergeMethod.MERGE, deleteBranch: false },
       tidy: { afterDays: 7 },
-      azure: { organization: null, projects: [] }
+      azure: { organization: null, projects: [], cloneOver: 'ssh' }
     });
   });
 

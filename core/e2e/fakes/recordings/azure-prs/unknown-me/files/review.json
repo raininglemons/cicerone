@@ -1,0 +1,186 @@
+[
+  {
+    "pullRequestId": 42,
+    "codeReviewId": 42,
+    "status": "active",
+    "isDraft": false,
+    "title": "Share one connection through ConnectionManager",
+    "description": null,
+    "creationDate": "2026-12-01T09:00:00.1234567+00:00",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "targetRefName": "refs/heads/main",
+    "mergeStatus": "succeeded",
+    "mergeId": "00000000-0000-4000-8000-000000000042",
+    "lastMergeCommit": {
+      "commitId": "{{mainSha}}"
+    },
+    "reviewers": [
+      {
+        "id": "{{azureMe}}",
+        "displayName": "Grace Hopper",
+        "vote": 0,
+        "hasDeclined": false,
+        "isRequired": null
+      }
+    ],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-1",
+      "name": "web",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      },
+      "sshUrl": "git@ssh.dev.azure.com:v3/contoso/Haystack%20(Web)/web"
+    },
+    "supportsIterations": true,
+    "lastMergeSourceCommit": {
+      "commitId": "{{headSha}}"
+    }
+  },
+  {
+    "pullRequestId": 43,
+    "codeReviewId": 43,
+    "status": "active",
+    "isDraft": false,
+    "title": "Approved already",
+    "description": null,
+    "creationDate": "2026-12-03T09:00:00Z",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "targetRefName": "refs/heads/main",
+    "mergeStatus": "succeeded",
+    "mergeId": "00000000-0000-4000-8000-000000000042",
+    "lastMergeCommit": {
+      "commitId": "{{mainSha}}"
+    },
+    "reviewers": [
+      {
+        "id": "{{azureMe}}",
+        "displayName": "Grace Hopper",
+        "vote": 10,
+        "hasDeclined": false,
+        "isRequired": null
+      }
+    ],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-1",
+      "name": "web",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      },
+      "sshUrl": "git@ssh.dev.azure.com:v3/contoso/Haystack%20(Web)/web"
+    },
+    "supportsIterations": true,
+    "lastMergeSourceCommit": {
+      "commitId": "{{mainSha}}"
+    }
+  },
+  {
+    "pullRequestId": 47,
+    "codeReviewId": 47,
+    "status": "active",
+    "isDraft": false,
+    "title": "Waiting for author",
+    "description": null,
+    "creationDate": "2026-12-04T09:00:00Z",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "targetRefName": "refs/heads/main",
+    "mergeStatus": "succeeded",
+    "mergeId": "00000000-0000-4000-8000-000000000042",
+    "lastMergeCommit": {
+      "commitId": "{{mainSha}}"
+    },
+    "reviewers": [
+      {
+        "id": "{{azureMe}}",
+        "displayName": "Grace Hopper",
+        "vote": -5,
+        "hasDeclined": false,
+        "isRequired": null
+      }
+    ],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-1",
+      "name": "web",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      },
+      "sshUrl": "git@ssh.dev.azure.com:v3/contoso/Haystack%20(Web)/web"
+    },
+    "supportsIterations": true,
+    "lastMergeSourceCommit": {
+      "commitId": "{{mainSha}}"
+    }
+  },
+  {
+    "pullRequestId": 48,
+    "codeReviewId": 48,
+    "status": "active",
+    "isDraft": false,
+    "title": "Declined",
+    "description": null,
+    "creationDate": "2026-12-05T09:00:00Z",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "targetRefName": "refs/heads/main",
+    "mergeStatus": "succeeded",
+    "mergeId": "00000000-0000-4000-8000-000000000042",
+    "lastMergeCommit": {
+      "commitId": "{{mainSha}}"
+    },
+    "reviewers": [
+      {
+        "id": "{{azureMe}}",
+        "displayName": "Grace Hopper",
+        "vote": 0,
+        "hasDeclined": true,
+        "isRequired": null
+      }
+    ],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-1",
+      "name": "web",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      },
+      "sshUrl": "git@ssh.dev.azure.com:v3/contoso/Haystack%20(Web)/web"
+    },
+    "supportsIterations": true,
+    "lastMergeSourceCommit": {
+      "commitId": "{{mainSha}}"
+    }
+  }
+]

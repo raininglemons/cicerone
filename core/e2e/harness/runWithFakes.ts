@@ -97,7 +97,9 @@ export async function writeGitConfig(dir: string, repoDir: string | undefined): 
   await git(dir, ['config', '--file', path, 'protocol.https.allow', 'never']);
   if (repoDir !== undefined) {
     const origin = join(repoDir, '.git', 'origin.git');
-    await git(dir, ['config', '--file', path, `url.${origin}.insteadOf`, AZURE.azureCloneUrl]);
+    for (const url of [AZURE.azureCloneUrl, AZURE.azureSshUrl]) {
+      await git(dir, ['config', '--file', path, '--add', `url.${origin}.insteadOf`, url]);
+    }
   }
   return path;
 }

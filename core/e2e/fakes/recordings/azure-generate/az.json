@@ -1,0 +1,73 @@
+[
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "show",
+      "--id",
+      "42",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A2"],
+    "stdoutFile": "pr-show.json"
+  },
+  {
+    "argv": [
+      "devops",
+      "invoke",
+      "--area",
+      "git",
+      "--resource",
+      "pullRequestIterations",
+      "--route-parameters",
+      "project=haystack (web)",
+      "repositoryId=web",
+      "pullRequestId=42",
+      "--api-version",
+      "7.1",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A10"],
+    "stdoutFile": "iterations.json"
+  },
+  {
+    "argv": [
+      "devops",
+      "invoke",
+      "--area",
+      "git",
+      "--resource",
+      "pullRequestThreads",
+      "--route-parameters",
+      "project=haystack (web)",
+      "repositoryId=web",
+      "pullRequestId=42",
+      "--query-parameters",
+      "$iteration=3",
+      "$baseIteration=3",
+      "--api-version",
+      "7.1",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A6", "A17"],
+    "stdoutFile": "threads.json"
+  }
+]

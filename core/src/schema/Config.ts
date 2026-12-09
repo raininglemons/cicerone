@@ -85,6 +85,11 @@ export const TidyConfig = z.strictObject({
 });
 export type TidyConfig = z.infer<typeof TidyConfig>;
 
+export enum GitProtocol {
+  SSH = 'ssh',
+  HTTPS = 'https'
+}
+
 const ORGANIZATION_URL = /^https:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/?#]+)\/?$/i;
 
 function organizationName(text: string): string | null {
@@ -107,7 +112,8 @@ export const AzureConfig = z.strictObject({
     )
     .nullable()
     .default(null),
-  projects: z.array(z.string().trim().min(1).max(64)).max(20).default([])
+  projects: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+  cloneOver: z.enum(GitProtocol).default(GitProtocol.SSH)
 });
 export type AzureConfig = z.infer<typeof AzureConfig>;
 

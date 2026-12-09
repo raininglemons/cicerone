@@ -1,0 +1,16 @@
+[
+  {
+    "status": "rejected",
+    "configuration": {
+      "isEnabled": true,
+      "isBlocking": true,
+      "type": {
+        "id": "cbdc66da-9728-4af8-aada-9a5a32e4a226",
+        "displayName": "Status"
+      },
+      "settings": {
+        "scope": []
+      }
+    }
+  }
+]

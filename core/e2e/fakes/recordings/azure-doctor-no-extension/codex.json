@@ -1,0 +1,10 @@
+[
+  {
+    "argv": ["--version"],
+    "stdoutFile": "codex-version.txt"
+  },
+  {
+    "argv": ["login", "status"],
+    "stderr": "Logged in using ChatGPT\n"
+  }
+]
