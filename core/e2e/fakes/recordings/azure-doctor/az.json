@@ -1,0 +1,36 @@
+[
+  {
+    "argv": ["version", "-o", "json"],
+    "assumes": ["A15"],
+    "stdoutFile": "version.json"
+  },
+  {
+    "argv": ["account", "show", "--only-show-errors", "-o", "json"],
+    "assumes": ["A7"],
+    "stdoutFile": "account.json"
+  },
+  {
+    "argv": [
+      "devops",
+      "invoke",
+      "--area",
+      "IMS",
+      "--resource",
+      "Identities",
+      "--query-parameters",
+      "searchFilter=General",
+      "filterValue=grace@contoso.example",
+      "--api-version",
+      "7.1",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A7"],
+    "stdoutFile": "identities.json"
+  }
+]

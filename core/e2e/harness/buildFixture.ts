@@ -11,6 +11,7 @@ export const PR_URL = 'https://github.com/raininglemons/cicerone/pull/7';
 export const AZURE_PR = 42;
 
 const AZURE_CLONE_URL = 'https://dev.azure.com/contoso/haystack%20%28web%29/_git/web';
+const AZURE_SSH_URL = 'git@ssh.dev.azure.com:v3/contoso/haystack%20%28web%29/web';
 
 export const AZURE = {
   azureOrgUrl: 'https://dev.azure.com/contoso',
@@ -18,6 +19,7 @@ export const AZURE = {
   azureRepo: 'web',
   azureKey: 'azure:contoso/haystack%20%28web%29/web',
   azureCloneUrl: AZURE_CLONE_URL,
+  azureSshUrl: AZURE_SSH_URL,
   azurePrUrl: `${AZURE_CLONE_URL}/pullrequest/${AZURE_PR}`,
   azureMe: '9ace0000-0000-4000-8000-00000000a001',
   azureAuthor: '0ada0000-0000-4000-8000-00000000a002'

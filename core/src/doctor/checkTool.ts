@@ -21,7 +21,9 @@ type Tool = { install: string; signIn: SignInCheck | null };
 
 const ClaudeStatus = z.object({ loggedIn: z.boolean(), email: z.string().nullish() });
 
-const TOOLS: Record<Exclude<ToolName, ToolName.NODE>, Tool> = {
+export type CliTool = Exclude<ToolName, ToolName.NODE | ToolName.AZ | ToolName.AZ_DEVOPS>;
+
+const TOOLS: Record<CliTool, Tool> = {
   [ToolName.GIT]: { install: 'xcode-select --install', signIn: null },
   [ToolName.GH]: {
     install: 'brew install gh',
@@ -79,7 +81,7 @@ const TOOLS: Record<Exclude<ToolName, ToolName.NODE>, Tool> = {
   }
 };
 
-export async function checkTool(name: ToolName): Promise<ToolReport> {
+export async function checkTool(name: CliTool | ToolName.NODE): Promise<ToolReport> {
   if (name === ToolName.NODE) {
     return report(name, { installed: true, version: versionIn(process.version) });
   }
@@ -124,7 +126,7 @@ async function probe(cmd: string, args: string[]): Promise<Collected | Outcome> 
   }
 }
 
-function report(name: ToolName, found: Partial<Omit<ToolReport, 'name'>>): ToolReport {
+export function report(name: ToolName, found: Partial<Omit<ToolReport, 'name'>>): ToolReport {
   return {
     name,
     installed: false,

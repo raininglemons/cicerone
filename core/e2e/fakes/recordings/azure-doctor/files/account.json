@@ -1,0 +1,7 @@
+{
+  "name": "N/A(tenant level account)",
+  "user": {
+    "name": "grace@contoso.example",
+    "type": "user"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "id": "{{azureMe}}",
+      "providerDisplayName": "Grace Hopper",
+      "descriptor": "Microsoft.IdentityModel.Claims.ClaimsIdentity;x"
+    }
+  ]
+}

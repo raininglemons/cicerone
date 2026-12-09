@@ -40,7 +40,7 @@ export function joinRows(
   }
   return rows.sort(
     (a, b) =>
-      time(b.updatedAt) - time(a.updatedAt) ||
+      time(b.updatedAt ?? b.createdAt) - time(a.updatedAt ?? a.createdAt) ||
       time(b.guide?.generatedAt ?? null) - time(a.guide?.generatedAt ?? null) ||
       a.id.localeCompare(b.id)
   );

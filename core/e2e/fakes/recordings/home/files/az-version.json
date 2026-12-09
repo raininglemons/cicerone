@@ -1,0 +1,6 @@
+{
+  "azure-cli": "2.94.0",
+  "extensions": {
+    "azure-devops": "1.0.12"
+  }
+}

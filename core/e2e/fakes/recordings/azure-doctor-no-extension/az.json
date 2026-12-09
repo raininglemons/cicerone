@@ -1,0 +1,7 @@
+[
+  {
+    "argv": ["version", "-o", "json"],
+    "assumes": ["A15"],
+    "stdoutFile": "version.json"
+  }
+]

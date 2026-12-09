@@ -1,0 +1,35 @@
+{
+  "count": 3,
+  "value": [
+    {
+      "id": 1,
+      "createdDate": "2026-12-01T09:00:00.1234567Z",
+      "sourceRefCommit": {
+        "commitId": "{{baseSha}}"
+      },
+      "commonRefCommit": {
+        "commitId": "{{baseSha}}"
+      }
+    },
+    {
+      "id": 2,
+      "createdDate": "2026-12-01T10:00:00.1234567Z",
+      "sourceRefCommit": {
+        "commitId": "{{headSha}}"
+      },
+      "commonRefCommit": {
+        "commitId": "{{baseSha}}"
+      }
+    },
+    {
+      "id": 3,
+      "createdDate": "2026-12-02T10:00:00.1234567Z",
+      "sourceRefCommit": {
+        "commitId": "{{headSha}}"
+      },
+      "commonRefCommit": {
+        "commitId": "{{baseSha}}"
+      }
+    }
+  ]
+}

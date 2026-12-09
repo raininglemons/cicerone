@@ -222,16 +222,17 @@ fn the_azure_card_saves_the_organisation_then_a_project() {
     type_into(&mut rt, "azure/organization", "contoso");
     tap(&mut rt, "azure/organization-save");
     wait_config(&mut rt, &home, "the organisation in config.json", |c| {
-        c["azure"] == json!({ "organization": "contoso", "projects": [] })
+        c["azure"] == json!({ "organization": "contoso", "projects": [], "cloneOver": "ssh" })
     });
     wait_for(&mut rt, "doctor asked again", |_| doctors(&home) > asked);
-    wait_text(&mut rt, "azure/sign-in", "Sign-in not checked yet.");
+    wait_text(&mut rt, "azure/sign-in", "Signed in as Grace Hopper");
     assert_eq!(text(&rt, "azure/no-project"), "No project to look in yet.");
 
     type_into(&mut rt, "azure/project", "Haystack (Web)");
     tap(&mut rt, "azure/project-add");
     wait_config(&mut rt, &home, "the project in config.json", |c| {
-        c["azure"] == json!({ "organization": "contoso", "projects": ["Haystack (Web)"] })
+        c["azure"]
+            == json!({ "organization": "contoso", "projects": ["Haystack (Web)"], "cloneOver": "ssh" })
     });
     wait_text(&mut rt, "azure/projects/project-0", "Haystack (Web)");
     assert!(!is_shown(&rt, "azure/no-project"));
@@ -597,4 +598,21 @@ fn one_name_for_writing_a_guide_again() {
     wait_shown(&mut rt, "regenerate");
     assert!(holds(&text(&rt, "regenerate"), "Rewrite guide"));
     no_old_name(&rt);
+}
+
+#[test]
+fn saving_the_azure_card_keeps_the_clone_protocol_set_by_hand() {
+    let home = home_fixture("saving_the_azure_card_keeps_clone", "home");
+    home.edit_config(|c| {
+        c["azure"] = json!({ "organization": "contoso", "projects": [], "cloneOver": "https" })
+    });
+    let mut rt = open_from_home(&home);
+    wait_shown(&mut rt, "azure/no-project");
+
+    type_into(&mut rt, "azure/project", "Haystack (Web)");
+    tap(&mut rt, "azure/project-add");
+    wait_config(&mut rt, &home, "the project beside cloneOver", |c| {
+        c["azure"]
+            == json!({ "organization": "contoso", "projects": ["Haystack (Web)"], "cloneOver": "https" })
+    });
 }

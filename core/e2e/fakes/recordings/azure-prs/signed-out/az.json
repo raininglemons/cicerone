@@ -1,0 +1,77 @@
+[
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--status",
+      "active",
+      "--reviewer",
+      "{{azureMe}}",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A14"],
+    "stderr": "ERROR: Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.  Please see https://aka.ms/azure-devops-cli-auth for more information.\n",
+    "exitCode": 1
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--status",
+      "active",
+      "--creator",
+      "{{azureMe}}",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A14"],
+    "stderr": "ERROR: Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.  Please see https://aka.ms/azure-devops-cli-auth for more information.\n",
+    "exitCode": 1
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--repository",
+      "web",
+      "--status",
+      "active",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A14"],
+    "stderr": "ERROR: Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.  Please see https://aka.ms/azure-devops-cli-auth for more information.\n",
+    "exitCode": 1
+  }
+]

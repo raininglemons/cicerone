@@ -6,7 +6,9 @@ export enum ToolName {
   NODE = 'node',
   CLAUDE = 'claude',
   CODEX = 'codex',
-  ACLI = 'acli'
+  ACLI = 'acli',
+  AZ = 'az',
+  AZ_DEVOPS = 'az-devops'
 }
 
 export const ToolReport = z.strictObject({

@@ -1,0 +1,13 @@
+[
+  {
+    "argv": ["version", "-o", "json"],
+    "assumes": ["A15"],
+    "stdoutFile": "version.json"
+  },
+  {
+    "argv": ["account", "show", "--only-show-errors", "-o", "json"],
+    "assumes": ["A14"],
+    "stderr": "ERROR: Please run 'az login' to setup account.\n",
+    "exitCode": 1
+  }
+]

@@ -689,7 +689,13 @@ fn project_names(config: &Config) -> Vec<String> {
 }
 
 fn save_azure(s: &mut State, organization: Option<String>, projects: Vec<String>) {
-    let patch = json!({ "azure": { "organization": organization, "projects": projects } });
+    // The patch replaces the whole azure object, so it carries the key Settings does not edit.
+    let clone_over = draft(s).map(|config| json!(config.azure.clone_over));
+    let patch = json!({ "azure": {
+        "organization": organization,
+        "projects": projects,
+        "cloneOver": clone_over.unwrap_or_else(|| json!("ssh"))
+    } });
     save(s, Group::Azure, patch);
 }
 

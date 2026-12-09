@@ -8,7 +8,7 @@ import { linkedWorktrees, storageUse } from '../change/storageUse.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { joinRows } from '../home/joinRows.js';
 import { cachedPrs } from '../home/listPrs.js';
-import { rowId } from '../home/rowId.js';
+import { foldSource, rowId } from '../home/rowId.js';
 import { scanGuides } from '../home/scanGuides.js';
 import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
@@ -235,7 +235,7 @@ async function dropRow(id: string): Promise<void> {
 
 const cachePath = () => join(ciceroneHome(), 'cache', 'home.json');
 
-const idOf = (source: ChangeSource) => rowId({ ...source, repo: source.repo.toLowerCase() });
+const idOf = (source: ChangeSource) => rowId(foldSource(source));
 
 function parseTidyArgs(argv: string[]): TidyArgs {
   const { values, positionals } = parseFlags(argv);

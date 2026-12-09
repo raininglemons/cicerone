@@ -23,6 +23,6 @@ export function parseTarget(arg: string): Target {
   }
   throw new CiceroneError(
     ErrorCode.USAGE,
-    `${arg} is neither a GitHub PR URL nor a base..head range; pass e.g. https://github.com/owner/repo/pull/7 or main..my-branch`
+    `${arg} is neither a GitHub or Azure DevOps PR URL nor a base..head range; pass e.g. https://github.com/owner/repo/pull/7, https://dev.azure.com/org/project/_git/repo/pullrequest/7 or main..my-branch`
   );
 }

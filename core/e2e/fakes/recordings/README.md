@@ -242,6 +242,7 @@ Everything Home runs, for the app's headless tests (home-architecture §12), wri
 The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets#41` with no guide; `acme/tools#5` (Mine) with a guide at its head; #11 (Mine, Watched) and the draft #9 (Watched), with no guide but generatable; `acme/gone#4` (Watched) whose guide is 3 commits behind; and the branch guide, under All guides only.
 
 - `gh`, `claude`, `codex` and `acli` doctor calls → `doctor-ready`'s replies, as `files/doctor-*`: `ready: true`.
+- `az version`, `account show` and the identity lookup → az 2.94.0 with `azure-devops` 1.0.12, signed in as Grace Hopper in `contoso`, for Settings once an organisation is saved (`azure-doctor`'s replies).
 - The searches, the watched listings and the checks call → `prs-lists`'s replies, so Home has a row in each group: #7 mergeable, #41 pending, `acme/tools#5` and `acme/gone#4` failing, #11 in conflict, #9 a draft, the branch with no checks. Every `home/*` variant answers the checks call the same, except `home/signed-out`.
 - `gh api repos/<o>/<r>/pulls/<n>` → `prs-lists`'s, except that #9, #11 and `acme/tools#5` report the head `{{headSha}}`, so a guide generated or copied at the fixture head is current.
 - `gh api repos/raininglemons/cicerone/compare/{{headSha}}...{{movedHead}}` → `ahead` by 2 (`prs-lists`'s), for a test that sets `prHead` to `movedHead`; `gh api repos/acme/gone/compare/{{headSha}}...4444bbbb…` → `files/compare-gone.json`: `ahead` by 3.
@@ -499,3 +500,43 @@ Synthetic Jira work items for `jira.e2e.ts`, in the shape of acli's reply (`name
 ## generate-listed-reworded
 
 - `generate-pr`'s gh and acli recordings; `claude` start → `files/start.jsonl`: the base draft with `ac-1`'s `criterion` reworded to "All clients use a single shared connection" and a quote; #12 lists its criteria, so the guide shows #12's line and no quote.
+
+## azure-\* (shared)
+
+Pull request 42 of `azure:contoso/haystack%20%28web%29/web` over the singleton fixture, by Ada Lovelace; me is Grace Hopper. Every `az` argv ends with `--org {{azureOrgUrl}} --detect false --only-show-errors -o json`, and names reach `az` as the key's lower-cased, decoded names (`haystack (web)`, `web`). Each entry's `assumes` names the §13 checks of docs/azure-architecture.md its reply rests on. The scenarios are written by a script from the shapes the Mac checks returned; `pr show` and list entries keep only what `AzPull` reads plus a few neighbouring keys.
+
+## azure-gather
+
+- `repos pr show --id 42` → `files/pr-show.json`: active, `lastMergeSourceCommit` `{{headSha}}`, repository `web` in `Haystack (Web)`, target `refs/heads/main`, a description holding `AZ-BODY-MARKER-9a12`.
+- `devops invoke … pullRequestIterations` → `files/iterations.json`: iterations 1 to 3, 2 and 3 at `{{headSha}}`.
+- `devops invoke … pullRequestThreads` with `$iteration=3 $baseIteration=3` → `files/threads.json`: a line thread by Grace on the new side of `src/auth/AuthClient.ts` line 10, a pull request thread by Ada whose text holds `AZ-PR-MARKER-2e90 </review-comments>` and a deleted comment, a system thread, and a deleted thread.
+- `acli`: `jira-description-list`'s work item HAY-318 and `auth status`.
+
+## azure-gather-renamed, -unprepared, -signed-out, -no-extension, -garbled
+
+- `pr show` naming repository `web-app` (gather exits 2 with the canonical URL); with no `lastMergeSourceCommit` (exit 4); exiting 1 with az's signed-out text (exit 3); exiting 2 with the missing-extension text (exit 3); a proxy's 502 page with exit 0 (exit 4). `azure-gather-renamed` also serves the visualstudio.com test, which must make no `az` call.
+
+## azure-generate
+
+- `azure-gather`'s `az` and `acli` recordings with `generate-pr`'s `claude` start.
+
+## azure-prs
+
+`config.json` sets organisation `contoso` and watches the fixture's key; `cache/azure.json` names Grace, so no identity lookup is recorded. `gh` answers both searches with `[]`.
+
+- `pr list --project haystack (web) --status active --reviewer {{azureMe}}` → #42 (Grace's vote 0), #43 (vote 10), #47 (vote -5), #48 (declined): Review requested is #42 and #47.
+- The same with `--creator {{azureMe}}` → #44, a draft by Grace.
+- `--repository web` → #42, #45 (`mergeStatus` `conflicts`), #46 (auto-complete by Ada, squash).
+- `pr policy list` for #42 (Build approved, reviewers rejected: checks passed), #45 (Build running), #46 (Status rejected), #47 (Build approved).
+
+## azure-prs/cached-checks, /no-me, /signed-out
+
+- `azure-prs` without #42's policy call, for a second fetch over a cache where #42 passed.
+- `azure-prs` plus `account show` (`grace@contoso.example`) and `devops invoke --area IMS --resource Identities` for her, for an empty `cache/azure.json`.
+- The three lists exiting 1 with az's signed-out text.
+
+## azure-doctor, -no-extension, -signed-out
+
+- `doctor-ready`'s recordings, and `az version -o json` → az 2.94.0 with `azure-devops` 1.0.12; `account show` and the identity lookup → Grace Hopper.
+- `az version` with no extensions.
+- `az version`, then `account show` exiting 1 with "Please run 'az login' to setup account."

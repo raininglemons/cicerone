@@ -205,7 +205,11 @@ describe('config --set and --reset', () => {
       'azure:contoso/caf%C3%A9/caf%C3%A9',
       'azure:contoso/caf%C3%A9/x'
     ]);
-    expect(written.azure).toEqual({ organization: 'contoso', projects: ['Haystack (Web)'] });
+    expect(written.azure).toEqual({
+      organization: 'contoso',
+      projects: ['Haystack (Web)'],
+      cloneOver: 'ssh'
+    });
     expect(report.config).toEqual(written);
   });
 

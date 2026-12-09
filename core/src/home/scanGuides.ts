@@ -13,7 +13,7 @@ import { ReviewLog } from '../schema/ReviewLog.js';
 import { Verdict } from '../schema/TicketCheck.js';
 import { TidyRecord } from '../schema/TidyRecord.js';
 import { readJson } from '../storage/readJson.js';
-import { rowId } from './rowId.js';
+import { foldSource, rowId } from './rowId.js';
 
 export type GuideOnDisk = {
   id: string;
@@ -70,7 +70,7 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
         `latest.json names ${latest.headSha}, which has no change.json or guide.json`
       );
     }
-    const source = { ...change.source, repo: change.source.repo.toLowerCase() };
+    const source = foldSource(change.source);
     const review = log?.reviews.at(-1);
     const lines = change.files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
     return {

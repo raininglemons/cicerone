@@ -1,8 +1,9 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DoctorReport, ToolName } from '../src/schema/DoctorReport.js';
+import { AZURE } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 
 async function doctor(scenario: string, absent: string[] = []): Promise<CiceroneRun> {
@@ -108,4 +109,57 @@ it('leaves claude sign-in unchecked when it has no status command, which still c
     { ...installed(ToolName.CODEX, '0.167.0'), signedIn: false, hint: 'codex login' }
   ]);
   expect(report.ready).toBe(true);
+});
+
+describe('the az rows', () => {
+  async function azureDoctor(scenario: string, absent: string[] = []): Promise<CiceroneRun> {
+    const cwd = await mkdtemp(join(tmpdir(), 'cicerone-doctor-'));
+    const home = join(cwd, 'cicerone');
+    await mkdir(home);
+    await writeFile(
+      join(home, 'config.json'),
+      JSON.stringify({ azure: { organization: 'contoso' } })
+    );
+    return runCicerone(['doctor', '--json'], { scenario, vars: AZURE, cwd, home, absent });
+  }
+  const azRows = (report: DoctorReport) =>
+    report.tools.filter((tool) => tool.name === ToolName.AZ || tool.name === ToolName.AZ_DEVOPS);
+
+  it('reports az and its extension signed in as me, once Azure is configured', async () => {
+    const report = reportOf(await azureDoctor('azure-doctor'));
+
+    expect(azRows(report)).toEqual([
+      { ...installed(ToolName.AZ, '2.94.0'), signedIn: null },
+      { ...installed(ToolName.AZ_DEVOPS, '1.0.12'), account: 'Grace Hopper' }
+    ]);
+    expect(report.ready).toBe(true);
+  });
+
+  it('names az login when signed out, and az extension add when the extension is missing', async () => {
+    const signedOut = reportOf(await azureDoctor('azure-doctor-signed-out'));
+    const noExtension = reportOf(await azureDoctor('azure-doctor-no-extension'));
+
+    expect(azRows(signedOut)[1]).toMatchObject({ signedIn: false, hint: 'az login' });
+    expect(azRows(noExtension)[1]).toMatchObject({
+      installed: false,
+      hint: 'az extension add --name azure-devops'
+    });
+    expect(signedOut.ready).toBe(true);
+  });
+
+  it('stays ready without az', async () => {
+    const report = reportOf(await azureDoctor('azure-doctor', ['az']));
+
+    expect(azRows(report)).toEqual([
+      {
+        ...installed(ToolName.AZ, ''),
+        installed: false,
+        version: null,
+        signedIn: null,
+        hint: 'brew install azure-cli'
+      },
+      { ...installed(ToolName.AZ_DEVOPS, ''), installed: false, version: null, signedIn: null }
+    ]);
+    expect(report.ready).toBe(true);
+  });
 });

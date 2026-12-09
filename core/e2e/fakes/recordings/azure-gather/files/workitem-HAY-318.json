@@ -1,0 +1,249 @@
+{
+  "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+  "id": "10421",
+  "self": "https://internal.example/rest/api/3/issue/10421",
+  "key": "HAY-318",
+  "fields": {
+    "status": {
+      "self": "https://internal.example/rest/api/3/status/10003",
+      "description": "",
+      "iconUrl": "https://internal.example/images/icons/statuses/generic.png",
+      "name": "In Review",
+      "id": "10003",
+      "statusCategory": {
+        "self": "https://internal.example/rest/api/3/statuscategory/4",
+        "id": 4,
+        "key": "indeterminate",
+        "colorName": "yellow",
+        "name": "In Progress"
+      }
+    },
+    "issuetype": {
+      "self": "https://internal.example/rest/api/3/issuetype/10001",
+      "id": "10001",
+      "description": "A piece of work a user can see.",
+      "iconUrl": "https://internal.example/rest/api/2/universal_avatar/view/type/issuetype/avatar/10315?size=medium",
+      "name": "Story",
+      "subtask": false,
+      "avatarId": 10315,
+      "hierarchyLevel": 0
+    },
+    "project": {
+      "self": "https://internal.example/rest/api/3/project/10000",
+      "id": "10000",
+      "key": "HAY",
+      "name": "Example project",
+      "projectTypeKey": "software",
+      "simplified": false,
+      "avatarUrls": {
+        "48x48": "https://internal.example/rest/api/3/universal_avatar/view/type/project/avatar/10400"
+      }
+    },
+    "priority": {
+      "self": "https://internal.example/rest/api/3/priority/3",
+      "iconUrl": "https://internal.example/images/icons/priorities/medium.svg",
+      "name": "Medium",
+      "id": "3"
+    },
+    "reporter": {
+      "self": "https://internal.example/rest/api/3/user?accountId=712020:0000aaaa-1111-2222-3333-444455556666",
+      "accountId": "712020:0000aaaa-1111-2222-3333-444455556666",
+      "emailAddress": "sam.owner@example.com",
+      "avatarUrls": {
+        "48x48": "https://internal.example/avatar/712020:0000aaaa-1111-2222-3333-444455556666?s=48",
+        "24x24": "https://internal.example/avatar/712020:0000aaaa-1111-2222-3333-444455556666?s=24",
+        "16x16": "https://internal.example/avatar/712020:0000aaaa-1111-2222-3333-444455556666?s=16",
+        "32x32": "https://internal.example/avatar/712020:0000aaaa-1111-2222-3333-444455556666?s=32"
+      },
+      "displayName": "Sam Owner",
+      "active": true,
+      "timeZone": "Europe/London",
+      "accountType": "atlassian"
+    },
+    "creator": {
+      "self": "https://internal.example/rest/api/3/user?accountId=712020:0000aaaa-1111-2222-3333-444455556666",
+      "accountId": "712020:0000aaaa-1111-2222-3333-444455556666",
+      "emailAddress": "sam.owner@example.com",
+      "avatarUrls": {
+        "48x48": "https://internal.example/avatar/712020:0000aaaa-1111-2222-3333-444455556666?s=48",
+        "24x24": "https://internal.example/avatar/712020:0000aaaa-1111-2222-3333-444455556666?s=24",
+        "16x16": "https://internal.example/avatar/712020:0000aaaa-1111-2222-3333-444455556666?s=16",
+        "32x32": "https://internal.example/avatar/712020:0000aaaa-1111-2222-3333-444455556666?s=32"
+      },
+      "displayName": "Sam Owner",
+      "active": true,
+      "timeZone": "Europe/London",
+      "accountType": "atlassian"
+    },
+    "assignee": {
+      "self": "https://internal.example/rest/api/3/user?accountId=5b10ac8d82e05b22cc7d4ef5",
+      "accountId": "5b10ac8d82e05b22cc7d4ef5",
+      "emailAddress": "alex.lead@example.com",
+      "avatarUrls": {
+        "48x48": "https://internal.example/avatar/5b10ac8d82e05b22cc7d4ef5?s=48",
+        "24x24": "https://internal.example/avatar/5b10ac8d82e05b22cc7d4ef5?s=24",
+        "16x16": "https://internal.example/avatar/5b10ac8d82e05b22cc7d4ef5?s=16",
+        "32x32": "https://internal.example/avatar/5b10ac8d82e05b22cc7d4ef5?s=32"
+      },
+      "displayName": "Alex Lead",
+      "active": true,
+      "timeZone": "Europe/London",
+      "accountType": "atlassian"
+    },
+    "created": "2026-11-18T09:12:00.000+0000",
+    "updated": "2026-11-21T16:40:12.000+0000",
+    "statuscategorychangedate": "2026-11-21T16:40:12.000+0000",
+    "lastViewed": null,
+    "resolution": null,
+    "resolutiondate": null,
+    "duedate": null,
+    "votes": {
+      "self": "https://internal.example/rest/api/3/issue/HAY-318/votes",
+      "votes": 0,
+      "hasVoted": false
+    },
+    "watches": {
+      "self": "https://internal.example/rest/api/3/issue/HAY-318/watchers",
+      "watchCount": 2,
+      "isWatching": true
+    },
+    "progress": {
+      "progress": 0,
+      "total": 0
+    },
+    "aggregateprogress": {
+      "progress": 0,
+      "total": 0
+    },
+    "timetracking": {},
+    "issuelinks": [],
+    "subtasks": [],
+    "fixVersions": [],
+    "versions": [],
+    "components": [],
+    "workratio": -1,
+    "security": null,
+    "customfield_10019": "0|i0003b:",
+    "customfield_10016": null,
+    "summary": "Share one connection per process",
+    "description": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Every client opens its own socket today, so one user with three clients holds three connections."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Acceptance criteria"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Every client shares one connection per process"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "A dropped connection is reopened once, not once per client"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Clients no longer close the shared connection"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "codeBlock",
+          "attrs": {
+            "language": "ts"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "const connection = await ConnectionManager.shared().acquire();"
+            }
+          ]
+        },
+        {
+          "type": "mediaSingle",
+          "attrs": {
+            "layout": "center",
+            "width": 640
+          },
+          "content": [
+            {
+              "type": "media",
+              "attrs": {
+                "id": "3f1c9a52-0000-4000-8000-00000000a001",
+                "type": "file",
+                "collection": "",
+                "alt": "connection-diagram.png",
+                "width": 1280,
+                "height": 720
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "labels": [],
+    "environment": null,
+    "attachment": [],
+    "comment": {
+      "comments": [],
+      "self": "https://internal.example/rest/api/3/issue/10421/comment",
+      "maxResults": 0,
+      "total": 0,
+      "startAt": 0
+    }
+  },
+  "names": null,
+  "schema": null,
+  "renderedFields": null
+}

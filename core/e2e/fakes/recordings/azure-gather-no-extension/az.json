@@ -1,0 +1,21 @@
+[
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "show",
+      "--id",
+      "42",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A14"],
+    "stderr": "ERROR: 'repos' is misspelled or not recognized by the system. If the command is from an extension, please make sure the corresponding extension is installed. To learn more about extensions, please visit 'https://learn.microsoft.com/cli/azure/azure-cli-extensions-overview'\n",
+    "exitCode": 2
+  }
+]

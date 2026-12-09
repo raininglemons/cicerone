@@ -1,0 +1,179 @@
+[
+  {
+    "argv": ["account", "show", "--only-show-errors", "-o", "json"],
+    "assumes": ["A7"],
+    "stdoutFile": "account.json"
+  },
+  {
+    "argv": [
+      "devops",
+      "invoke",
+      "--area",
+      "IMS",
+      "--resource",
+      "Identities",
+      "--query-parameters",
+      "searchFilter=General",
+      "filterValue=grace@contoso.example",
+      "--api-version",
+      "7.1",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A7"],
+    "stdoutFile": "identities-none.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--status",
+      "active",
+      "--reviewer",
+      "{{azureMe}}",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "review.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--status",
+      "active",
+      "--creator",
+      "{{azureMe}}",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "mine.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--repository",
+      "web",
+      "--status",
+      "active",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "watched.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "policy",
+      "list",
+      "--id",
+      "42",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A4", "A5"],
+    "stdoutFile": "policy-42.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "policy",
+      "list",
+      "--id",
+      "45",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A4", "A5"],
+    "stdoutFile": "policy-45.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "policy",
+      "list",
+      "--id",
+      "46",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A4", "A5"],
+    "stdoutFile": "policy-46.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "policy",
+      "list",
+      "--id",
+      "47",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A4", "A5"],
+    "stdoutFile": "policy-47.json"
+  }
+]

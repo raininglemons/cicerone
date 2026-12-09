@@ -1,0 +1,11 @@
+{
+  "environmentName": "AzureCloud",
+  "isDefault": true,
+  "name": "N/A(tenant level account)",
+  "state": "Enabled",
+  "tenantId": "00000000-0000-4000-8000-0000000000aa",
+  "user": {
+    "name": "grace@contoso.example",
+    "type": "user"
+  }
+}

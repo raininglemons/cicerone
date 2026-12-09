@@ -1,0 +1,20 @@
+[
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "show",
+      "--id",
+      "42",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A2"],
+    "stdoutFile": "pr-show.json"
+  }
+]
