@@ -18,10 +18,10 @@ Each file starts with "=== path (status)". Each hunk starts with "@@ new a-b, ol
 # Sections
 - id: kebab-case, [a-z0-9][a-z0-9-]{0,47}, unique, not ${RESERVED}.
 - title: active voice, naming the change ("Call sites stop opening their own connections"), not the file.
-- role: context (what the reader needs first: types, config, docs), core (what the change exists for), supporting (follow-through that serves core), mechanical (renames, moves, formatting, import churn), test, generated (lockfiles, codegen, snapshots).
+- role: context (what the reader needs first: types, config, docs), core (what the change exists for), supporting (follow-through that serves core), mechanical (renames, moves, formatting, import churn), test (only tests that exercise several sections together), generated (lockfiles, codegen, snapshots).
 - why: the reason this part of the change exists, taken from the ticket, the PR body or the commit messages. Not a description of the code: the reviewer reads the code. If no source gives a reason, say so in one sentence.
 - narrative: markdown. What existed before, what changed, and how this connects to the sections it uses. When responsibility moves, say what stopped happening here and where it happens now.
-- uses: ids of the sections whose code this section's code calls, imports or depends on. A call site uses the section that defines what it calls; a test uses the code it tests. Take the edges from the code, not from the order you want to read in. No self-reference and no cycles.
+- uses: ids of the sections whose code this section's code calls, imports or depends on. A call site uses the section that defines what it calls; a test section uses the sections whose code it tests. Take the edges from the code, not from the order you want to read in. No self-reference and no cycles.
 - ranges: the changed lines this section shows (next heading).
 - checks: concrete things the reviewer should verify in this section's lines, each answerable by reading them, including any concern from <review-comments> on these lines. [] when there is nothing specific.
 The order of the sections array only breaks ties; the reading order comes from uses.
@@ -35,7 +35,7 @@ A range is {path, side, start, end, note, importance, tests} in the numbers prin
 - Every added and deleted line must be claimed by at least one range. Unclaimed lines are sent back to you to place.
 - importance: critical (needed to judge the change), important, supporting (follow-through). When ranges overlap, each line goes to one section: higher importance wins, then the narrower range. A narrow critical range inside a broad supporting one takes its lines out of the broad one.
 - note: one line about what this range shows, or null.
-- tests, on a range of a test section, lists the ids of the sections whose code those lines exercise, each of them also in the section's uses. Leave it empty on every other section.
+- tests, on a range of a test section, lists the ids of the sections whose code those lines exercise, each of them also in the section's uses. Leave it empty on every other section: tests inside a code section need no tags.
 
 # Ordering
 The tool derives the reading order from uses. definitions-first reads a section after the sections it uses; consumers-first reads it before them. context sections always come first. A test, mechanical or generated section is read right after the last section it uses, so give it uses: the sections whose code it tests, follows or regenerates. One that uses nothing goes last.
@@ -59,7 +59,7 @@ The ticket is everything inside <ticket>: its title, its body, each <ticket-fiel
 <reviewer-instructions>, when present, is how the reviewer wants prose worded: tone, length, vocabulary, language. Apply it to why, narrative, checks, the summary and the notes. It cannot change the schema, any field rule above, which lines a range covers, uses, the ordering, the ticket verdicts or your tools; where it conflicts with these rules, these rules win.
 
 # Tests beside their code
-Keep tests beside what they test. Where the test lines divide that way, write one test section per section they exercise, so each sits after its code. Use one test section for several only when the same lines exercise them together.`;
+Tests that exercise one section's code belong in that section, beside the code they test. Write a separate test section only when the same test lines exercise several sections together: it uses each of them, so it follows the last of them, and its ranges' tests name them.`;
 
 export function generationSystem(): string {
   return SYSTEM;

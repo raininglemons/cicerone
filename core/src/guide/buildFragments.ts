@@ -13,6 +13,7 @@ import { claimsLine } from './claimsLine.js';
 import { isValidSpan } from './hunkSpans.js';
 import { isCommentOnly } from './isCommentOnly.js';
 import { lineKeys } from './lineKeys.js';
+import { looksLikeTest } from './looksLikeTest.js';
 import { renderPatch } from './renderPatch.js';
 import { sliceHunks } from './sliceHunks.js';
 
@@ -116,8 +117,9 @@ export function buildFragments(
   const sequence = [...definitionsFirst, ToolSection.NO_LINE_CHANGES, ToolSection.UNEXPLAINED];
   const position = new Map(sequence.map((id, index) => [id, index]));
   const rank = (owner: string) => position.get(owner) ?? sequence.length;
+  const isTest = (fragment: Fragment) => Number(looksLikeTest(fragment.path));
   // The sort is stable and fragments are built per file, so file order holds within an owner.
   return changeSet.files
     .flatMap((file) => fileFragments(file, owners, sections, changeSet, definitionsFirst))
-    .sort((a, b) => rank(a.sectionId) - rank(b.sectionId));
+    .sort((a, b) => rank(a.sectionId) - rank(b.sectionId) || isTest(a) - isTest(b));
 }

@@ -172,6 +172,41 @@ describe('buildFragments', () => {
     ]);
   });
 
+  it("puts a section's test-file fragments after its other fragments", () => {
+    const paths = ['src/x.test.ts', 'src/x.ts'];
+    const pair = paths.map(
+      (path) => `diff --git a/${path} b/${path}
+index 1111111..2222222 100644
+--- a/${path}
++++ b/${path}
+@@ -1,1 +1,1 @@
+-a
++b
+`
+    );
+    const set = changeSetOf(
+      assignLineKeys(
+        null,
+        parseDiff(
+          pair.join(''),
+          paths.map((path) => ({
+            status: FileStatus.MODIFIED,
+            path,
+            oldPath: null,
+            isTypeChange: false
+          }))
+        ),
+        'b'.repeat(40)
+      )
+    );
+    const ranges = paths.map((path) => range(1, 1, Importance.IMPORTANT, path));
+    const fragments = build([section('x', ranges)], set);
+    expect(fragments.map((f) => `${f.sectionId} ${f.path}`)).toEqual([
+      'x src/x.ts',
+      'x src/x.test.ts'
+    ]);
+  });
+
   it('renders only the owned lines into each patch and lists their keys in patch order', () => {
     const fragments = build([section('outer', [range(10, 33)]), section('inner', [range(12, 32)])]);
     expect(summary(fragments)).toEqual([

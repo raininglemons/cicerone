@@ -2268,6 +2268,7 @@ fn line_keys(fragment: &Fragment) -> impl Iterator<Item = &str> {
     fragment.line_keys.iter().map(|k| k.as_str())
 }
 
+// Must agree with looksLikeTest in core/src/guide/looksLikeTest.ts.
 fn looks_like_test(path: &str) -> bool {
     let mut parts = path.rsplit('/');
     let name = parts.next().unwrap_or_default();
