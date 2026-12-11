@@ -44,7 +44,7 @@ The POC is a TypeScript core CLI plus an installable desktop app built with rune
 
 **App and core**
 
-The work is split at the process boundary. The core owns everything that touches git, `gh`, `acli`, `az` or an agent CLI. The app owns display and read state, and never runs an agent CLI itself: the only program it starts is `cicerone`. They talk through files under `~/.cicerone/` plus streamed JSON lines over stdio.
+The work is split at the process boundary. The core owns everything that touches git, `gh`, `acli`, `az` or an agent CLI. The app owns display and read state, and never runs an agent CLI itself: the only program it starts is `cicerone`, apart from the user's login shell, run once at launch from the packaged app to read its `PATH` (owner, 2026-12-09). They talk through files under `~/.cicerone/` plus streamed JSON lines over stdio.
 
 | Core command (TypeScript) | Writes or streams | App (rune) uses it for |
 | --- | --- | --- |
@@ -304,13 +304,13 @@ The biggest risk is that the agent's `uses` edges are wrong, which would make bo
 | 12 | rune doesn't accept pull requests, so bugs can't be fixed upstream | Open issues; for a blocking bug, patch a fork via `[patch]` and record why |
 | 13 | `rune-cli` doesn't package or sign apps | Package and sign with `cargo-packager`; confirm notarisation works in milestone 6 |
 | 14 | Line annotations holding long Q&A threads may make the diff list jump as rows change height | Settled in the M4 design: a thread is a card of fixed height in the diff (latest question and answer, one line each) and the full thread opens in a side panel; a headless test pins the height (qa-architecture.md §4) |
-| 15 | The installed app needs Node and `cicerone` on the machine | `cicerone doctor` on first launch says what's missing; porting the core to Rust stays an option once the POC proves the idea |
+| 15 | The installed app needs Node on the machine | The core ships inside the app as one bundled file (owner, 2026-12-09); `cicerone doctor` on first launch says what's missing; porting the core to Rust stays an option once the POC proves the idea |
 
 **Home and in-app generation risks** (milestone 3b; design in [home-architecture.md](./home-architecture.md))
 
 | # | Risk | How the POC handles it |
 | --- | --- | --- |
-| 16 | An app started from Finder gets a short `PATH`, without the directories that hold `node`, `cicerone`, `gh` and the agent CLIs | Until milestone 6 the app is started from a terminal and inherits its `PATH`; `CICERONE_BIN` names the core. Milestone 6 settles how the packaged app finds them |
+| 16 | An app started from Finder gets a short `PATH`, without the directories that hold `node`, `cicerone`, `gh` and the agent CLIs | The packaged app runs the core in its bundle and reads `PATH` once at launch from `$SHELL -l -i -c` (5 s limit), keeping launchd's when that fails (owner, 2026-12-09). Started from a terminal with no bundled core, it inherits the terminal's `PATH`; `CICERONE_BIN` names a core and wins over both, with no `PATH` read from the shell |
 | 17 | Several generations at once share one clone and the reviewer's plan limits | At most three run, the rest queue; each change has its own worktree; a failed run says why on its row and can be retried |
 | 18 | A cancelled or abandoned generation leaves an agent CLI running and spending | The app holds each run's stdin as a lifeline; closing it (Cancel, quit or a crash) makes the core stop the agent CLI. Running generations do not survive the app |
 | 19 | The first generation in a repo with no local clone must clone it, which is slow for a large repo | A blobless clone through `gh repo clone` under `~/.cicerone/repos/`, or an existing clone named in `config.json`; measure on Haystack |

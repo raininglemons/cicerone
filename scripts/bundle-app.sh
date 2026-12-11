@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# A minimal unsigned-for-distribution Cicerone.app, so macOS (and computer use) treats the dev build as an app; M6 replaces it.
-# Finder and `open` give an app launchd's minimal PATH, so this shell's PATH and the repo's core are baked into LSEnvironment.
+# A minimal unsigned-for-distribution Cicerone.app with the core bundled inside it; M6 replaces it.
 set -euo pipefail
 cd "$(dirname "$0")/../app"
-xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
-env_keys="  <key>PATH</key><string>$(xml "$PATH")</string>"
-cli="$(cd .. && pwd)/core/dist/cli.js"
-if [[ -x "$cli" ]]; then
-  env_keys+=$'\n'"  <key>CICERONE_BIN</key><string>$(xml "$cli")</string>"
-fi
 target="${CARGO_TARGET_DIR:-$HOME/.cargo-target/cicerone}"
 CARGO_TARGET_DIR="$target" cargo build --release
 out="$target/release/Cicerone.app"
 rm -rf "$out"
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 cp "$target/release/cicerone-app" "$out/Contents/MacOS/cicerone-app"
+(cd .. && yarn run -T esbuild core/src/cli.ts --bundle --platform=node --format=esm --target=node22 \
+  --log-level=warning --outfile="$out/Contents/Resources/cicerone.mjs")
+chmod +x "$out/Contents/Resources/cicerone.mjs"
 iconset="$(mktemp -d)/Cicerone.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
@@ -35,19 +31,8 @@ cat >"$out/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>0.0.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
-  <key>LSEnvironment</key>
-  <dict>
-$env_keys
-  </dict>
 </dict>
 </plist>
 PLIST
 codesign --force --sign - "$out"
-echo "LSEnvironment baked into Info.plist:" >&2
-echo "  PATH=$PATH" >&2
-if [[ -x "$cli" ]]; then
-  echo "  CICERONE_BIN=$cli" >&2
-else
-  echo "  CICERONE_BIN unset ($cli is not built and linked), so cicerone is looked up on that PATH" >&2
-fi
 echo "$out"

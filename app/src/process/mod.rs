@@ -1,3 +1,4 @@
+mod login_path;
 mod runner;
 
 use std::io;
@@ -5,6 +6,7 @@ use std::io;
 use rune::Waker;
 use serde::de::DeserializeOwned;
 
+pub use login_path::login_path;
 pub use runner::{Cicerone, Job, Line, MAX_FIRST_LINE};
 
 /// A child `Runs` and `Asks` can start, read and stop; `Job` in the app, a fake in their unit tests.

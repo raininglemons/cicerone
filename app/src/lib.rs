@@ -27,7 +27,7 @@ use std::path::PathBuf;
 use rune::{App, AppSpec, Tx, Waker};
 
 use crate::guide::Source;
-use crate::process::Cicerone;
+use crate::process::{Cicerone, login_path};
 use crate::state::State;
 
 pub struct Launch {
@@ -36,11 +36,25 @@ pub struct Launch {
     pub cicerone: Cicerone,
 }
 
-/// `$CICERONE_HOME` else `~/.cicerone`, as the core resolves it; `$CICERONE_BIN` else `cicerone`.
+/// `$CICERONE_HOME` else `~/.cicerone`, as the core resolves it; `$CICERONE_BIN`, else the core in the
+/// app bundle, else `cicerone` on `PATH`.
 pub fn app(source: Source) -> App<State> {
-    let cicerone = Cicerone {
-        bin: non_empty_var("CICERONE_BIN").unwrap_or_else(|| PathBuf::from("cicerone")),
-        env: Vec::new(),
+    let cicerone = match (non_empty_var("CICERONE_BIN"), bundled_core()) {
+        (Some(bin), _) => Cicerone {
+            bin,
+            env: Vec::new(),
+        },
+        // Opened from Finder, the app has launchd's PATH, without node or the CLIs the core starts.
+        (None, Some(bin)) => Cicerone {
+            bin,
+            env: login_path()
+                .map(|path| vec![("PATH".into(), path)])
+                .unwrap_or_default(),
+        },
+        (None, None) => Cicerone {
+            bin: PathBuf::from("cicerone"),
+            env: Vec::new(),
+        },
     };
     let home = non_empty_var("CICERONE_HOME")
         .unwrap_or_else(|| rune::dirs::home().unwrap_or_default().join(".cicerone"));
@@ -69,6 +83,16 @@ pub fn app_with(launch: Launch) -> App<State> {
         .init(move || State::launch(launch))
         .on_close(close)
         .on_quit(quit)
+}
+
+fn bundled_core() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let core = exe
+        .parent()?
+        .parent()?
+        .join("Resources")
+        .join("cicerone.mjs");
+    core.is_file().then_some(core)
 }
 
 fn non_empty_var(name: &str) -> Option<PathBuf> {
