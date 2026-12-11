@@ -1,3 +1,3 @@
 disallowed-methods = [
-  { path = "std::process::Command::new", reason = "the app starts only `cicerone`, from the one function in src/process/runner.rs allowed to; every other process call belongs to the core" },
+  { path = "std::process::Command::new", reason = "the app starts only `cicerone`, from src/process/runner.rs, and the login shell once at launch, from src/process/login_path.rs; every other process call belongs to the core" },
 ]
