@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use cicerone_app::guide::Source;
-use cicerone_app::home::{Fetch, RowId, key_id};
+use cicerone_app::home::{Fetch, RowId, Tab, key_id};
 use cicerone_app::schema::HomeRow;
 use cicerone_app::state::Phase;
 use rune::Key;
@@ -467,10 +467,14 @@ fn a_pr_layer_names_its_place_and_its_edges_and_a_guide_in_no_stack_shows_nothin
         "under the header's row"
     );
 
-    restack(&mut rt, PR7, "github/acme__tools/pr-404");
-    assert!(!is_shown(&rt, "stack-line"), "a layer Home no longer lists");
+    restack(&mut rt, P21, "github/acme__tools/pr-404");
+    assert!(
+        !is_shown(&rt, "stack-line"),
+        "a stack with a layer Home no longer lists"
+    );
 
-    restack(&mut rt, "github/acme__tools/pr-404", P26);
+    restack(&mut rt, "github/acme__tools/pr-404", P21);
+    restack(&mut rt, PR7, P26);
     restack(&mut rt, P20, PR7);
     wait_shown(&mut rt, "header/stack-line");
     assert!(
@@ -485,12 +489,16 @@ fn a_pr_layer_names_its_place_and_its_edges_and_a_guide_in_no_stack_shows_nothin
         "a tree's children, in Home's order"
     );
 
+    rt.update(|s, _| s.home.tab = Tab::Mine);
     tap(&mut rt, &format!("stack-links/stack-next-{}", key_id(C)));
     wait_for(&mut rt, "C's Home row", |rt| {
         on_home_at(rt).as_deref() == Some(C)
     });
     settle(&mut rt);
-    assert!(is_shown(&rt, &row_key(C)));
+    assert!(
+        is_shown(&rt, &row_key(C)),
+        "in a tab that shows it, not Mine"
+    );
     assert_eq!(row_action(&rt, C), "Generate", "a layer with no guide");
 }
 
@@ -543,14 +551,18 @@ fn a_worktree_layer_joins_its_base_line_and_opens_its_neighbours_as_home_does() 
 fn the_end_of_a_layer_offers_its_next_child_not_reviewed() {
     let (local, mut rt) = launched("the_end_of_a_layer_offers_its_next_child");
     open_b_guide(&mut rt);
-    assert!(!is_shown(&rt, "end"), "lines left to read");
-
+    let sections = with_state(&mut rt, |s| s.review().sections().to_vec());
+    assert_eq!(sections.len(), 2);
     rt.update(|s, tx| {
-        let sections = s.review().sections().to_vec();
-        for section in sections {
-            s.review_mut().set_section_read(section, true, tx);
-        }
+        let review = s.review_mut();
+        review.open(sections[0], tx);
+        review.set_section_read(sections[0], true, tx);
     });
+    wait_shown(&mut rt, "reader/diff");
+    settle(&mut rt);
+    assert!(!is_shown(&rt, "end"), "a section left to read");
+
+    rt.update(|s, tx| s.review_mut().set_section_read(sections[1], true, tx));
     wait_shown(&mut rt, "reader/end");
     assert_eq!(
         text(&rt, "end/end-title"),
