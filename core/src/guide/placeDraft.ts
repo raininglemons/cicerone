@@ -6,14 +6,7 @@ import { selectLines } from './selectLines.js';
 
 export type DraftPlace = { at: [file: number, line: number]; labels: string[] };
 
-type Run = {
-  file: number;
-  hunk: number;
-  label: string;
-  isRemoved: boolean;
-  start: number;
-  end: number;
-};
+type Run = { path: string; isRemoved: boolean; start: number; end: number };
 
 // Unlike draftTarget, a draft may span hunks and files: each unbroken run of its lines is one label.
 export function placeDraft(changeSet: ChangeSet, spans: LineSpan[]): DraftPlace | null {
@@ -21,43 +14,33 @@ export function placeDraft(changeSet: ChangeSet, spans: LineSpan[]): DraftPlace 
   let at: DraftPlace['at'] | null = null;
   changeSet.files.forEach((file, fileIndex) => {
     const own = spans.filter((span) => findFile(changeSet, span) === file);
-    if (own.length === 0) {
-      return;
-    }
-    const picked = new Set(selectLines(file, own, new Set(file.lineKeys)));
-    let index = 0;
-    file.hunks.forEach((hunk, hunkIndex) => {
-      for (const line of hunk.lines) {
-        index += 1;
+    const picked = new Set(own.length === 0 ? [] : selectLines(file, own, new Set(file.lineKeys)));
+    file.hunks
+      .flatMap((hunk) => hunk.lines)
+      .forEach((line, lineIndex) => {
         const isRemoved = line.kind === DiffLineKind.DEL;
         const n = isRemoved ? line.oldNo : line.newNo;
         if (!picked.has(line) || n === null) {
-          continue;
+          return;
         }
-        at ??= [fileIndex, index];
-        const last = runs.at(-1);
-        if (
-          last?.file === fileIndex &&
-          last.hunk === hunkIndex &&
-          last.isRemoved === isRemoved &&
-          last.end + 1 === n
-        ) {
-          last.end = n;
-          continue;
-        }
+        at ??= [fileIndex, lineIndex];
         const path = isRemoved ? (file.oldPath ?? file.path) : file.path;
-        runs.push({ file: fileIndex, hunk: hunkIndex, label: path, isRemoved, start: n, end: n });
-      }
-    });
+        const last = runs.at(-1);
+        if (last?.path === path && last.isRemoved === isRemoved && last.end + 1 === n) {
+          last.end = n;
+        } else {
+          runs.push({ path, isRemoved, start: n, end: n });
+        }
+      });
   });
   if (at === null) {
     return null;
   }
   return {
     at,
-    labels: runs.map(({ label, isRemoved, start, end }) => {
+    labels: runs.map(({ path, isRemoved, start, end }) => {
       const lines = start === end ? `${start}` : `${start}-${end}`;
-      return `${label}:${lines}${isRemoved ? ' (removed)' : ''}`;
+      return `${path}:${lines}${isRemoved ? ' (removed)' : ''}`;
     })
   };
 }

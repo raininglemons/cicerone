@@ -59,7 +59,7 @@ const twoHunks = file('src/new.ts', 'src/old.ts', [
   [ctx(1, 1), del(2), del(3), add(2), add(3), ctx(4, 4)],
   [ctx(20, 20), add(21), add(22), ctx(21, 23)]
 ]);
-const other = file('src/other.ts', null, [[add(1), add(2)]]);
+const other = file('src/other.ts', null, [[add(23), add(24)]]);
 const set = changeSet([twoHunks, other]);
 
 describe('placeDraft', () => {
@@ -70,18 +70,18 @@ describe('placeDraft', () => {
     ]);
 
     expect(place).toEqual({
-      at: [0, 2],
+      at: [0, 1],
       labels: ['src/old.ts:2-3 (removed)', 'src/new.ts:3-4', 'src/new.ts:20-22']
     });
   });
 
-  it('places each span only in the file it names', () => {
+  it('places each span only in the file it names, and never joins two files', () => {
     const place = placeDraft(set, [
-      { path: 'src/other.ts', side: Side.NEW, start: 2, end: 2 },
-      { path: 'src/new.ts', side: Side.NEW, start: 21, end: 21 }
+      { path: 'src/other.ts', side: Side.NEW, start: 23, end: 24 },
+      { path: 'src/new.ts', side: Side.NEW, start: 22, end: 22 }
     ]);
 
-    expect(place?.labels).toEqual(['src/new.ts:21', 'src/other.ts:2']);
+    expect(place?.labels).toEqual(['src/new.ts:22', 'src/other.ts:23-24']);
   });
 
   it('is null when none of the lines is in the diff', () => {
