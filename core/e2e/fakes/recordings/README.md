@@ -540,3 +540,7 @@ Pull request 42 of `azure:contoso/haystack%20%28web%29/web` over the singleton f
 - `doctor-ready`'s recordings, and `az version -o json` → az 2.94.0 with `azure-devops` 1.0.12; `account show` and the identity lookup → Grace Hopper.
 - `az version` with no extensions.
 - `az version`, then `account show` exiting 1 with "Please run 'az login' to setup account."
+
+## local
+
+No recordings: the local worktree listing, the snapshot and the default branch's fetch call only `git`, so a call to any fake fails the test (`snapshot.e2e.ts`, `localList.e2e.ts`, `fetchDefault.e2e.ts`).

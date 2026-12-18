@@ -14,7 +14,8 @@ export enum LockHolder {
   SUBMIT = 'submit',
   MERGE = 'merge',
   ORDER = 'order',
-  TIDY = 'tidy'
+  TIDY = 'tidy',
+  FETCH = 'fetch'
 }
 
 const HOLDING: Record<LockHolder, string> = {
@@ -25,7 +26,8 @@ const HOLDING: Record<LockHolder, string> = {
   [LockHolder.SUBMIT]: 'a review is being posted for this change',
   [LockHolder.MERGE]: 'a pull request is being merged for this change',
   [LockHolder.ORDER]: 'a reading order is being worked out for this change',
-  [LockHolder.TIDY]: 'local copies of this change are being removed'
+  [LockHolder.TIDY]: 'local copies of this change are being removed',
+  [LockHolder.FETCH]: "this clone's default branch is being fetched"
 };
 
 const LEASE_MS = 10_000;
