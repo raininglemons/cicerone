@@ -6,15 +6,18 @@ import { branchChangeSource } from '../change/branchChangeSource.js';
 import type { ResolvedChange } from '../change/ChangeSource.js';
 import { ensureWorktree } from '../change/ensureWorktree.js';
 import { gatherChange } from '../change/gatherChange.js';
-import { locateRepo } from '../change/locateRepo.js';
+import { locateRepo, locateWorktree } from '../change/locateRepo.js';
 import { parseTarget } from '../change/parseTarget.js';
 import type { Target } from '../change/parseTarget.js';
 import { tidyRecordPath } from '../change/removeWorkingCopy.js';
+import { worktreeChangeSource } from '../change/worktreeChangeSource.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { providerOf } from '../providers/index.js';
 import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
+import type { ChangeSource } from '../schema/ChangeSet.js';
 import { ErrorCode, EventKind, Stage } from '../schema/Event.js';
+import { parseRepoRef } from '../schema/RepoRef.js';
 import { Ticket } from '../schema/Ticket.js';
 import { LockHolder, lockChange } from '../storage/changeLock.js';
 import { changeDir, guideDir, worktreeDir } from '../storage/guidePaths.js';
@@ -38,7 +41,7 @@ export type TicketChoice =
 
 export async function run(argv: string[], emit: Emit): Promise<void> {
   const args = parseGatherArgs(argv);
-  const gathered = await gather(args, emit);
+  const gathered = await gather({ ...args, target: parseTarget(args.target) }, emit);
   const lock = await lockChange(changeDir(gathered.changeSet.source), LockHolder.GATHER);
   try {
     await moveWorktree(gathered, emit);
@@ -57,10 +60,10 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
 }
 
 export async function gather(
-  args: { target: string; ticket: string | null; noTicket: boolean; repoDir: string | null },
+  args: { target: Target; ticket: string | null; noTicket: boolean; repoDir: string | null },
   emit: Emit
 ): Promise<Gathered> {
-  const resolved = await resolveTarget(parseTarget(args.target), args.repoDir, emit);
+  const resolved = await resolveTarget(args.target, args.repoDir, emit);
   return gatherResolved(resolved, args, emit);
 }
 
@@ -69,12 +72,13 @@ export async function resolveTarget(
   repoDir: string | null,
   emit: Emit
 ): Promise<Resolved> {
-  const shown =
-    target.kind === ChangeSourceKind.PR
-      ? `${target.repo}#${target.number}`
-      : `${target.base}..${target.head}`;
-  emit({ kind: EventKind.PROGRESS, stage: Stage.RESOLVE, message: `resolving ${shown}` });
+  emit({ kind: EventKind.PROGRESS, stage: Stage.RESOLVE, message: `resolving ${shown(target)}` });
   const { repos } = await loadConfig();
+  if (target.kind === ChangeSourceKind.WORKTREE) {
+    const located = await locateWorktree(target, repos);
+    const source = worktreeChangeSource(located, target.base);
+    return { resolved: await source.resolve(), repoDir: located.dir };
+  }
   const clone = await locateRepo(target, { repoDir, repos }, emit);
   const source =
     target.kind === ChangeSourceKind.PR
@@ -115,12 +119,24 @@ export async function gatherResolved(
         jiraTicketSource(),
         ...(source.kind === ChangeSourceKind.PR
           ? providerOf(source.host).ticketSources(source)
-          : [githubTicketSource(source.repo)])
+          : [githubTicketSource(localRepo(source))])
       ],
       emit
     );
   }
   return { changeSet, ticket, guideDir: guideDir(source, changeSet.headSha), repoDir };
+}
+
+function shown(target: Target): string {
+  if (target.kind === ChangeSourceKind.PR) {
+    return `${target.repo}#${target.number}`;
+  }
+  return target.kind === ChangeSourceKind.BRANCH ? `${target.base}..${target.head}` : target.path;
+}
+
+// A worktree's repo is its Local clones key, which names its host; a range's is the bare name.
+function localRepo(source: Exclude<ChangeSource, { kind: ChangeSourceKind.PR }>): string {
+  return source.kind === ChangeSourceKind.WORKTREE ? parseRepoRef(source.repo).repo : source.repo;
 }
 
 export async function moveWorktree({ changeSet, repoDir }: Gathered, emit: Emit): Promise<string> {

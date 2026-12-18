@@ -1,0 +1,77 @@
+[
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--session-id",
+      "*",
+      "--append-system-prompt",
+      "*",
+      "--json-schema",
+      "*"
+    ],
+    "stdinIncludes": "base=\"stacked\"",
+    "stdoutFile": "start-stacked.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--session-id",
+      "*",
+      "--append-system-prompt",
+      "*",
+      "--json-schema",
+      "*"
+    ],
+    "stdinIncludes": "base=\"main\"",
+    "stdoutFile": "start-main.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  },
+  {
+    "argv": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--tools",
+      "Read,Grep,Glob",
+      "--safe-mode",
+      "--restricted",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--model",
+      "claude-haiku-5-5",
+      "--resume",
+      "*",
+      "--json-schema",
+      "*"
+    ],
+    "stdinIncludes": "base=\"main\"",
+    "stdoutFile": "resume-main.jsonl",
+    "stderr": "",
+    "exitCode": 0
+  }
+]

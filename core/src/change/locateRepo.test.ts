@@ -7,7 +7,7 @@ import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
 import { RepoHost } from '../schema/RepoRef.js';
 import { locateRepo } from './locateRepo.js';
-import type { Target } from './parseTarget.js';
+import type { Target, WorktreeTarget } from './parseTarget.js';
 
 const pr = {
   kind: ChangeSourceKind.PR,
@@ -24,7 +24,7 @@ beforeEach(async () => {
   await runGit(['init', '-q'], { cwd: dir });
 });
 
-const locate = (target: Target, repoDir: string) =>
+const locate = (target: Exclude<Target, WorktreeTarget>, repoDir: string) =>
   locateRepo(target, { repoDir, repos: {} }, () => {});
 
 const setOrigin = (url: string) => runGit(['remote', 'add', 'origin', url], { cwd: dir });

@@ -65,7 +65,6 @@ export async function snapshotWorktree(path: string, branch: string | null): Pro
       GIT_COMMITTER_EMAIL: IDENTITY.email,
       GIT_COMMITTER_DATE: date
     };
-    const message = `Uncommitted changes in ${branch ?? path}`;
     const snapshot = await git(
       [
         '-c',
@@ -76,7 +75,7 @@ export async function snapshotWorktree(path: string, branch: string | null): Pro
         '-p',
         head,
         '-m',
-        message
+        snapshotMessage(branch, path)
       ],
       stamp
     );
@@ -89,6 +88,10 @@ export async function snapshotWorktree(path: string, branch: string | null): Pro
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+export function snapshotMessage(branch: string | null, path: string): string {
+  return `Uncommitted changes in ${branch ?? path}`;
 }
 
 export function gitOptions(cwd: string): { cwd: string; env: Record<string, string> } {

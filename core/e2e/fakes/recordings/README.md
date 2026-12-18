@@ -544,3 +544,11 @@ Pull request 42 of `azure:contoso/haystack%20%28web%29/web` over the singleton f
 ## local
 
 No recordings: the local worktree listing, the snapshot and the default branch's fetch call only `git`, so a call to any fake fails the test (`snapshot.e2e.ts`, `localList.e2e.ts`, `fetchDefault.e2e.ts`).
+
+## worktree
+
+Guides of the `feature/b` worktree of the worktrees fixture, with an uncommitted `src/notes.ts` (`harness/worktreeGuides.ts`). Only `claude` is called; the replies are hand-built, minimal claude streams.
+
+- `claude` start whose prompt has `base="stacked"` → `files/start-stacked.jsonl`: sections `b-export` (`src/b.ts` new 1) and `notes` (`src/notes.ts` new 1), covering B on A.
+- `claude` start whose prompt has `base="main"` → `files/start-main.jsonl`: `a-bump` (`src/a.ts` old 1 and new 1) before those two, covering B against main once origin's main holds local main's commit.
+- `claude` resume with a schema whose prompt has `base="main"` → `files/resume-main.jsonl`: the same draft, echoing the resumed session, for `refresh --base main` at an unchanged head.

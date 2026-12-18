@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { pickAdapter } from '../agent/pickAdapter.js';
+import { parseBase, parseTarget } from '../change/parseTarget.js';
+import type { Target } from '../change/parseTarget.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { carryDraft } from '../guide/carryDraft.js';
@@ -14,7 +16,7 @@ import { generationSystem } from '../prompts/generationSystem.js';
 import { PROMPT_VERSION } from '../prompts/promptVersion.js';
 import { AgentProvider } from '../schema/AgentSession.js';
 import type { AgentConfig } from '../schema/Config.js';
-import { ChangeSet } from '../schema/ChangeSet.js';
+import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode, EventKind, Stage, WarningCode } from '../schema/Event.js';
 import type { Fragment } from '../schema/Fragment.js';
 import { FragmentSet } from '../schema/FragmentSet.js';
@@ -194,7 +196,7 @@ export async function carryNotes(
   }
 }
 
-async function reassignNotes({ dir, changeSet, guide, fragments }: Written): Promise<void> {
+export async function reassignNotes({ dir, changeSet, guide, fragments }: Written): Promise<void> {
   const before = (await readJson(join(dir, 'fragments.json'), FragmentSet))?.fragments ?? [];
   const context = {
     oldChange: changeSet,
@@ -230,13 +232,7 @@ function agentConfig(
 
 function parseGenerateArgs(argv: string[]) {
   const { values, positionals } = parseFlags(argv);
-  const [target, ...extra] = positionals;
-  if (target === undefined || extra.length > 0) {
-    throw new CiceroneError(
-      ErrorCode.USAGE,
-      'cicerone generate takes exactly one <target>: a GitHub PR URL or base..head'
-    );
-  }
+  const target = generateTarget(positionals, values);
   if (values.ticket !== undefined && values['no-ticket']) {
     throw new CiceroneError(ErrorCode.USAGE, 'pass --ticket or --no-ticket, not both');
   }
@@ -261,6 +257,36 @@ function parseGenerateArgs(argv: string[]) {
   };
 }
 
+function generateTarget(
+  positionals: string[],
+  values: { worktree?: string; base?: string; 'repo-dir'?: string }
+): Target {
+  const { worktree, base } = values;
+  if (worktree === undefined) {
+    const [target, ...extra] = positionals;
+    if (target === undefined || extra.length > 0 || base !== undefined) {
+      throw new CiceroneError(
+        ErrorCode.USAGE,
+        'cicerone generate takes exactly one <target>: a GitHub PR URL or base..head, or --worktree <path> --base stacked:<branch>|main'
+      );
+    }
+    return parseTarget(target);
+  }
+  if (positionals.length > 0 || base === undefined || values['repo-dir'] !== undefined) {
+    throw new CiceroneError(
+      ErrorCode.USAGE,
+      'pass --worktree <path> with --base stacked:<branch>|main, and no <target> or --repo-dir'
+    );
+  }
+  return {
+    kind: ChangeSourceKind.WORKTREE,
+    repo: null,
+    branch: null,
+    path: resolve(worktree),
+    base: parseBase(base)
+  };
+}
+
 function parseFlags(argv: string[]) {
   try {
     return parseArgs({
@@ -270,6 +296,8 @@ function parseFlags(argv: string[]) {
         ticket: { type: 'string' },
         'no-ticket': { type: 'boolean', default: false },
         'repo-dir': { type: 'string' },
+        worktree: { type: 'string' },
+        base: { type: 'string' },
         provider: { type: 'string' },
         model: { type: 'string' },
         effort: { type: 'string' },

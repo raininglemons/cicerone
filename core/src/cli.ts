@@ -36,11 +36,12 @@ const USAGE = `usage:
   cicerone <target> [generate flags]        same as generate
   cicerone gather   <target> [--ticket KEY | --no-ticket] [--repo-dir DIR] [--events]
   cicerone generate <target> [--ticket KEY | --no-ticket] [--repo-dir DIR]
+  cicerone generate --worktree PATH --base stacked:BRANCH|main [--ticket KEY | --no-ticket]
                              [--provider claude|codex] [--model M] [--effort E]
                              [--force] [--events | --json] [--lifeline]
   cicerone ask      <guide> --section ID [--lines PATH:A-B[:old]]... --thread ID
                              [--events] [--lifeline]
-  cicerone refresh  <guide> [--plan | --no-agent] [--events] [--lifeline]
+  cicerone refresh  <guide> [--plan | --no-agent] [--base main] [--events] [--lifeline]
   cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
   cicerone prs      --json [--cached]
   cicerone doctor   --json

@@ -4,18 +4,20 @@ import { parseArgs } from 'node:util';
 import type { z } from 'zod';
 import { pickAdapter } from '../agent/pickAdapter.js';
 import { worktreeClone } from '../change/locateRepo.js';
-import type { Target } from '../change/parseTarget.js';
+import { parseBase, targetText } from '../change/parseTarget.js';
+import type { BaseChoice, Target } from '../change/parseTarget.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
 import { withCustomOrders } from '../guide/customOrder.js';
 import { inputHash } from '../guide/inputHash.js';
 import { keepUnstale, keptLines } from '../guide/keepUnstale.js';
 import { changedContent, planRefresh } from '../guide/planRefresh.js';
+import { generationPrompt } from '../prompts/generationPrompt.js';
 import { PROMPT_VERSION, QUOTES_SINCE } from '../prompts/promptVersion.js';
 import { refreshPrompt } from '../prompts/refreshPrompt.js';
 import { providerOf } from '../providers/index.js';
 import type { AgentSession } from '../schema/AgentSession.js';
-import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
+import { ChangeSet, ChangeSourceKind, WorktreeBaseKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import { ErrorCode, EventKind, Stage } from '../schema/Event.js';
 import type { Fragment } from '../schema/Fragment.js';
@@ -31,7 +33,7 @@ import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
 import { gatherResolved, moveWorktree, resolveTarget, writeChange } from './gather.js';
 import type { Gathered } from './gather.js';
-import { carryNotes, writeGuide } from './generate.js';
+import { carryNotes, reassignNotes, writeGuide } from './generate.js';
 import { awaitReply, validateAndRepair } from './validateAndRepair.js';
 
 type Planned = ReturnType<typeof planRefresh>;
@@ -43,6 +45,9 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const oldChange = await readRequired(join(dir, 'change.json'), ChangeSet);
   const { fragments } = await readRequired(join(dir, 'fragments.json'), FragmentSet);
   const { source } = oldChange;
+  if (args.base !== null && source.kind !== ChangeSourceKind.WORKTREE) {
+    throw new CiceroneError(ErrorCode.USAGE, '--base is only for a guide of a local worktree');
+  }
   await checkLatest(source, old);
   const done = (guide: string, headSha: string) =>
     emit({ kind: EventKind.DONE, guideDir: guide, headSha, threadId: null, reviewUrl: null });
@@ -62,17 +67,18 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   // A branch is found through its worktree, so a refresh started outside the clone (the app) finds it.
   const clone =
     source.kind === ChangeSourceKind.BRANCH ? await worktreeClone(worktreeDir(source)) : null;
-  const resolved = await resolveTarget(targetOf(source), clone, emit);
+  const resolved = await resolveTarget(targetOf(source, args.base), clone, emit);
+  const ticket = await readJson(join(dir, 'ticket.json'), Ticket);
+  const carry = (into: typeof resolved) =>
+    gatherResolved(into, { carried: ticket, fromHead: old.changeHead }, emit);
   if (resolved.resolved.headSha === old.changeHead) {
+    if (isBaseSwitch(source, resolved.resolved.source)) {
+      await rebaseInPlace(old, await carry(resolved), args.noAgent, emit);
+    }
     done(dir, old.changeHead);
     return;
   }
-  const ticket = await readJson(join(dir, 'ticket.json'), Ticket);
-  const gathered = await gatherResolved(
-    resolved,
-    { carried: ticket, fromHead: old.changeHead },
-    emit
-  );
+  const gathered = await carry(resolved);
   const newChange = gathered.changeSet;
 
   emit({ kind: EventKind.PROGRESS, stage: Stage.MATCH, message: 'matching lines with the guide' });
@@ -90,7 +96,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   if (args.noAgent && planned.settled.draft.sections.length === 0) {
     throw new CiceroneError(
       ErrorCode.USAGE,
-      `every section of this guide lost its lines at ${newChange.headSha.slice(0, 12)}, so nothing is left to keep without the agent; rewrite the guide: cicerone generate ${targetText(source)} --force`
+      `every section of this guide lost its lines at ${newChange.headSha.slice(0, 12)}, so nothing is left to keep without the agent; rewrite the guide: cicerone generate ${targetText(newChange.source)} --force`
     );
   }
 
@@ -191,15 +197,86 @@ async function rewrite(
       pins: keptLines(settled.fragments, stale, changeSet)
     });
   } catch (error) {
-    if (error instanceof CiceroneError && error.code === ErrorCode.SESSION_GONE) {
-      throw new CiceroneError(
-        ErrorCode.SESSION_GONE,
-        `the session that wrote this guide is gone; rewrite the guide: cicerone generate ${targetText(changeSet.source)} --force`,
-        { cause: error }
-      );
-    }
-    throw error;
+    throw reworded(error, changeSet.source);
   }
+}
+
+// The head is the guide's, so the guide is rewritten in its own directory and its notes stay there.
+async function rebaseInPlace(
+  old: Guide,
+  gathered: Gathered,
+  noAgent: boolean,
+  emit: Emit
+): Promise<void> {
+  if (noAgent) {
+    throw new CiceroneError(
+      ErrorCode.USAGE,
+      'reviewing against main at the same head rewrites the guide with the agent; run without --no-agent'
+    );
+  }
+  const { changeSet, ticket } = gathered;
+  const lock = await lockChange(changeDir(changeSet.source), LockHolder.REFRESH);
+  try {
+    await checkLatest(changeSet.source, old);
+    const worktree = await moveWorktree(gathered, emit);
+    const session = { ...old.session, worktree };
+    emit({
+      kind: EventKind.PROGRESS,
+      stage: Stage.AGENT,
+      message: `rewriting the guide against main with ${session.provider}`
+    });
+    const adapter = pickAdapter(session.provider);
+    const promptVersion = keptVersion(old);
+    let written: { guide: Guide; fragments: Fragment[] };
+    try {
+      const started = await adapter.resume({
+        sessionId: session.sessionId,
+        worktree,
+        model: session.model,
+        effort: session.effort,
+        prompt: generationPrompt(changeSet, ticket, old.instructions),
+        schema: guideDraftJsonSchema()
+      });
+      written = await validateAndRepair(await awaitReply(started, emit), session, {
+        adapter,
+        changeSet,
+        ticket,
+        promptVersion,
+        inputHash: inputHash(changeSet, ticket, old.requested, old.instructions, promptVersion),
+        requested: old.requested,
+        instructions: old.instructions,
+        guideDir: gathered.guideDir,
+        emit
+      });
+    } catch (error) {
+      throw reworded(error, changeSet.source);
+    }
+    const into = { dir: gathered.guideDir, changeSet, ...written };
+    await reassignNotes(into);
+    await writeChange(gathered);
+    await writeGuide(into, emit);
+  } finally {
+    lock.release();
+  }
+}
+
+function reworded(error: unknown, source: ChangeSource): unknown {
+  if (error instanceof CiceroneError && error.code === ErrorCode.SESSION_GONE) {
+    return new CiceroneError(
+      ErrorCode.SESSION_GONE,
+      `the session that wrote this guide is gone; rewrite the guide: cicerone generate ${targetText(source)} --force`,
+      { cause: error }
+    );
+  }
+  return error;
+}
+
+function isBaseSwitch(from: ChangeSource, to: ChangeSource): boolean {
+  return (
+    from.kind === ChangeSourceKind.WORKTREE &&
+    to.kind === ChangeSourceKind.WORKTREE &&
+    from.base.kind !== to.base.kind
+  );
 }
 
 function keep(
@@ -255,26 +332,20 @@ async function checkLatest(source: ChangeSource, guide: Guide): Promise<void> {
   }
 }
 
-function targetOf(source: ChangeSource): Target {
+function targetOf(source: ChangeSource, base: BaseChoice | null): Target {
   if (source.kind === ChangeSourceKind.PR) {
     const { host, repo, number } = source;
     return { kind: ChangeSourceKind.PR, host, repo, number };
   }
-  if (source.kind === ChangeSourceKind.WORKTREE) {
-    throw worktreeNotYet();
+  if (source.kind === ChangeSourceKind.BRANCH) {
+    return { kind: ChangeSourceKind.BRANCH, base: source.base, head: source.head };
   }
-  return { kind: ChangeSourceKind.BRANCH, base: source.base, head: source.head };
-}
-
-function targetText(source: ChangeSource): string {
-  if (source.kind === ChangeSourceKind.WORKTREE) {
-    throw worktreeNotYet();
-  }
-  return source.kind === ChangeSourceKind.PR ? source.url : `${source.base}..${source.head}`;
-}
-
-function worktreeNotYet(): CiceroneError {
-  return new CiceroneError(ErrorCode.USAGE, 'refresh does not support worktree guides yet');
+  const kept: BaseChoice =
+    source.base.kind === WorktreeBaseKind.STACKED
+      ? { kind: WorktreeBaseKind.STACKED, branch: source.base.branch }
+      : { kind: WorktreeBaseKind.MAIN };
+  const { repo, branch, path } = source;
+  return { kind: ChangeSourceKind.WORKTREE, repo, branch, path, base: base ?? kept };
 }
 
 async function readRequired<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S>> {
@@ -294,7 +365,17 @@ function parseRefreshArgs(argv: string[]) {
   if (values.plan && values['no-agent']) {
     throw new CiceroneError(ErrorCode.USAGE, 'pass --plan or --no-agent, not both');
   }
-  return { guide, plan: values.plan, noAgent: values['no-agent'] };
+  if (values.plan && values.base !== undefined) {
+    throw new CiceroneError(ErrorCode.USAGE, 'pass --plan or --base, not both');
+  }
+  const base = values.base === undefined ? null : parseBase(values.base);
+  if (base !== null && base.kind !== WorktreeBaseKind.MAIN) {
+    throw new CiceroneError(
+      ErrorCode.USAGE,
+      'refresh takes only --base main; a guide is never switched back to a stacked base'
+    );
+  }
+  return { guide, plan: values.plan, noAgent: values['no-agent'], base };
 }
 
 function parseFlags(argv: string[]) {
@@ -305,6 +386,7 @@ function parseFlags(argv: string[]) {
       options: {
         plan: { type: 'boolean', default: false },
         'no-agent': { type: 'boolean', default: false },
+        base: { type: 'string' },
         events: { type: 'boolean', default: false }
       }
     });

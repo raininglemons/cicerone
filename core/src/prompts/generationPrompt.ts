@@ -1,7 +1,6 @@
+import { snapshotMessage } from '../change/snapshotWorktree.js';
 import type { ChangeSet } from '../schema/ChangeSet.js';
-import { CiceroneError } from '../errors/CiceroneError.js';
-import { ChangeSourceKind } from '../schema/ChangeSet.js';
-import { ErrorCode } from '../schema/Event.js';
+import { ChangeSourceKind, WorktreeBaseKind } from '../schema/ChangeSet.js';
 import type { ReviewComment } from '../schema/ReviewComment.js';
 import type { Ticket } from '../schema/Ticket.js';
 import { quoteData, quoteGroup, Tag } from './quoteData.js';
@@ -11,15 +10,27 @@ import { reviewerInstructions } from './reviewerInstructions.js';
 const CLOSING = `Write the guide for this change. Cover every added and deleted line with a range, set uses from the code, choose the ordering strategy and give its reason, take each why from the ticket, PR body or commits, and assess the ticket. Return the guide as JSON matching the schema.`;
 
 function changeTag(changeSet: ChangeSet): string {
-  const { source, baseSha, headSha } = changeSet;
-  if (source.kind === ChangeSourceKind.WORKTREE) {
-    throw new CiceroneError(ErrorCode.USAGE, 'guides of a worktree cannot be generated yet');
+  const { source, baseSha, headSha, commits } = changeSet;
+  if (source.kind === ChangeSourceKind.PR) {
+    const where = { repo: source.repo, number: source.number };
+    return quoteGroup(Tag.CHANGE, [], { kind: source.kind, ...where, baseSha, headSha });
   }
-  const where =
-    source.kind === ChangeSourceKind.PR
-      ? { repo: source.repo, number: source.number }
-      : { repo: source.repo, base: source.base, head: source.head };
-  return quoteGroup(Tag.CHANGE, [], { kind: source.kind, ...where, baseSha, headSha });
+  if (source.kind === ChangeSourceKind.BRANCH) {
+    const where = { repo: source.repo, base: source.base, head: source.head };
+    return quoteGroup(Tag.CHANGE, [], { kind: source.kind, ...where, baseSha, headSha });
+  }
+  const { repo, branch, path, base } = source;
+  const isUncommitted = commits.at(-1)?.message === snapshotMessage(branch, path);
+  return quoteGroup(Tag.CHANGE, [], {
+    kind: source.kind,
+    repo,
+    ...(branch === null ? { detached: 'true' } : { branch }),
+    base: base.kind,
+    ...(base.kind === WorktreeBaseKind.STACKED ? { parent: base.branch } : { ref: base.ref }),
+    uncommitted: String(isUncommitted),
+    baseSha,
+    headSha
+  });
 }
 
 function commentEntry(comment: ReviewComment): string {

@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import type { AgentRun } from '../agent/AgentAdapter.js';
 import { pickAdapter } from '../agent/pickAdapter.js';
+import { targetText } from '../change/parseTarget.js';
 import { restoreWorkingCopy } from '../change/restoreWorkingCopy.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import type { Emit } from '../events/eventSink.js';
@@ -13,7 +14,7 @@ import { terminateAll } from '../runners/children.js';
 import { readQuestion } from '../runners/lifeline.js';
 import { runGit } from '../runners/runGit.js';
 import { AgentProvider } from '../schema/AgentSession.js';
-import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
+import { ChangeSet } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import type { ChangedFile } from '../schema/ChangedFile.js';
 import { ErrorCode, EventKind } from '../schema/Event.js';
@@ -244,14 +245,9 @@ function rewordSessionGone(isGuideSession: boolean, source: ChangeSource) {
 }
 
 export function guideSessionGone(source: ChangeSource): CiceroneError {
-  if (source.kind === ChangeSourceKind.WORKTREE) {
-    return new CiceroneError(ErrorCode.USAGE, 'worktree guides cannot be rewritten yet');
-  }
-  const target =
-    source.kind === ChangeSourceKind.PR ? source.url : `${source.base}..${source.head}`;
   return new CiceroneError(
     ErrorCode.SESSION_GONE,
-    `the session that wrote this guide is gone; rewrite the guide: cicerone generate ${target} --force`
+    `the session that wrote this guide is gone; rewrite the guide: cicerone generate ${targetText(source)} --force`
   );
 }
 

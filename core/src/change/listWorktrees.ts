@@ -28,7 +28,7 @@ export type RepoProblem = { repo: string; code: ListProblemCode; message: string
 
 export type WorktreeListing = { worktrees: ListedWorktree[]; problems: RepoProblem[] };
 
-type Entry = { path: string; head: string; branch: string | null };
+export type Entry = { path: string; head: string; branch: string | null };
 
 type Snapped = Entry & { snapshot: { headSha: string; uncommittedFiles: number } | string };
 
@@ -260,7 +260,7 @@ function memo<T>(cache: Map<string, Promise<T>>, key: string, make: () => Promis
   return made;
 }
 
-function parseWorktrees(porcelain: string): Entry[] {
+export function parseWorktrees(porcelain: string): Entry[] {
   const entries: Entry[] = [];
   let lines: string[] = [];
   for (const line of porcelain.split('\0')) {
@@ -298,7 +298,7 @@ function problemOf(error: unknown): string {
 }
 
 // Mid-rebase a worktree is detached; the branch being rebased keeps it its row.
-async function rebasing(path: string): Promise<string | null> {
+export async function rebasing(path: string): Promise<string | null> {
   const gitDir = (await runGit(['rev-parse', '--absolute-git-dir'], gitOptions(path))).trim();
   for (const state of ['rebase-merge', 'rebase-apply']) {
     const name = await readFile(join(gitDir, state, 'head-name'), 'utf8').catch(() => '');
