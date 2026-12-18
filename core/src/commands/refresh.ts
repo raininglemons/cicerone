@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { z } from 'zod';
 import { pickAdapter } from '../agent/pickAdapter.js';
@@ -35,16 +35,15 @@ import { gatherResolved, moveWorktree, resolveTarget, writeChange } from './gath
 import type { Gathered } from './gather.js';
 import { carryNotes, writeGuide } from './generate.js';
 import { awaitReply, validateAndRepair } from './validateAndRepair.js';
-import { finishInPlace, IN_PLACE, writeInPlace } from './writeInPlace.js';
+import { recoverInPlace, writeInPlace } from './writeInPlace.js';
 
 type Planned = ReturnType<typeof planRefresh>;
 
 export async function run(argv: string[], emit: Emit): Promise<void> {
   const args = parseRefreshArgs(argv);
   const dir = await resolveGuideDir(args.guide);
-  if (!args.plan && existsSync(join(dir, IN_PLACE))) {
-    const lock = await lockChange(dirname(dir), LockHolder.REFRESH);
-    await finishInPlace(dir).finally(() => lock.release());
+  if (!args.plan) {
+    await recoverInPlace(dir, LockHolder.REFRESH);
   }
   const old = await readRequired(join(dir, 'guide.json'), Guide);
   const oldChange = await readRequired(join(dir, 'change.json'), ChangeSet);
@@ -78,7 +77,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     gatherResolved(into, { carried: ticket, fromHead: old.changeHead }, emit);
   if (resolved.resolved.headSha === old.changeHead) {
     if (isBaseSwitch(source, resolved.resolved.source)) {
-      await rebaseInPlace(old, oldChange, await carry(resolved), args.noAgent, emit);
+      await rebaseInPlace(await carry(resolved), args.noAgent, emit);
     }
     done(dir, old.changeHead);
     return;
@@ -207,23 +206,22 @@ async function rewrite(
 }
 
 // The head is the guide's, so the guide is rewritten in its own directory and its notes stay there.
-async function rebaseInPlace(
-  old: Guide,
-  from: ChangeSet,
-  gathered: Gathered,
-  noAgent: boolean,
-  emit: Emit
-): Promise<void> {
+async function rebaseInPlace(gathered: Gathered, noAgent: boolean, emit: Emit): Promise<void> {
   if (noAgent) {
     throw new CiceroneError(
       ErrorCode.USAGE,
       'reviewing against main at the same head rewrites the guide with the agent; run without --no-agent'
     );
   }
-  const { changeSet, ticket } = gathered;
+  const { changeSet, ticket, guideDir: dir } = gathered;
   const lock = await lockChange(changeDir(changeSet.source), LockHolder.REFRESH);
   try {
+    const old = await readRequired(join(dir, 'guide.json'), Guide);
+    const from = await readRequired(join(dir, 'change.json'), ChangeSet);
     await checkLatest(changeSet.source, old);
+    if (!isBaseSwitch(from.source, changeSet.source)) {
+      return;
+    }
     const worktree = await moveWorktree(gathered, emit);
     const session = { ...old.session, worktree };
     emit({

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { reassignNote } from '../guide/carryThread.js';
 import { ChangeSet } from '../schema/ChangeSet.js';
 import type { Fragment } from '../schema/Fragment.js';
@@ -9,6 +9,8 @@ import { Guide } from '../schema/Guide.js';
 import { ReviewDraft } from '../schema/ReviewDraft.js';
 import { Thread } from '../schema/Thread.js';
 import { Ticket } from '../schema/Ticket.js';
+import { lockChange } from '../storage/changeLock.js';
+import type { LockHolder } from '../storage/changeLock.js';
 import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
 
@@ -70,6 +72,15 @@ export async function writeInPlace({
   await writeJson(join(stage, 'change.json'), ChangeSet, changeSet);
   await writeFile(join(stage, READY), '');
   await finishInPlace(dir);
+}
+
+// Before a command reads the guide, so nothing it writes is overwritten by a stage applied later.
+export async function recoverInPlace(dir: string, holder: LockHolder): Promise<void> {
+  if (!existsSync(join(dir, IN_PLACE))) {
+    return;
+  }
+  const lock = await lockChange(dirname(dir), holder);
+  await finishInPlace(dir).finally(() => lock.release());
 }
 
 // Under the change's lock, a run cut short is finished from its ready stage, or its unready stage dropped.

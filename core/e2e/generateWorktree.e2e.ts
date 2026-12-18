@@ -124,6 +124,20 @@ describe('generate --worktree', () => {
     expect(run.calls).toEqual([]);
   });
 
+  it('refuses to put a guide against main back on a stack, pointing at --force alone', async () => {
+    const main = await generate('main');
+    expectExit(main, 0);
+    const dir = guideDirOf(main);
+
+    const run = await generate('stacked:feature/a');
+
+    expectExit(run, 2);
+    expect(lastError(run)?.message).toBe(
+      `this worktree's guide at ${(await fixture.readChange(dir)).headSha.slice(0, 12)} is against origin/main; pass --force to write it again`
+    );
+    expect(run.calls).toEqual([]);
+  });
+
   it('refuses a <target> beside --worktree', async () => {
     const run = await fixture.run([
       'generate',

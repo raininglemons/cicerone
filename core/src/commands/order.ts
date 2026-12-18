@@ -19,10 +19,12 @@ import { loadConfig } from '../storage/loadConfig.js';
 import { writeJson } from '../storage/writeJson.js';
 import { checkLatest, checkOutHead, guideSessionGone, readRequired } from './ask.js';
 import { awaitReply } from './validateAndRepair.js';
+import { recoverInPlace } from './writeInPlace.js';
 
 export async function run(argv: string[], emit: Emit): Promise<void> {
   const args = parseOrderArgs(argv);
   const dir = await resolveGuideDir(args.guide);
+  await recoverInPlace(dir, LockHolder.ORDER);
   const order = findOrder((await loadConfig()).readingOrders, args.order);
 
   // Read under the lock: a generate --force at this head rewrites guide.json with a new session.

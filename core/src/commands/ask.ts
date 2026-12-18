@@ -31,6 +31,7 @@ import { resolveGuideDir } from '../storage/guidePaths.js';
 import { loadConfig } from '../storage/loadConfig.js';
 import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
+import { recoverInPlace } from './writeInPlace.js';
 
 const LINES = /^(.+):(\d+)-(\d+)(:old)?$/;
 
@@ -40,6 +41,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const args = parseAskArgs(argv);
   const question = await readQuestion();
   const dir = await resolveGuideDir(args.guide);
+  await recoverInPlace(dir, LockHolder.ASK);
   const guide = await readRequired(join(dir, 'guide.json'), Guide);
   const changeSet = await readRequired(join(dir, 'change.json'), ChangeSet);
   const { fragments } = await readRequired(join(dir, 'fragments.json'), FragmentSet);

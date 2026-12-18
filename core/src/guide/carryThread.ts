@@ -2,6 +2,7 @@ import type { ChangeSet } from '../schema/ChangeSet.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
 import type { DiffLine } from '../schema/DiffLine.js';
 import type { Fragment } from '../schema/Fragment.js';
+import { Side } from '../schema/LineSpan.js';
 import type { LineSpan } from '../schema/LineSpan.js';
 import type { NoteOrigin } from '../schema/NoteOrigin.js';
 import type { Thread } from '../schema/Thread.js';
@@ -33,8 +34,15 @@ function owner(spans: LineSpan[], { newChange, fragments }: CarryContext): strin
   return fragments.find(({ lineKeys }) => key && lineKeys.includes(key))?.sectionId ?? null;
 }
 
-function rebaseNote<T extends Note>(note: T, oldChange: ChangeSet, newChange: ChangeSet): T {
-  const lines = note.lines.flatMap((span) => rebaseSpan(span, oldChange, newChange) ?? []);
+function rebaseNote<T extends Note>(
+  note: T,
+  oldChange: ChangeSet,
+  newChange: ChangeSet,
+  isSameHead: boolean
+): T {
+  const lines = note.lines.flatMap((span) =>
+    isSameHead && span.side === Side.NEW ? [span] : (rebaseSpan(span, oldChange, newChange) ?? [])
+  );
   if (lines.length > 0 || note.lines.length === 0) {
     return { ...note, lines };
   }
@@ -46,7 +54,7 @@ export function carryNote<T extends Note>(note: T, context: CarryContext): T | n
   const { oldChange, newChange, sectionIds, fragments } = context;
   const exists = (id: string) =>
     sectionIds.includes(id) || fragments.some(({ sectionId }) => sectionId === id);
-  const moved = rebaseNote(note, oldChange, newChange);
+  const moved = rebaseNote(note, oldChange, newChange, false);
   if (moved.lines.length === 0) {
     return exists(note.sectionId) ? moved : null;
   }
@@ -54,14 +62,14 @@ export function carryNote<T extends Note>(note: T, context: CarryContext): T | n
   return exists(sectionId) ? { ...moved, sectionId } : null;
 }
 
-// At its own head a guide keeps every note's lines, unless a new base renumbered the old side.
+// At its own head new-side numbers hold; only a new base renumbers the old side, and a line's kind may differ.
 export function reassignNote<T extends Note>(
   given: T,
   context: CarryContext & { before: Fragment[] }
 ): T {
   const { oldChange, newChange, sectionIds, fragments, before } = context;
   const note =
-    oldChange.baseSha === newChange.baseSha ? given : rebaseNote(given, oldChange, newChange);
+    oldChange.baseSha === newChange.baseSha ? given : rebaseNote(given, oldChange, newChange, true);
   const exists = (id: string) =>
     sectionIds.includes(id) || fragments.some(({ sectionId }) => sectionId === id);
   const span = note.lines[0] ?? note.origin?.lines[0];

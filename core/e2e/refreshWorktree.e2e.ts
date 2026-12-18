@@ -233,6 +233,23 @@ describe('refresh of a worktree guide', () => {
     });
   });
 
+  it('ask finishes an in-place write that was cut short once staged, before reading the guide', async () => {
+    const stage = join(guideDir, '.in-place');
+    const guide = (await readJsonAt(join(guideDir, 'guide.json'))) as Record<string, unknown>;
+    await mkdir(stage);
+    await writeFile(join(stage, 'guide.json'), JSON.stringify({ ...guide, summary: 'STAGED' }));
+    await writeFile(join(stage, 'ready'), '');
+
+    const run = await fixture.run(
+      ['ask', guideDir, '--section', 'notes', '--thread', 't-staged', '--events'],
+      { stdin: 'Why is notes uncommitted?' }
+    );
+
+    expectExit(run, 7);
+    expect((await fixture.readGuide(guideDir)).summary).toBe('STAGED');
+    expect(existsSync(stage)).toBe(false);
+  });
+
   it('fails prerequisite once the agent switches the worktree to another branch', async () => {
     await git(fixture.wt('b'), ['switch', '-q', '-c', 'feature/other']);
 
@@ -246,28 +263,26 @@ describe('refresh of a worktree guide', () => {
   });
 });
 
+type Drafted = { id: string; sectionId: string; lines: LineSpan[] };
+
 // Filed under the wrong section by default, so only a reassignment puts it where its line is.
 async function writeDraft(
-  sectionId = 'b-export',
-  lines = [{ path: 'src/notes.ts', side: Side.NEW, start: 1, end: 1 }]
+  drafted: Drafted[] = [
+    {
+      id: 'd-notes',
+      sectionId: 'b-export',
+      lines: [{ path: 'src/notes.ts', side: Side.NEW, start: 1, end: 1 }]
+    }
+  ]
 ): Promise<void> {
+  const at = '2026-12-18T09:00:00.000Z';
   await writeFile(
     join(guideDir, 'drafts.json'),
     JSON.stringify({
       changeHead: head,
       verdict: 'comment',
       body: '',
-      comments: [
-        {
-          id: 'd-notes',
-          sectionId,
-          lines,
-          origin: null,
-          quoted: false,
-          body: 'Should notes be committed?',
-          at: '2026-12-18T09:00:00.000Z'
-        }
-      ]
+      comments: drafted.map((one) => ({ ...one, origin: null, quoted: false, body: 'Why?', at }))
     })
   );
 }
@@ -309,7 +324,7 @@ describe('--base main on a guide whose base lines A shifted', () => {
 
   it('moves an old-side draft and thread to the same deleted line, numbered against main', async () => {
     const deleted = { path: SHARED, side: Side.OLD, start: 6, end: 6 };
-    await writeDraft('shared-drop', [deleted]);
+    await writeDraft([{ id: 'd-drop', sectionId: 'shared-drop', lines: [deleted] }]);
     await writeThread('shared-drop', [deleted]);
     await rebaseAway();
 
@@ -325,5 +340,18 @@ describe('--base main on a guide whose base lines A shifted', () => {
       sectionId: 'shared',
       lines: moved
     });
+  });
+
+  it('keeps a new-side draft on a line A added, context against A and added against main', async () => {
+    const header = [{ path: SHARED, side: Side.NEW, start: 3, end: 3 }];
+    await writeDraft([{ id: 'd-header', sectionId: 'shared-drop', lines: header }]);
+    await rebaseAway();
+
+    expectExit(await refresh('--base', 'main'), 0);
+
+    const drafts = ReviewDraft.parse(await readJsonAt(join(guideDir, 'drafts.json')));
+    expect(
+      drafts.comments.map(({ sectionId, lines, origin }) => ({ sectionId, lines, origin }))
+    ).toEqual([{ sectionId: 'shared', lines: header, origin: null }]);
   });
 });

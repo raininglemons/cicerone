@@ -63,17 +63,6 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   // Looked up before the lock, so opening an up-to-date guide never waits on a running answer.
   const guidePath = join(dir, 'guide.json');
   const cached = args.force ? null : await readJson(guidePath, Guide);
-  const existing = await readJson(join(dir, 'change.json'), ChangeSet);
-  if (
-    cached !== null &&
-    existing !== null &&
-    baseOf(existing.source) !== baseOf(changeSet.source)
-  ) {
-    throw new CiceroneError(
-      ErrorCode.USAGE,
-      `this worktree's guide at ${changeSet.headSha.slice(0, 12)} is ${baseOf(existing.source)}; switch it with cicerone refresh ${dir} --base main, or pass --force to write it again`
-    );
-  }
   if (cached?.inputHash === hash) {
     emit({ kind: EventKind.PROGRESS, stage: Stage.AGENT, message: 'guide is up to date' });
     await writeLatest(changeSet);
@@ -84,9 +73,12 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
   const lock = await lockChange(changeDir(changeSet.source), LockHolder.GENERATE);
   try {
     await finishInPlace(dir);
-    const worktree = await moveWorktree(gathered, emit);
     const isInPlace = existsSync(guidePath);
     const from = isInPlace ? await readJson(join(dir, 'change.json'), ChangeSet) : null;
+    if (!args.force && from !== null) {
+      refuseOtherBase(from, changeSet, dir);
+    }
+    const worktree = await moveWorktree(gathered, emit);
     if (!isInPlace) {
       await writeChange(gathered);
     }
@@ -226,6 +218,25 @@ function baseOf(source: ChangeSource): string {
   return base.kind === WorktreeBaseKind.STACKED
     ? `stacked on ${base.branch}`
     : `against ${base.ref}`;
+}
+
+// refresh moves a guide only from stacked to main; any other change of base is a rewrite.
+function refuseOtherBase(was: ChangeSet, now: ChangeSet, dir: string): void {
+  if (baseOf(was.source) === baseOf(now.source)) {
+    return;
+  }
+  const isToMain =
+    was.source.kind === ChangeSourceKind.WORKTREE &&
+    was.source.base.kind === WorktreeBaseKind.STACKED &&
+    now.source.kind === ChangeSourceKind.WORKTREE &&
+    now.source.base.kind === WorktreeBaseKind.MAIN;
+  const how = isToMain
+    ? `switch it with cicerone refresh ${dir} --base main, or pass --force to write it again`
+    : 'pass --force to write it again';
+  throw new CiceroneError(
+    ErrorCode.USAGE,
+    `this worktree's guide at ${now.headSha.slice(0, 12)} is ${baseOf(was.source)}; ${how}`
+  );
 }
 
 function agentConfig(
