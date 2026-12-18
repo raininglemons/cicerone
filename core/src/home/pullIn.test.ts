@@ -186,13 +186,14 @@ describe('pullIn', () => {
     const feature = pr(601, 'develop', 'feature/a', [HomeList.REVIEW_REQUESTED]);
     const askRules: AskRules = async () => ({ problem: 'HTTP 403' });
 
-    const { rows, branchRules } = await pull({
+    const { rows, branchRules, lookedUp } = await pull({
       rows: [feature],
       open: [feature, release],
       askRules
     });
 
     expect(numbers(rows)).toEqual([600]);
+    expect(lookedUp).toEqual([]);
     expect(branchRules['github:acme/tools']).toMatchObject({
       defaultBranch: 'main',
       protected: []
