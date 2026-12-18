@@ -10,7 +10,10 @@ import { runCicerone, type CiceroneRun } from './runCicerone.js';
 export const REPO = 'github:acme/tools';
 
 export type WorktreeGuides = Worktrees & {
-  run: (args: string[], opts?: { git?: string }) => Promise<CiceroneRun>;
+  run: (
+    args: string[],
+    opts?: { git?: string; scenario?: string; stdin?: string }
+  ) => Promise<CiceroneRun>;
   changeDir: (branch: string) => string;
   ownWorktree: (branch: string) => string;
   readChange: (dir: string) => Promise<ChangeSet>;
@@ -33,10 +36,11 @@ export async function worktreeGuides(): Promise<WorktreeGuides> {
     ...fixture,
     run: (args, opts = {}) =>
       runCicerone(args, {
-        scenario: 'worktree',
+        scenario: opts.scenario ?? 'worktree',
         vars: {},
         cwd: fixture.dest,
         home: fixture.home,
+        stdin: opts.stdin ?? '',
         ...(opts.git === undefined ? {} : { git: opts.git })
       }),
     changeDir: (branch) =>

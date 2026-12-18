@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { z } from 'zod';
 import { pickAdapter } from '../agent/pickAdapter.js';
@@ -33,14 +33,19 @@ import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
 import { gatherResolved, moveWorktree, resolveTarget, writeChange } from './gather.js';
 import type { Gathered } from './gather.js';
-import { carryNotes, reassignNotes, writeGuide } from './generate.js';
+import { carryNotes, writeGuide } from './generate.js';
 import { awaitReply, validateAndRepair } from './validateAndRepair.js';
+import { finishInPlace, IN_PLACE, writeInPlace } from './writeInPlace.js';
 
 type Planned = ReturnType<typeof planRefresh>;
 
 export async function run(argv: string[], emit: Emit): Promise<void> {
   const args = parseRefreshArgs(argv);
   const dir = await resolveGuideDir(args.guide);
+  if (!args.plan && existsSync(join(dir, IN_PLACE))) {
+    const lock = await lockChange(dirname(dir), LockHolder.REFRESH);
+    await finishInPlace(dir).finally(() => lock.release());
+  }
   const old = await readRequired(join(dir, 'guide.json'), Guide);
   const oldChange = await readRequired(join(dir, 'change.json'), ChangeSet);
   const { fragments } = await readRequired(join(dir, 'fragments.json'), FragmentSet);
@@ -73,7 +78,7 @@ export async function run(argv: string[], emit: Emit): Promise<void> {
     gatherResolved(into, { carried: ticket, fromHead: old.changeHead }, emit);
   if (resolved.resolved.headSha === old.changeHead) {
     if (isBaseSwitch(source, resolved.resolved.source)) {
-      await rebaseInPlace(old, await carry(resolved), args.noAgent, emit);
+      await rebaseInPlace(old, oldChange, await carry(resolved), args.noAgent, emit);
     }
     done(dir, old.changeHead);
     return;
@@ -204,6 +209,7 @@ async function rewrite(
 // The head is the guide's, so the guide is rewritten in its own directory and its notes stay there.
 async function rebaseInPlace(
   old: Guide,
+  from: ChangeSet,
   gathered: Gathered,
   noAgent: boolean,
   emit: Emit
@@ -251,10 +257,15 @@ async function rebaseInPlace(
     } catch (error) {
       throw reworded(error, changeSet.source);
     }
-    const into = { dir: gathered.guideDir, changeSet, ...written };
-    await reassignNotes(into);
-    await writeChange(gathered);
-    await writeGuide(into, emit);
+    emit({ kind: EventKind.PROGRESS, stage: Stage.WRITE, message: `writing ${gathered.guideDir}` });
+    await writeInPlace({
+      dir: gathered.guideDir,
+      from,
+      changeSet,
+      ticket,
+      guide: withCustomOrders(written.guide, old.customOrders),
+      fragments: written.fragments
+    });
   } finally {
     lock.release();
   }

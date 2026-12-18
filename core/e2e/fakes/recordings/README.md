@@ -552,3 +552,11 @@ Guides of the `feature/b` worktree of the worktrees fixture, with an uncommitted
 - `claude` start whose prompt has `base="stacked"` → `files/start-stacked.jsonl`: sections `b-export` (`src/b.ts` new 1) and `notes` (`src/notes.ts` new 1), covering B on A.
 - `claude` start whose prompt has `base="main"` → `files/start-main.jsonl`: `a-bump` (`src/a.ts` old 1 and new 1) before those two, covering B against main once origin's main holds local main's commit.
 - `claude` resume with a schema whose prompt has `base="main"` → `files/resume-main.jsonl`: the same draft, echoing the resumed session, for `refresh --base main` at an unchanged head.
+- `claude` fork → `files/fork-gone.jsonl`, exit 1: `ask-gone`'s `No conversation found` result, so `ask` on the guide meets a session that is gone.
+
+## worktree-shift
+
+The `worktree` fixture after A prepends five lines to `src/shared.ts` and B, rebased onto A, deletes the line they pushed down (`refreshWorktree.e2e.ts`), so B's deleted line is old line 6 against A and old line 1 against main.
+
+- `claude` start whose prompt has `base="stacked"` → `files/start-stacked.jsonl`: `shared-drop` (`src/shared.ts` old 6), `b-export` and `notes`.
+- `claude` resume with a schema whose prompt has `base="main"` → `files/resume-main.jsonl`: `a-bump`, `shared` (`src/shared.ts` old 1 and new 1-5), `b-export` and `notes`, for `refresh --base main`.

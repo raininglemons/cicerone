@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EventKind } from '../src/schema/Event.js';
@@ -104,6 +105,23 @@ describe('generate --worktree', () => {
         'feature/a is no longer under feature/b (gone, rebased away or now in main); review it against main'
     });
     expect(existsSync(fixture.changeDir('feature/b'))).toBe(false);
+  });
+
+  it('refuses to put another base on an existing guide at the same head, pointing at refresh', async () => {
+    const stacked = await generate('stacked:feature/a');
+    expectExit(stacked, 0);
+    const dir = guideDirOf(stacked);
+    const before = await readFile(join(dir, 'change.json'), 'utf8');
+
+    const run = await generate('main');
+
+    expectExit(run, 2);
+    expect(lastError(run)).toEqual({
+      code: 'usage',
+      message: `this worktree's guide at ${(await fixture.readChange(dir)).headSha.slice(0, 12)} is stacked on feature/a; switch it with cicerone refresh ${dir} --base main, or pass --force to write it again`
+    });
+    expect(await readFile(join(dir, 'change.json'), 'utf8')).toBe(before);
+    expect(run.calls).toEqual([]);
   });
 
   it('refuses a <target> beside --worktree', async () => {

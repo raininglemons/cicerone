@@ -33,27 +33,35 @@ function owner(spans: LineSpan[], { newChange, fragments }: CarryContext): strin
   return fragments.find(({ lineKeys }) => key && lineKeys.includes(key))?.sectionId ?? null;
 }
 
+function rebaseNote<T extends Note>(note: T, oldChange: ChangeSet, newChange: ChangeSet): T {
+  const lines = note.lines.flatMap((span) => rebaseSpan(span, oldChange, newChange) ?? []);
+  if (lines.length > 0 || note.lines.length === 0) {
+    return { ...note, lines };
+  }
+  const origin = note.origin ?? { headSha: oldChange.headSha, lines: note.lines };
+  return { ...note, lines, origin };
+}
+
 export function carryNote<T extends Note>(note: T, context: CarryContext): T | null {
   const { oldChange, newChange, sectionIds, fragments } = context;
   const exists = (id: string) =>
     sectionIds.includes(id) || fragments.some(({ sectionId }) => sectionId === id);
-  const lines = note.lines.flatMap((span) => rebaseSpan(span, oldChange, newChange) ?? []);
-  if (lines.length === 0) {
-    const origin =
-      note.origin ??
-      (note.lines.length === 0 ? null : { headSha: oldChange.headSha, lines: note.lines });
-    return exists(note.sectionId) ? { ...note, lines, origin } : null;
+  const moved = rebaseNote(note, oldChange, newChange);
+  if (moved.lines.length === 0) {
+    return exists(note.sectionId) ? moved : null;
   }
-  const sectionId = owner(lines, context) ?? note.sectionId;
-  return exists(sectionId) ? { ...note, sectionId, lines } : null;
+  const sectionId = owner(moved.lines, context) ?? note.sectionId;
+  return exists(sectionId) ? { ...moved, sectionId } : null;
 }
 
-// A guide written again at its own head keeps every note's lines; only the sections are new.
+// At its own head a guide keeps every note's lines, unless a new base renumbered the old side.
 export function reassignNote<T extends Note>(
-  note: T,
+  given: T,
   context: CarryContext & { before: Fragment[] }
 ): T {
-  const { newChange, sectionIds, fragments, before } = context;
+  const { oldChange, newChange, sectionIds, fragments, before } = context;
+  const note =
+    oldChange.baseSha === newChange.baseSha ? given : rebaseNote(given, oldChange, newChange);
   const exists = (id: string) =>
     sectionIds.includes(id) || fragments.some(({ sectionId }) => sectionId === id);
   const span = note.lines[0] ?? note.origin?.lines[0];
