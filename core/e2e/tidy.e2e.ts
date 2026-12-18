@@ -233,7 +233,14 @@ describe('cicerone tidy', () => {
     });
     const id = `local/github-raininglemons__cicerone/wt-${encodeURIComponent(HEAD_REF)}`;
     const copy = worktree(id);
-    await git(fixture.repoDir, ['worktree', 'add', '--quiet', '--detach', copy, vars.headSha]);
+    await git(fixture.repoDir, [
+      'worktree',
+      'add',
+      '--quiet',
+      '--detach',
+      copy,
+      vars.headSha ?? ''
+    ]);
 
     const refused = await cicerone(['tidy', wtGuide, '--json'], 'tidy');
     expectExit(refused, 2);
