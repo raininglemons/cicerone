@@ -6,7 +6,7 @@ use crate::process::{Answer, Cicerone, Job};
 use crate::schema::FeedbackReport;
 use crate::submit::not_started;
 
-/// Copy feedback's `cicerone feedback`, which waits, as a post does, for `drafts.json` to be written.
+/// The core reads the drafts from `drafts.json`, so a copy waits in `Saving` until they are written.
 #[derive(Default)]
 pub enum Copying {
     #[default]
@@ -17,7 +17,6 @@ pub enum Copying {
 }
 
 impl Copying {
-    /// `--record` lets the Home row say when feedback was last copied.
     pub fn start(guide_dir: &Path, order: &str, cicerone: &Cicerone, waker: &Waker) -> Copying {
         let guide = guide_dir.to_string_lossy();
         let args = ["feedback", &guide, "--json", "--record", "--order", order];

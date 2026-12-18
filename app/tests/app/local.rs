@@ -2,14 +2,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use cicerone_app::guide::Source;
 use serde_json::{Value, json};
 
 use crate::home::wait_for_rows;
 use crate::support::{
-    HomeFixture, Rt, derived_scenario, element_in, every_text, home_fixture, is_disabled, is_shown,
-    rect, row_action, row_detail, row_ids, row_key, row_state, row_state_is, settle, tap,
-    tap_action, text, texts, wait_for, wait_shown, with_state,
+    HomeFixture, Rt, derived_scenario, element_in, every_text, holds, home_fixture, is_disabled,
+    is_shown, press_cmd, rect, row_action, row_detail, row_ids, row_key, row_state, row_state_is,
+    settle, tap, tap_action, tap_now, text, texts, wait_for, wait_shown, with_state,
 };
+use cicerone_app::home::RowId;
+use rune::Key;
 
 const B: &str = "local/github-acme__tools/wt-feature%2Fb";
 const C: &str = "local/github-acme__tools/wt-feature%2Fc";
@@ -131,16 +134,25 @@ fn local_worktrees_shows_only_once_a_clone_is_named() {
         text(&rt, &format!("{}/uncommitted", row_key(C))),
         "uncommitted · 2 files"
     );
+    let at = text(&rt, &format!("{}/where", row_key(B)));
+    assert!(at.ends_with("/clone/wt/b · 1 commit"), "{at:?}");
 }
 
 #[test]
 fn generate_reviews_a_stacked_branch_on_its_parent_and_the_menu_against_main() {
     let local = local_home("generate_reviews_a_stacked_branch_on_its_parent");
-    let mut rt = local.home.launch_logged(cicerone_app::guide::Source::Home);
+    let mut rt = local.home.launch_logged(Source::Home);
     open_local(&mut rt);
 
     tap(&mut rt, &format!("{}/base-chevron", row_key(C)));
     wait_shown(&mut rt, "base-main");
+    let shown = every_text(&rt);
+    for words in [
+        "Only this branch’s work: 0 commits + uncommitted changes, on top of feature/a",
+        "Includes feature/a’s 2 commits, as one change",
+    ] {
+        assert!(shown.iter().any(|t| t == words), "{words:?} in {shown:?}");
+    }
     tap(&mut rt, "base-main");
     tap_action(&mut rt, B);
     wait_for(&mut rt, "both generations", |_| {
@@ -167,7 +179,7 @@ fn generate_reviews_a_stacked_branch_on_its_parent_and_the_menu_against_main() {
 }
 
 fn open_b(local: &Local) -> Rt {
-    let mut rt = local.home.launch_logged(cicerone_app::guide::Source::Home);
+    let mut rt = local.home.launch_logged(Source::Home);
     open_local(&mut rt);
     tap_action(&mut rt, B);
     wait_for(&mut rt, "B's guide", |rt| {
@@ -181,7 +193,15 @@ fn open_b(local: &Local) -> Rt {
 #[test]
 fn a_worktree_guide_says_its_base_and_copies_feedback_for_the_agent() {
     let local = local_home("a_worktree_guide_says_its_base_and_copies_feedback");
-    let mut rt = open_b(&local);
+    let rt = open_b(&local);
+    let guide_dir = with_state_of(rt, |s| s.review().guide_dir.clone());
+    let path = guide_dir.join("guide.json");
+    let mut guide: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    guide["order"]["custom"] = json!([{ "id": "o-risk", "sections": ["notes", "b-export"] }]);
+    fs::write(&path, guide.to_string()).unwrap();
+    let source = Source::Path(guide_dir.parent().unwrap().to_owned());
+    let mut rt = local.home.launch_logged(source);
+    wait_shown(&mut rt, "base-line");
 
     let base = texts(&rt, "base-line/base");
     let said = "Reviewing feature/b on feature/a · 1 commit + uncommitted changes".to_owned();
@@ -201,6 +221,8 @@ fn a_worktree_guide_says_its_base_and_copies_feedback_for_the_agent() {
     assert!(is_disabled(&rt, "copy"));
     tap(&mut rt, "cancel");
 
+    tap(&mut rt, "order-select-trigger");
+    tap(&mut rt, "order-custom-o-risk");
     rt.update(|s, _| s.review_mut().drafts.set_review(None, "Rename notes."));
     settle(&mut rt);
     assert!(!is_disabled(&rt, "copy-feedback"));
@@ -217,10 +239,6 @@ fn a_worktree_guide_says_its_base_and_copies_feedback_for_the_agent() {
         .map(|w| w.content().text())
         .unwrap();
     assert!(copied.contains("Rename notes."), "{copied:?}");
-    let guide_dir = with_state(&mut rt, |s| s.review().guide_dir.clone());
-    let order = with_state(&mut rt, |s| {
-        cicerone_app::orders::id(&s.review().guide, &s.review().order)
-    });
     let feedback = local.home.cicerone_runs("feedback");
     let expected: Vec<String> = [
         "feedback",
@@ -228,7 +246,7 @@ fn a_worktree_guide_says_its_base_and_copies_feedback_for_the_agent() {
         "--json",
         "--record",
         "--order",
-        &order,
+        "o-risk",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -259,7 +277,7 @@ fn a_moved_stack_offers_review_against_main() {
     local.git(&["push", "-q", "origin", "feature/a:main"]);
     local.git(&["fetch", "-q", "origin"]);
 
-    rt = local.home.launch_logged(cicerone_app::guide::Source::Home);
+    rt = local.home.launch_logged(Source::Home);
     open_local(&mut rt);
     wait_for(&mut rt, "the stack to move", |rt| {
         row_state_is(rt, B, "Its stack moved")
@@ -287,4 +305,119 @@ fn a_moved_stack_offers_review_against_main() {
     let refresh = &to_main()[0];
     let tail = ["--base", "main"].map(str::to_owned);
     assert!(refresh.windows(2).any(|w| w == tail), "{refresh:?}");
+}
+
+fn with_state_of<T>(mut rt: Rt, f: impl FnOnce(&mut cicerone_app::state::State) -> T) -> T {
+    with_state(&mut rt, f)
+}
+
+/// B's guide, reopened with the summary drafted, through a `cicerone` whose `shell` runs first.
+fn drafted_b(local: &Local, shell: &str) -> Rt {
+    let guide_dir = with_state_of(open_b(local), |s| s.review().guide_dir.clone());
+    let source = Source::Path(guide_dir.parent().unwrap().to_owned());
+    let mut rt = local.home.launch_logged_with(source, shell);
+    wait_shown(&mut rt, "base-line");
+    rt.update(|s, _| s.review_mut().drafts.set_review(None, "Rename notes."));
+    settle(&mut rt);
+    tap(&mut rt, "copy-feedback");
+    wait_shown(&mut rt, "copy");
+    rt
+}
+
+fn clipboard(rt: &Rt) -> Option<String> {
+    rt.copy_request
+        .as_ref()
+        .map(|w| w.content().text().to_owned())
+}
+
+#[test]
+fn leaving_the_reader_waits_for_a_copy_to_finish() {
+    let local = local_home("leaving_the_reader_waits_for_a_copy_to_finish");
+    let mut rt = drafted_b(&local, "");
+
+    tap_now(&mut rt, "copy");
+    press_cmd(&mut rt, Key::Command('['));
+    assert!(is_shown(&rt, "base-line"), "the reader stays while copying");
+    press_cmd(&mut rt, Key::Command(','));
+    assert!(!is_shown(&rt, "settings"), "so does Settings");
+    wait_for(&mut rt, "the markdown on the clipboard", |rt| {
+        clipboard(rt).is_some()
+    });
+
+    assert!(clipboard(&rt).unwrap().contains("Rename notes."));
+    assert!(every_text(&rt).iter().any(|t| t == "Copied the summary"));
+}
+
+#[test]
+fn a_failed_copy_says_why_and_copy_works_again() {
+    let local = local_home("a_failed_copy_says_why_and_copy_works_again");
+    let fail = r#"[ "$1" = feedback ] && { echo 'the disk is full' >&2; exit 1; }"#;
+    let mut rt = drafted_b(&local, fail);
+
+    tap(&mut rt, "copy");
+    wait_shown(&mut rt, "copy-error");
+
+    assert!(holds(&text(&rt, "copy-error"), "the disk is full"));
+    assert!(clipboard(&rt).is_none(), "nothing is copied");
+    assert!(!is_disabled(&rt, "copy"), "Copy can be pressed again");
+}
+
+const STACK_MOVED: &str = r#"case "$1 $*" in refresh*--plan*) ;; refresh*) echo '{"kind":"error","code":"stack-moved","message":"feature/a moved"}'; exit 11 ;; esac"#;
+
+#[test]
+fn a_refresh_that_finds_the_stack_moved_offers_review_against_main() {
+    let local = local_home("a_refresh_that_finds_the_stack_moved");
+    let guide_dir = with_state_of(open_b(&local), |s| s.review().guide_dir.clone());
+    fs::write(
+        local.dest.join("wt/b/src/notes.ts"),
+        "export const notes = 2;\n",
+    )
+    .unwrap();
+    let source = Source::Path(guide_dir.parent().unwrap().to_owned());
+    let mut rt = local.home.launch_logged_with(source, STACK_MOVED);
+
+    wait_shown(&mut rt, "new-head/update-guide");
+    tap(&mut rt, "new-head/update-guide");
+    wait_shown(&mut rt, "new-head/against-main");
+    let moved = with_state(&mut rt, |s| {
+        s.home
+            .row(&RowId(B.to_owned()))
+            .and_then(|r| r.local.as_ref().map(|l| l.stack_moved))
+    });
+    assert_eq!(
+        moved,
+        Some(false),
+        "only the refresh's exit says the stack moved"
+    );
+
+    tap(&mut rt, "all-prs");
+    wait_shown(&mut rt, "tab-local");
+    tap(&mut rt, "tab-local");
+    wait_for(&mut rt, "B's row", |rt| {
+        row_state_is(rt, B, "Its stack moved")
+    });
+    assert_eq!(row_action(&rt, B), "Review against main");
+}
+
+#[test]
+fn try_again_repeats_the_failed_runs_base() {
+    let local = local_home("try_again_repeats_the_failed_runs_base");
+    let fail = r#"[ "$1" = generate ] && { echo '{"kind":"error","code":"agent","message":"no valid guide"}'; exit 4; }"#;
+    let mut rt = local.home.launch_logged_with(Source::Home, fail);
+    open_local(&mut rt);
+
+    tap(&mut rt, &format!("{}/base-chevron", row_key(C)));
+    wait_shown(&mut rt, "base-main");
+    tap(&mut rt, "base-main");
+    wait_for(&mut rt, "the failure", |rt| {
+        row_action(rt, C) == "Try again"
+    });
+    tap_action(&mut rt, C);
+    wait_for(&mut rt, "the retry", |_| {
+        local.home.cicerone_runs("generate").len() == 2
+    });
+
+    let runs = local.home.cicerone_runs("generate");
+    let base = ["--base", "main"].map(str::to_owned);
+    assert!(runs[1].windows(2).any(|w| w == base), "{runs:?}");
 }

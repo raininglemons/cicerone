@@ -406,7 +406,7 @@ impl State {
             Instant::now(),
         );
         let guide_dir = row.guide.as_ref().map(|g| PathBuf::from(g.dir.as_str()));
-        let target = row_target(row);
+        let mut target = row_target(row);
         let title = row.title.clone();
         let act = action(&state);
         let kind = match act {
@@ -440,8 +440,12 @@ impl State {
                 },
                 None => return,
             },
+            // A retry repeats the failed run, base and all, whatever the row would pick now.
             Action::TryAgain => match self.runs.get(id) {
-                Some(run) => run.kind.clone(),
+                Some(run) => {
+                    target = Some(run.target.clone());
+                    run.kind.clone()
+                }
                 None => RunKind::Generate { force: false },
             },
         };
@@ -1070,6 +1074,10 @@ impl State {
         refused || self.pending_plan().is_some()
     }
 
+    pub fn is_copying(&self) -> bool {
+        matches!(&self.phase, Phase::Ready(r) if r.feedback.as_ref().is_some_and(|d| d.copying.is_live()))
+    }
+
     pub fn is_posting(&self) -> bool {
         matches!(&self.phase, Phase::Ready(r) if r.dialog.as_ref().is_some_and(|d| d.posting.is_live()))
     }
@@ -1116,8 +1124,14 @@ impl State {
         if let Err(why) = review.drafts.flush(FLUSH_WAIT) {
             review.notice = Some(format!("Draft comments not saved: {why}"));
         }
-        let (id, target) = (review.row(), review.target());
+        let (id, mut target) = (review.row(), review.target());
         let title = review.guide.change.title.clone();
+        let listed = self.home.row(&id).and_then(row_target);
+        if let (Target::Worktree { path, .. }, Some(Target::Worktree { path: now, .. })) =
+            (&mut target, listed)
+        {
+            *path = now;
+        }
         self.runs.start(
             id,
             target,
@@ -1408,7 +1422,7 @@ impl State {
     }
 
     pub fn open_settings(&mut self, at: Option<Group>) {
-        if self.is_posting() || self.is_merging() {
+        if self.is_posting() || self.is_merging() || self.is_copying() {
             return;
         }
         self.settings.show(at, &self.cicerone, &self.waker);

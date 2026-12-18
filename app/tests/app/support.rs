@@ -218,11 +218,16 @@ impl HomeFixture {
 
     /// As `launch_with`, through a `cicerone` that first logs its argv, for `cicerone_calls`.
     pub fn launch_logged(&self, source: Source) -> Rt {
+        self.launch_logged_with(source, "")
+    }
+
+    /// `launch_logged`, with `shell` run after the log line, before the real `cicerone`, to fake an answer.
+    pub fn launch_logged_with(&self, source: Source, shell: &str) -> Rt {
         let dir = self.home.parent().unwrap();
         let script = dir.join("cicerone-logged");
         let log = dir.join("cicerone-calls.tsv");
         let body = format!(
-            "#!/bin/sh\nline=''\nfor a in \"$@\"; do line=\"$line$a\t\"; done\nprintf '%s\\n' \"$line\" >> '{}'\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nline=''\nfor a in \"$@\"; do line=\"$line$a\t\"; done\nprintf '%s\\n' \"$line\" >> '{}'\n{shell}\nexec '{}' \"$@\"\n",
             log.display(),
             home_written().cicerone.display()
         );

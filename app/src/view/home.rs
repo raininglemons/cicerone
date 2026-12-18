@@ -150,15 +150,12 @@ fn base_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
     };
     let parent_branch = parent.branch.as_str();
     let stacked = matches!(base, WorktreeBase::Stacked { .. });
-    let own = if local.uncommitted_files > 0 {
-        "Only this branch’s work and its uncommitted changes"
-    } else {
-        "Only this branch’s work"
-    };
-    let commits = match parent.main_commits {
-        1 => "1 commit".to_owned(),
-        n => format!("{n} commits"),
-    };
+    let stacked_commits = local.commits.as_ref().and_then(|c| c.stacked).unwrap_or(0);
+    let mut own = count_commits(stacked_commits);
+    if local.uncommitted_files > 0 {
+        own.push_str(" + uncommitted changes");
+    }
+    let commits = count_commits(parent.main_commits);
     let (on, against) = (id.clone(), id);
     let parent_owned = parent_branch.to_owned();
     let main_ref = local.default_ref.to_string();
@@ -168,7 +165,9 @@ fn base_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
         .min_width(420.0)
         .item(
             MenuItem::new(format!("Review on {parent_branch} (stacked)"))
-                .description(format!("{own}, on top of {parent_branch}"))
+                .description(format!(
+                    "Only this branch’s work: {own}, on top of {parent_branch}"
+                ))
                 .checked(stacked)
                 .key("base-stacked")
                 .on_select(move |s: &mut State| {
@@ -1064,6 +1063,13 @@ fn title(row: &HomeRow) -> String {
     format!("{at} {}{ended}", row.title)
 }
 
+fn count_commits(n: i64) -> String {
+    match n {
+        1 => "1 commit".to_owned(),
+        n => format!("{n} commits"),
+    }
+}
+
 fn local_meta(row_data: &HomeRow, k: &Kit) -> Option<El> {
     let ChangeSource::Worktree { base, path, .. } = &row_data.source else {
         return None;
@@ -1100,11 +1106,18 @@ fn local_meta(row_data: &HomeRow, k: &Kit) -> Option<El> {
             small(format!("uncommitted · {n} {noun}"), k.c.warning.fg).key("uncommitted")
         });
     let at = local.map_or(path.as_str(), |l| l.path.as_str());
-    let lead = format!(
+    let mut lead = format!(
         "{} · {}",
         host::repo_label(&row_data.source),
         tilde_path(at)
     );
+    let commits = local.and_then(|l| l.commits.as_ref()).map(|c| match base {
+        WorktreeBase::Stacked { .. } => c.stacked.unwrap_or(0),
+        WorktreeBase::Main { .. } => c.main,
+    });
+    if let Some(n) = commits {
+        lead.push_str(&format!(" · {}", count_commits(n)));
+    }
     Some(
         row()
             .w_full()
