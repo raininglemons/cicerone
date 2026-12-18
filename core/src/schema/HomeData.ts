@@ -83,7 +83,8 @@ export const LocalWorktree = z.strictObject({
     .nullable(),
   defaultRef: z.string().min(1),
   stackMoved: z.boolean(),
-  problem: z.string().nullable()
+  problem: z.string().nullable(),
+  guide: GuideSummary.nullable().default(null)
 });
 export type LocalWorktree = z.infer<typeof LocalWorktree>;
 

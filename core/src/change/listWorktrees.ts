@@ -158,7 +158,8 @@ async function listClone(
             commits,
             defaultRef,
             stackMoved: isMoved,
-            problem: typeof entry.snapshot === 'string' ? entry.snapshot : null
+            problem: typeof entry.snapshot === 'string' ? entry.snapshot : null,
+            guide: null
           }
         };
       })

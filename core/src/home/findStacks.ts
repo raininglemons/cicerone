@@ -28,7 +28,8 @@ export function findStacks<R extends Layerable>(rows: R[]): { stacks: Stack[]; r
     }
     const worktree = joinedTo.get(row.id);
     if (worktree) {
-      out.push({ ...row, local: worktree.local, lists: union(row.lists, worktree.lists) });
+      const local = worktree.local && { ...worktree.local, guide: worktree.guide };
+      out.push({ ...row, local, lists: union(row.lists, worktree.lists) });
     } else if (row.lists.length > 0 || row.guide !== null || forest.inStack.has(row.id)) {
       out.push(row);
     }
@@ -113,12 +114,16 @@ function forestOf(rows: Layerable[], joins: Map<string, string>): Forest {
   return { stacks: stacks.sort((a, b) => a.first - b.first).map(({ stack }) => stack), inStack };
 }
 
-// A branch is the head of at most one open PR from the repository itself, so the index is exact.
+// One branch can head several open PRs (a backport); the lowest number keeps the stack's id steady.
 function headsOf(rows: Layerable[]): Map<string, Layerable> {
   const heads = new Map<string, Layerable>();
   for (const row of rows) {
     if (isOwnPr(row) && row.branches) {
-      heads.set(at(row.source, row.branches.head), row);
+      const key = at(row.source, row.branches.head);
+      const seen = heads.get(key);
+      if (!seen || number(row) < number(seen)) {
+        heads.set(key, row);
+      }
     }
   }
   return heads;

@@ -1,0 +1,30 @@
+[
+  {
+    "author": {
+      "login": "raininglemons"
+    },
+    "isDraft": false,
+    "number": 24,
+    "repository": {
+      "name": "tools",
+      "nameWithOwner": "acme/tools"
+    },
+    "title": "Built on a fork branch name",
+    "updatedAt": "2026-12-14T09:00:00Z",
+    "url": "https://github.com/acme/tools/pull/24"
+  },
+  {
+    "author": {
+      "login": "raininglemons"
+    },
+    "isDraft": false,
+    "number": 25,
+    "repository": {
+      "name": "tools",
+      "nameWithOwner": "acme/tools"
+    },
+    "title": "Lone change with a worktree",
+    "updatedAt": "2026-12-15T09:00:00Z",
+    "url": "https://github.com/acme/tools/pull/25"
+  }
+]

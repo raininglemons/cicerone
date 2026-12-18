@@ -1,0 +1,18 @@
+{
+  "headSha": "2525252525252525252525252525252525252525",
+  "state": "open",
+  "merged": false,
+  "title": "Lone change with a worktree",
+  "author": "raininglemons",
+  "updatedAt": "2026-12-15T09:00:00Z",
+  "url": "https://github.com/acme/tools/pull/25",
+  "isDraft": false,
+  "files": 1,
+  "additions": 25,
+  "deletions": 1,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "main",
+  "headRef": "feature/e",
+  "headRepo": "acme/tools"
+}

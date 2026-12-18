@@ -75,7 +75,13 @@ impl Tab {
             Tab::Mine => HomeRowListsItem::Mine,
             Tab::Watched => HomeRowListsItem::Watched,
             Tab::Local => HomeRowListsItem::Local,
-            Tab::Guides => return row.guide.is_some(),
+            Tab::Guides => {
+                return row.guide.is_some()
+                    || row
+                        .local
+                        .as_ref()
+                        .is_some_and(|local| local.guide.is_some());
+            }
         };
         row.lists.contains(&list)
     }
@@ -583,6 +589,23 @@ mod tests {
         assert_eq!(ids(&home).len(), 6);
         assert_eq!(home.count(Tab::Guides), 4, "the count ignores the toggle");
         assert_eq!(home.hidden(), 0);
+    }
+
+    #[test]
+    fn all_guides_holds_a_pr_row_whose_joined_worktree_has_the_only_guide() {
+        let mut joined = pr(6, "open");
+        let worktree_guide = joined["guide"].take();
+        joined["local"] = json!({
+            "path": "/wt/b", "uncommittedFiles": 0, "parent": null, "commits": null,
+            "defaultRef": "origin/main", "stackMoved": false, "problem": null,
+            "guide": worktree_guide
+        });
+        let mut bare = pr(7, "open");
+        bare["guide"] = Value::Null;
+
+        let home = home_of(vec![joined, bare]);
+
+        assert_eq!(ids(&home), ["github/acme__tools/pr-6"]);
     }
 
     #[test]

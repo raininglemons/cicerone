@@ -3,7 +3,8 @@ import { CiceroneError } from '../../errors/CiceroneError.js';
 import type { ListedPr } from '../../home/joinRows.js';
 import { rowId } from '../../home/rowId.js';
 import type { GuideOnDisk } from '../../home/scanGuides.js';
-import { problemsIn, pullIn } from '../../home/pullIn.js';
+import { pullIn } from '../../home/pullIn.js';
+import type { OpenPulls } from '../../home/pullIn.js';
 import { azRefusal } from '../../runners/azRefusal.js';
 import { parseCliJson } from '../../runners/parseCliJson.js';
 import { AzFailed, azArgs, runAz, SIGNED_OUT_MESSAGE } from '../../runners/runAz.js';
@@ -17,6 +18,7 @@ import { HomeList, ListProblemCode, PrState } from '../../schema/HomeData.js';
 import type { HomeData, HomeRow, ListStatus } from '../../schema/HomeData.js';
 import { MergeMethod } from '../../schema/MergeMethod.js';
 import { parseRepoRef, RepoHost } from '../../schema/RepoRef.js';
+import type { RepoRef } from '../../schema/RepoRef.js';
 import type { Listed, PrSource } from '../Provider.js';
 import { askPull, AzPull, branchOf } from './askPull.js';
 import { readAzureCache, writeAzureCache } from './azureCache.js';
@@ -126,30 +128,35 @@ export async function listPulls({
     ))
   );
 
+  const openPulls = async ({ repo }: RepoRef, extra: string[]): Promise<OpenPulls> => {
+    const names = namesOf(repo);
+    const filter = ['--project', names.project, '--repository', names.repo, '--status', 'active'];
+    const result = await askList(
+      names.org,
+      [...filter, ...extra],
+      `${names.project}/${names.repo}`
+    );
+    if ('problem' in result) {
+      return result;
+    }
+    const open = result.pulls.flatMap((pull) => {
+      const source = sourceOf(pull, names.org);
+      if (source === null) {
+        return [];
+      }
+      mergeShas.set(rowId(source), pull.lastMergeCommit?.commitId ?? null);
+      return [rowOf(pull, source, [], cachedById.get(rowId(source)))];
+    });
+    return { rows: open, defaultBranch: usualBase(open) };
+  };
   const pulled = await pullIn({
     rows: [...kept, ...rows],
     cache,
     watched: watchedRefs,
     local,
     now,
-    list: async ({ repo }) => {
-      const names = namesOf(repo);
-      const filter = ['--project', names.project, '--repository', names.repo, '--status', 'active'];
-      const result = await askList(names.org, filter, `${names.project}/${names.repo}`);
-      if ('problem' in result) {
-        return result;
-      }
-      return {
-        rows: result.pulls.flatMap((pull) => {
-          const source = sourceOf(pull, names.org);
-          if (source === null) {
-            return [];
-          }
-          mergeShas.set(rowId(source), pull.lastMergeCommit?.commitId ?? null);
-          return [rowOf(pull, source, [], cachedById.get(rowId(source)))];
-        })
-      };
-    },
+    list: (ref) => openPulls(ref, []),
+    lookUp: (ref, head) => openPulls(ref, ['--source-branch', head]),
     detail: async (row) => row
   });
   rows.push(...pulled.rows);
@@ -165,14 +172,12 @@ export async function listPulls({
     const failed = fetches.flatMap((fetch) =>
       fetch.list === list && 'problem' in fetch.result ? [fetch.result.problem] : []
     );
-    const problems = [...failed, ...problemsIn(pulled, [...kept, ...rows], list)];
-    const [first] = problems;
+    const [first] = failed;
     if (!first) {
       return { fetchedAt: now, problem: null };
     }
-    const message = [...new Set(problems.map((problem) => problem.message))].join('; ');
-    const fetchedAt = failed.length > 0 ? cache.lists[list].fetchedAt : now;
-    return { fetchedAt, problem: { code: first.code, message } };
+    const message = [...new Set(failed.map((problem) => problem.message))].join('; ');
+    return { fetchedAt: cache.lists[list].fetchedAt, problem: { code: first.code, message } };
   };
   return {
     rows: [...kept, ...checked.rows],
@@ -308,6 +313,17 @@ function sourceOf(pull: AzPull, org: string): PrSource | null {
     number,
     url: pullUrl({ repo, number })
   };
+}
+
+// az's list names no default branch; the base most open pull requests target stands in for it.
+function usualBase(rows: ListedPr[]): string | null {
+  const counts = new Map<string, number>();
+  for (const { branches } of rows) {
+    if (branches) {
+      counts.set(branches.base, (counts.get(branches.base) ?? 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
 }
 
 function repoOf(repository: AzPull['repository'], org: string): string | null {

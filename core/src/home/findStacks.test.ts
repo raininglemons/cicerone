@@ -41,7 +41,8 @@ const local = (parent: string | null): LocalWorktree => ({
   commits: null,
   defaultRef: 'origin/main',
   stackMoved: false,
-  problem: null
+  problem: null,
+  guide: null
 });
 
 const worktree = (branch: string, parent: string | null = null): Layerable => ({
@@ -187,10 +188,10 @@ describe('findStacks', () => {
     expect(rows.map(id)).toEqual([guided.id, visible.id, pulled.id]);
   });
 
-  it("joins a worktree to its PR inside a stack, as the PR's row with the worktree's lists", () => {
+  it("joins a worktree to its PR inside a stack, as the PR's row with the worktree's lists and guide", () => {
     const parent = pr(800, 'main', 'feature/a', [HomeList.REVIEW_REQUESTED]);
     const child = pr(801, 'feature/a', 'feature/b');
-    const onChild = worktree('feature/b');
+    const onChild = { ...worktree('feature/b'), guide: GUIDE };
 
     const { stacks, rows } = findStacks([parent, child, onChild]);
 
@@ -204,7 +205,34 @@ describe('findStacks', () => {
       }
     ]);
     expect(rows.map(id)).toEqual([parent.id, child.id]);
-    expect(rows[1]).toMatchObject({ lists: [HomeList.LOCAL], local: onChild.local });
+    expect(rows[1]).toMatchObject({
+      lists: [HomeList.LOCAL],
+      local: { ...onChild.local, guide: GUIDE },
+      guide: null
+    });
+  });
+
+  it('stacks on the lowest-numbered PR when one branch heads several, whatever the row order', () => {
+    const backport = pr(1101, 'release/x', 'feature/a');
+    const original = pr(1100, 'main', 'feature/a');
+    const child = pr(1102, 'feature/a', 'feature/b', [HomeList.REVIEW_REQUESTED]);
+
+    for (const rows of [
+      [backport, original, child],
+      [child, original, backport]
+    ]) {
+      expect(findStacks(rows).stacks.map(({ id }) => id)).toEqual([`stack/${original.id}`]);
+    }
+  });
+
+  it('leaves PRs based on each other in a cycle as ordinary rows: the cycle has no root', () => {
+    const one = pr(1200, 'feature/y', 'feature/x', [HomeList.MINE]);
+    const two = pr(1201, 'feature/x', 'feature/y', [HomeList.MINE]);
+
+    const { stacks, rows } = findStacks([one, two]);
+
+    expect(stacks).toEqual([]);
+    expect(rows).toEqual([one, two]);
   });
 
   it('keeps a worktree and its PR as two rows when they are in no stack', () => {

@@ -28,11 +28,28 @@
   {
     "argv": [
       "api",
-      "repos/acme/tools/pulls?state=open&per_page=100",
+      "repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1",
       "--jq",
-      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
     ],
     "stdoutFile": "open-acme-tools.jsonl"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls?state=open&head=acme:feature%2Fa",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
+    ],
+    "stdoutFile": "head-feature-a.jsonl"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls?state=open&head=acme:feature%2Fx",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
+    ]
   },
   {
     "argv": [
@@ -96,6 +113,15 @@
       "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
     ],
     "stdoutFile": "pull-acme-tools-25.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/26",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stdoutFile": "pull-acme-tools-26.json"
   },
   {
     "argv": ["api", "graphql", "--input", "-"],

@@ -15,7 +15,7 @@ import type { ListedPr } from '../../home/joinRows.js';
 import { queueGh } from './queueGh.js';
 import { rowId } from '../../home/rowId.js';
 import type { GuideOnDisk } from '../../home/scanGuides.js';
-import { problemsIn, pullIn } from '../../home/pullIn.js';
+import { pullIn } from '../../home/pullIn.js';
 import type { OpenPulls } from '../../home/pullIn.js';
 import type { Listed } from '../Provider.js';
 
@@ -30,7 +30,9 @@ const WATCHED_JQ =
 const DETAIL_JQ =
   '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}';
 const OPEN_JQ =
-  '.[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}';
+  '.[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}';
+const PAGE = 100;
+const PAGES = 3;
 
 const GhListEntry = z.object({
   number: z.int().positive(),
@@ -47,7 +49,7 @@ const GhBranches = z.object({
   headRef: z.string().min(1),
   headRepo: z.string().min(1).nullable()
 });
-const GhOpenEntry = GhListEntry.extend(GhBranches.shape);
+const GhOpenEntry = GhListEntry.extend({ ...GhBranches.shape, defaultBranch: z.string().min(1) });
 
 const GhSearchEntry = z.object({
   number: z.int().positive(),
@@ -130,6 +132,10 @@ export async function listPulls({
     local,
     now,
     list: openPulls,
+    lookUp: (ref, head) => {
+      const owner = ref.repo.split('/')[0] ?? '';
+      return openPage(ref, `head=${owner}:${encodeURIComponent(head)}`);
+    },
     detail: (row) => withDetail(row, cachedById.get(row.id))
   });
 
@@ -137,14 +143,12 @@ export async function listPulls({
     const failed = fetches.flatMap((fetch) =>
       fetch.list === list && 'problem' in fetch.result ? [fetch.result.problem] : []
     );
-    const problems = [...failed, ...problemsIn(pulled, rows, list)];
-    const [first] = problems;
+    const [first] = failed;
     if (!first) {
       return { fetchedAt: now, problem: null };
     }
-    const message = [...new Set(problems.map((problem) => problem.message))].join('; ');
-    const fetchedAt = failed.length > 0 ? cache.lists[list].fetchedAt : now;
-    return { fetchedAt, problem: { code: first.code, message } };
+    const message = [...new Set(failed.map((problem) => problem.message))].join('; ');
+    return { fetchedAt: cache.lists[list].fetchedAt, problem: { code: first.code, message } };
   };
   const lists: Lists = {
     [HomeList.REVIEW_REQUESTED]: status(HomeList.REVIEW_REQUESTED),
@@ -215,10 +219,28 @@ async function pulls(ref: RepoRef): Promise<ListResult> {
   return { listings: entries.filter((entry) => entry !== null).map((entry) => ({ ref, entry })) };
 }
 
+// Sorted newest first, so the children of a visible PR come before old PRs; parents are looked up.
 async function openPulls(ref: RepoRef): Promise<OpenPulls> {
+  const rows: ListedPr[] = [];
+  let defaultBranch: string | null = null;
+  for (let page = 1; page <= PAGES; page += 1) {
+    const answer = await openPage(ref, `sort=updated&direction=desc&per_page=${PAGE}&page=${page}`);
+    if ('problem' in answer) {
+      return answer;
+    }
+    rows.push(...answer.rows);
+    defaultBranch ??= answer.defaultBranch;
+    if (answer.rows.length < PAGE) {
+      break;
+    }
+  }
+  return { rows, defaultBranch };
+}
+
+async function openPage(ref: RepoRef, query: string): Promise<OpenPulls> {
   const result = await queueGh([
     'api',
-    `repos/${ref.repo}/pulls?state=open&per_page=100`,
+    `repos/${ref.repo}/pulls?state=open&${query}`,
     '--jq',
     OPEN_JQ
   ]);
@@ -229,13 +251,13 @@ async function openPulls(ref: RepoRef): Promise<OpenPulls> {
   if (entries.some((entry) => entry === null)) {
     return { problem: unreadable(ref.repo) };
   }
+  const read = entries.filter((entry) => entry !== null);
   return {
-    rows: entries
-      .filter((entry) => entry !== null)
-      .map(({ baseRef, headRef, headRepo, ...entry }) => ({
-        ...listedRow({ ref, entry }, undefined),
-        branches: branchesOf({ baseRef, headRef, headRepo })
-      }))
+    defaultBranch: read[0]?.defaultBranch ?? null,
+    rows: read.map((entry) => ({
+      ...listedRow({ ref, entry }, undefined),
+      branches: branchesOf(entry)
+    }))
   };
 }
 
@@ -281,7 +303,16 @@ async function withDetail(base: ListedPr, cached: HomeRow | undefined): Promise<
   if (detail === NOT_FOUND) {
     return { ...base, state: PrState.UNKNOWN };
   }
-  return detail ? { ...base, ...detail } : cached ? cached : base;
+  if (detail) {
+    return { ...base, ...detail };
+  }
+  if (!cached) {
+    return base;
+  }
+  // Only the detail's own fields come from the cache: its lists may be ones the PR has since left.
+  const { headSha, files, additions, deletions, autoMerge, closedAt } = cached;
+  const branches = base.branches ?? cached.branches;
+  return { ...base, headSha, files, additions, deletions, autoMerge, closedAt, branches };
 }
 
 async function unlistedRow(

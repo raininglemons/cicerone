@@ -313,7 +313,7 @@ Every detail call in `home`, `home/*`, `prs-lists`, `prs-lists/*`, `prs-watched-
 
 ## Stacks: the open-PR list (shared)
 
-Every scenario that runs `prs` against `prs-lists`'s searches also answers `gh api repos/<o>/<r>/pulls?state=open&per_page=100 …` for `acme/widgets` and `acme/tools`, the repositories with a listed PR that isn't watched, and for `raininglemons/cicerone` and `acme/gone`, for a test that unwatches them, with no output: no open PR to pull in. The `*-signed-out` and `prs-checks-garbled` scenarios answer them signed out through their `gh api … --jq …` entry.
+Every scenario that runs `prs` against `prs-lists`'s searches also answers the open-PR list's first page, `gh api repos/<o>/<r>/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1 …`, for `acme/widgets` and `acme/tools`, the repositories with a listed PR that isn't watched, and for `raininglemons/cicerone` and `acme/gone`, for a test that unwatches them, with no output: no open PR to pull in. The `*-signed-out` and `prs-checks-garbled` scenarios answer them signed out through their `gh api … --jq …` entry.
 
 ## prs-stacks
 
@@ -321,15 +321,20 @@ Every scenario that runs `prs` against `prs-lists`'s searches also answers `gh a
 
 - `gh search prs --review-requested=@me …` → #21 `feature/b` on `feature/a`.
 - `gh search prs --author=@me …` → #24 `feature/y` on `feature/x`, and #25 `feature/e` on `main`.
-- `gh api repos/acme/tools/pulls?state=open&per_page=100 …` → `files/open-acme-tools.jsonl`: those three, #20 `feature/a` on `main` (so #21 is stacked on it), #22 `feature/q` on `main` (in no stack), and #23 from the fork `octo/tools`'s `feature/x` (so #24 has no parent).
-- `gh api repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=50 …` → `files/pulls-acme-tools.jsonl`: the same six, for the test that watches `acme/tools`.
-- `gh api repos/acme/tools/pulls/<n>` for #20–#25 → `files/pull-acme-tools-<n>.json`.
+- The open-PR list's page 1 → `files/open-acme-tools.jsonl`, each with `defaultBranch` `main`: those three, #26 `feature/z` on `feature/b` (a child of #21), #22 `feature/q` on `main` (in no stack), and #23 from the fork `octo/tools`'s `feature/x` (so #24 has no parent). It leaves out #20, as a busy repository's list leaves out its oldest PRs.
+- `gh api repos/acme/tools/pulls?state=open&head=acme:feature%2Fa …` → `files/head-feature-a.jsonl`: #20 `feature/a` on `main`, the parent of #21; `head=acme:feature%2Fx` → nothing, since only the fork has that branch.
+- `gh api repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=50 …` → `files/pulls-acme-tools.jsonl`: #20–#26, for the test that watches `acme/tools`.
+- `gh api repos/acme/tools/pulls/<n>` for #20–#26 → `files/pull-acme-tools-<n>.json`.
 - `gh api graphql --input -` → `files/checks.json`: no PR, so each row keeps its cached checks.
 - The branches match the worktrees fixture (`fixtures/worktrees`): `feature/a` and `feature/b` join #20 and #21, `feature/c` (on `feature/a`) stacks on #20, and `feature/e` stays apart from #25.
 
 ## prs-stacks/rate-limited
 
-- `prs-stacks`, with the open-PR list exiting 1 with gh's `HTTP 403: API rate limit exceeded` stderr: Review requested and Mine, which show `acme/tools`, are `rate-limited`; nothing is pulled in.
+- `prs-stacks`, with the open-PR list exiting 1 with gh's `HTTP 403: API rate limit exceeded` stderr: one line on stderr, no list's status touched, and the PRs pulled in before kept.
+
+## prs-stacks/detail-failed
+
+- `prs-stacks` without the watched listing, and with #20's detail call exiting 1 with `gh: Bad Gateway (HTTP 502)`: the pulled-in #20 keeps the lookup's branches and no list, whatever the cache held.
 
 ## merge-\* (shared)
 

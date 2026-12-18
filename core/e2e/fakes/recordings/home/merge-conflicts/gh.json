@@ -62,9 +62,9 @@
   {
     "argv": [
       "api",
-      "repos/raininglemons/cicerone/pulls?state=open&per_page=100",
+      "repos/raininglemons/cicerone/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1",
       "--jq",
-      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
     ],
     "stderr": "",
     "exitCode": 0
@@ -72,9 +72,9 @@
   {
     "argv": [
       "api",
-      "repos/acme/gone/pulls?state=open&per_page=100",
+      "repos/acme/gone/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1",
       "--jq",
-      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
     ],
     "stderr": "",
     "exitCode": 0
@@ -82,9 +82,9 @@
   {
     "argv": [
       "api",
-      "repos/acme/widgets/pulls?state=open&per_page=100",
+      "repos/acme/widgets/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1",
       "--jq",
-      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
     ],
     "stderr": "",
     "exitCode": 0
@@ -92,9 +92,9 @@
   {
     "argv": [
       "api",
-      "repos/acme/tools/pulls?state=open&per_page=100",
+      "repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1",
       "--jq",
-      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
     ],
     "stderr": "",
     "exitCode": 0

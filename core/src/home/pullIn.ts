@@ -1,6 +1,6 @@
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { PrState } from '../schema/HomeData.js';
-import type { HomeData, HomeList, ListStatus } from '../schema/HomeData.js';
+import type { HomeData, ListStatus } from '../schema/HomeData.js';
 import { formatRepoRef } from '../schema/RepoRef.js';
 import type { RepoRef } from '../schema/RepoRef.js';
 import { findStacks } from './findStacks.js';
@@ -8,14 +8,12 @@ import type { Layerable } from './findStacks.js';
 import type { ListedPr } from './joinRows.js';
 
 type Problem = NonNullable<ListStatus['problem']>;
-export type OpenPulls = { rows: ListedPr[] } | { problem: Problem };
-export type PulledIn = {
-  rows: ListedPr[];
-  openPullsAt: Record<string, string>;
-  problems: { ref: RepoRef; problem: Problem }[];
-};
+export type OpenPulls = { rows: ListedPr[]; defaultBranch: string | null } | { problem: Problem };
+export type PulledIn = { rows: ListedPr[]; openPullsAt: Record<string, string> };
 
-const EVERY_MS = 5 * 60 * 1000;
+// Under the app's 5-minute poll, so every poll past the first finds the window over.
+const EVERY_MS = 4 * 60 * 1000;
+const MAX_LOOKUPS = 10;
 
 export async function pullIn({
   rows,
@@ -24,6 +22,7 @@ export async function pullIn({
   local,
   now,
   list,
+  lookUp,
   detail
 }: {
   rows: ListedPr[];
@@ -32,9 +31,10 @@ export async function pullIn({
   local: Promise<ListedPr[]>;
   now: string;
   list: (ref: RepoRef) => Promise<OpenPulls>;
+  lookUp: (ref: RepoRef, head: string) => Promise<OpenPulls>;
   detail: (row: ListedPr) => Promise<ListedPr>;
 }): Promise<PulledIn> {
-  const pulled: PulledIn = { rows: [], openPullsAt: {}, problems: [] };
+  const pulled: PulledIn = { rows: [], openPullsAt: {} };
   const repos = visibleRepos(rows, watched);
   if (repos.length === 0) {
     return pulled;
@@ -48,19 +48,18 @@ export async function pullIn({
         pulled.openPullsAt[key] = at;
         return cachedIn(cache, ref);
       }
+      pulled.openPullsAt[key] = now;
       const answer = await list(ref);
       if ('problem' in answer) {
-        pulled.problems.push({ ref, problem: answer.problem });
-        if (at !== undefined) {
-          pulled.openPullsAt[key] = at;
-        }
+        warn(ref, answer.problem);
         return cachedIn(cache, ref);
       }
-      pulled.openPullsAt[key] = now;
-      for (const row of answer.rows) {
+      const parents = await ancestors(ref, answer.defaultBranch, [...rows, ...answer.rows], lookUp);
+      const open = [...answer.rows, ...parents];
+      for (const row of open) {
         fetched.add(row.id);
       }
-      return answer.rows;
+      return open;
     })
   );
   const known = new Set(rows.map((row) => row.id));
@@ -74,10 +73,70 @@ export async function pullIn({
   return pulled;
 }
 
-export function problemsIn(pulled: PulledIn, rows: ListedPr[], list: HomeList): Problem[] {
-  return pulled.problems
-    .filter(({ ref }) => rows.some((row) => row.lists.includes(list) && isIn(row, ref)))
-    .map(({ problem }) => problem);
+// The list misses the oldest open PRs, which are a stack's bottom layers, so each parent is asked by its branch.
+async function ancestors(
+  ref: RepoRef,
+  defaultBranch: string | null,
+  pool: ListedPr[],
+  lookUp: (ref: RepoRef, head: string) => Promise<OpenPulls>
+): Promise<ListedPr[]> {
+  if (defaultBranch === null) {
+    return [];
+  }
+  const heads = new Map<string, ListedPr>();
+  for (const row of pool) {
+    remember(heads, ref, row);
+  }
+  const found: ListedPr[] = [];
+  const visited = new Set<string>();
+  let lookups = 0;
+  for (const start of pool.filter((row) => isIn(row, ref) && row.lists.length > 0)) {
+    let base = start.branches?.base;
+    while (base !== undefined && base !== defaultBranch && !visited.has(base)) {
+      visited.add(base);
+      let parent = heads.get(base);
+      if (!parent && lookups < MAX_LOOKUPS) {
+        lookups += 1;
+        const answer = await lookUp(ref, base);
+        if ('problem' in answer) {
+          warn(ref, answer.problem);
+          return found;
+        }
+        for (const row of answer.rows) {
+          remember(heads, ref, row);
+        }
+        parent = heads.get(base);
+        if (parent) {
+          found.push(parent);
+        }
+      }
+      base = parent?.branches?.base;
+    }
+  }
+  return found;
+}
+
+function remember(heads: Map<string, ListedPr>, ref: RepoRef, row: ListedPr): void {
+  const { branches, source } = row;
+  if (
+    source.kind !== ChangeSourceKind.PR ||
+    !isIn(row, ref) ||
+    row.state !== PrState.OPEN ||
+    branches === null ||
+    branches.headRepo !== ref.repo
+  ) {
+    return;
+  }
+  const seen = heads.get(branches.head)?.source;
+  if (seen?.kind !== ChangeSourceKind.PR || source.number < seen.number) {
+    heads.set(branches.head, row);
+  }
+}
+
+function warn(ref: RepoRef, problem: Problem): void {
+  process.stderr.write(
+    `could not list the open pull requests of ${ref.repo}: ${problem.message}\n`
+  );
 }
 
 function visibleRepos(rows: ListedPr[], watched: RepoRef[]): RepoRef[] {
@@ -93,7 +152,7 @@ function visibleRepos(rows: ListedPr[], watched: RepoRef[]): RepoRef[] {
   return [...repos.values()];
 }
 
-// Within the five minutes, the open PRs known are the ones the last run kept.
+// Within the window, the open PRs known are the ones the last run kept.
 function cachedIn(cache: HomeData, ref: RepoRef): ListedPr[] {
   return cache.rows
     .filter((row) => isIn(row, ref) && row.state === PrState.OPEN)

@@ -1,0 +1,18 @@
+{
+  "headSha": "2626262626262626262626262626262626262626",
+  "state": "open",
+  "merged": false,
+  "title": "Audit session expiry",
+  "author": "grace",
+  "updatedAt": "2026-12-17T09:00:00Z",
+  "url": "https://github.com/acme/tools/pull/26",
+  "isDraft": false,
+  "files": 1,
+  "additions": 26,
+  "deletions": 1,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "feature/b",
+  "headRef": "feature/z",
+  "headRepo": "acme/tools"
+}

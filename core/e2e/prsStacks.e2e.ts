@@ -1,14 +1,20 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { HomeData, HomeList, ListProblemCode } from '../src/schema/HomeData.js';
-import { buildWorktrees } from './harness/buildWorktrees.js';
+import { ChangeSourceKind, WorktreeBaseKind } from '../src/schema/ChangeSet.js';
+import { HomeData, HomeList } from '../src/schema/HomeData.js';
+import { buildFixture, PR_URL } from './harness/buildFixture.js';
+import { buildWorktrees, type Worktrees } from './harness/buildWorktrees.js';
+import { worktreeGuide } from './harness/worktreeGuide.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 
 const pr = (n: number) => `github/acme__tools/pr-${n}`;
 const wt = (branch: string) => `local/github-acme__tools/wt-${encodeURIComponent(branch)}`;
-const OPEN_PULLS = 'repos/acme/tools/pulls?state=open&per_page=100';
+const OPEN_PULLS =
+  'repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1';
+const HEAD_A = 'repos/acme/tools/pulls?state=open&head=acme:feature%2Fa';
+const HEAD_X = 'repos/acme/tools/pulls?state=open&head=acme:feature%2Fx';
 const WATCHED = 'repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=50';
 
 let home: string;
@@ -42,8 +48,30 @@ const layersOf = (data: HomeData) =>
 
 const rowOf = (data: HomeData, id: string) => data.rows.find((row) => row.id === id);
 
+// A generated guide, moved under the worktree change of this fixture's branch.
+async function guideFor(fixture: Worktrees, branch: string): Promise<string> {
+  const singleton = await buildFixture();
+  const run = await runCicerone(['generate', PR_URL], {
+    scenario: 'generate-pr',
+    vars: singleton.vars,
+    cwd: singleton.repoDir,
+    home: fixture.home
+  });
+  expect(run.exitCode, `stderr: ${run.stderr}`).toBe(0);
+  const generated = join(fixture.home, 'guides', 'github', 'raininglemons__cicerone', 'pr-7');
+  const dir = await worktreeGuide(fixture.home, generated, {
+    kind: ChangeSourceKind.WORKTREE,
+    repo: 'github:acme/tools',
+    branch,
+    path: fixture.wt(branch.slice('feature/'.length)),
+    base: { kind: WorktreeBaseKind.MAIN, ref: 'origin/main' }
+  });
+  await rm(generated, { recursive: true });
+  return dir;
+}
+
 describe('cicerone prs, stacks', () => {
-  it("pulls in a review-requested PR's parent from the repository's open PRs, in no list", async () => {
+  it("pulls in a review-requested PR's child from the open PRs, and its parent, left out of them, by its head", async () => {
     const run = await prs();
     const data = homeData(run);
 
@@ -52,7 +80,8 @@ describe('cicerone prs, stacks', () => {
         id: `stack/${pr(20)}`,
         layers: [
           [pr(20), null, 0],
-          [pr(21), pr(20), 1]
+          [pr(21), pr(20), 1],
+          [pr(26), pr(21), 2]
         ]
       }
     ]);
@@ -63,7 +92,10 @@ describe('cicerone prs, stacks', () => {
       branches: { base: 'main', head: 'feature/a', headRepo: 'acme/tools' }
     });
     expect(rowOf(data, pr(21))?.lists).toEqual([HomeList.REVIEW_REQUESTED]);
-    expect(data.rows.map((row) => row.id).sort()).toEqual([pr(20), pr(21), pr(24), pr(25)]);
+    expect(rowOf(data, pr(26))?.lists).toEqual([]);
+    expect(data.rows.map((row) => row.id).sort()).toEqual(
+      [pr(20), pr(21), pr(24), pr(25), pr(26)].sort()
+    );
     expect(
       apiPaths(run)
         .filter((path) => path?.startsWith('repos/'))
@@ -71,10 +103,13 @@ describe('cicerone prs, stacks', () => {
     ).toEqual(
       [
         OPEN_PULLS,
+        HEAD_A,
+        HEAD_X,
         'repos/acme/tools/pulls/20',
         'repos/acme/tools/pulls/21',
         'repos/acme/tools/pulls/24',
-        'repos/acme/tools/pulls/25'
+        'repos/acme/tools/pulls/25',
+        'repos/acme/tools/pulls/26'
       ].sort()
     );
     expect(data.openPullsAt['github:acme/tools']).toEqual(expect.any(String));
@@ -94,45 +129,74 @@ describe('cicerone prs, stacks', () => {
     expect(rowOf(data, pr(23))).toBeUndefined();
   });
 
-  it('lists the open PRs at most every 5 minutes, and never with --cached', async () => {
+  it('lists the open PRs at most every 4 minutes, and never with --cached', async () => {
     await prs();
     const again = await prs();
     const cached = await prs(['--cached']);
     const cachePath = join(home, 'cache', 'home.json');
     const cache = HomeData.parse(JSON.parse(await readFile(cachePath, 'utf8')));
-    const sixMinutesAgo = new Date(Date.now() - 6 * 60 * 1000).toISOString();
+    const lastPoll = new Date(Date.now() - 4.5 * 60 * 1000).toISOString();
     await writeFile(
       cachePath,
-      JSON.stringify({ ...cache, openPullsAt: { 'github:acme/tools': sixMinutesAgo } })
+      JSON.stringify({ ...cache, openPullsAt: { 'github:acme/tools': lastPoll } })
     );
     const due = await prs();
 
+    const stacked = [pr(20), pr(21), pr(26)];
     expect(apiPaths(again)).not.toContain(OPEN_PULLS);
-    expect(layersOf(homeData(again))[0]?.layers.map(([id]) => id)).toEqual([pr(20), pr(21)]);
+    expect(apiPaths(again)).not.toContain(HEAD_A);
+    expect(layersOf(homeData(again))[0]?.layers.map(([id]) => id)).toEqual(stacked);
     expect(cached.calls).toEqual([]);
-    expect(layersOf(homeData(cached))[0]?.layers.map(([id]) => id)).toEqual([pr(20), pr(21)]);
+    expect(layersOf(homeData(cached))[0]?.layers.map(([id]) => id)).toEqual(stacked);
     expect(apiPaths(due)).toContain(OPEN_PULLS);
   });
 
-  it("says on the lists showing the repository when its open PRs can't be read, keeping what was pulled in", async () => {
-    const failed = homeData(await prs([], home, 'prs-stacks/rate-limited'));
+  it("keeps the lists' status when the open PRs can't be read, says so on stderr, and waits out the window", async () => {
     await prs();
     const cachePath = join(home, 'cache', 'home.json');
     const cache = HomeData.parse(JSON.parse(await readFile(cachePath, 'utf8')));
     await writeFile(cachePath, JSON.stringify({ ...cache, openPullsAt: {} }));
-    const kept = homeData(await prs([], home, 'prs-stacks/rate-limited'));
+    const failed = await prs([], home, 'prs-stacks/rate-limited');
+    const waited = await prs([], home, 'prs-stacks/rate-limited');
 
-    const limited = { code: ListProblemCode.RATE_LIMITED, message: 'GitHub rate limit reached' };
-    expect(failed.lists[HomeList.REVIEW_REQUESTED]).toEqual({
-      fetchedAt: expect.any(String),
-      problem: limited
+    const data = homeData(failed);
+    for (const list of [HomeList.REVIEW_REQUESTED, HomeList.MINE, HomeList.WATCHED]) {
+      expect(data.lists[list], list).toEqual({ fetchedAt: expect.any(String), problem: null });
+    }
+    expect(failed.stderr).toContain(
+      'could not list the open pull requests of acme/tools: GitHub rate limit reached'
+    );
+    expect(apiPaths(failed)).toContain(OPEN_PULLS);
+    expect(data.openPullsAt['github:acme/tools']).toEqual(expect.any(String));
+    expect(layersOf(data)[0]?.layers.map(([id]) => id)).toEqual([pr(20), pr(21), pr(26)]);
+    expect(apiPaths(waited)).not.toContain(OPEN_PULLS);
+  });
+
+  it("gives a pulled-in PR whose detail call fails the list's branches and no list", async () => {
+    await prs();
+    const cachePath = join(home, 'cache', 'home.json');
+    const cache = HomeData.parse(JSON.parse(await readFile(cachePath, 'utf8')));
+    const rows = cache.rows.map((row) =>
+      row.id === pr(20)
+        ? {
+            ...row,
+            lists: [HomeList.REVIEW_REQUESTED],
+            updatedAt: '2026-01-01T00:00:00Z',
+            branches: { base: 'stale', head: 'feature/a', headRepo: 'acme/tools' }
+          }
+        : row
+    );
+    await writeFile(cachePath, JSON.stringify({ ...cache, rows, openPullsAt: {} }));
+
+    const run = await prs([], home, 'prs-stacks/detail-failed');
+    const data = homeData(run);
+
+    expect(apiPaths(run)).toContain('repos/acme/tools/pulls/20');
+    expect(rowOf(data, pr(20))).toMatchObject({
+      lists: [],
+      branches: { base: 'main', head: 'feature/a', headRepo: 'acme/tools' }
     });
-    expect(failed.lists[HomeList.MINE].problem).toEqual(limited);
-    expect(failed.lists[HomeList.WATCHED].problem).toBeNull();
-    expect(failed.rows.map((row) => row.id).sort()).toEqual([pr(21), pr(24), pr(25)]);
-    expect(failed.stacks).toEqual([]);
-    expect(layersOf(kept)[0]?.layers.map(([id]) => id)).toEqual([pr(20), pr(21)]);
-    expect(kept.openPullsAt).toEqual({});
+    expect(layersOf(data)[0]?.layers.map(([id]) => id)).toEqual([pr(20), pr(21), pr(26)]);
   });
 
   it('asks again, once, for the branches of a PR cached before stacks', async () => {
@@ -158,7 +222,7 @@ describe('cicerone prs, stacks', () => {
 
     expect(apiPaths(run)).toContain(WATCHED);
     expect(apiPaths(run)).not.toContain(OPEN_PULLS);
-    expect(layersOf(data)[0]?.layers.map(([id]) => id)).toEqual([pr(20), pr(21)]);
+    expect(layersOf(data)[0]?.layers.map(([id]) => id)).toEqual([pr(20), pr(21), pr(26)]);
     expect(rowOf(data, pr(20))?.lists).toEqual([HomeList.WATCHED]);
   });
 
@@ -166,6 +230,8 @@ describe('cicerone prs, stacks', () => {
     const fixture = await buildWorktrees();
     home = fixture.home;
     await writeConfig({ repos: { 'github:acme/tools': fixture.repo } });
+
+    const guideDir = await guideFor(fixture, 'feature/b');
 
     const data = homeData(await prs([], fixture.dest));
 
@@ -175,10 +241,13 @@ describe('cicerone prs, stacks', () => {
         layers: [
           [pr(20), null, 0],
           [pr(21), pr(20), 1],
+          [pr(26), pr(21), 2],
           [wt('feature/c'), pr(20), 1]
         ]
       }
     ]);
+    expect(rowOf(data, pr(21))?.guide).toBeNull();
+    expect(rowOf(data, pr(21))?.local?.guide?.dir).toBe(guideDir);
     expect(rowOf(data, pr(20))).toMatchObject({
       lists: [HomeList.LOCAL],
       local: { path: fixture.wt('a') }
