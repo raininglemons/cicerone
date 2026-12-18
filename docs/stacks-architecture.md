@@ -77,7 +77,9 @@ With nothing stacked, the only new cost is the open-PR list: one to three calls 
   - **The PR as pushed** (default): the PR's guide, against the parent PR.
   - **Your worktree**, "N commits not pushed + uncommitted changes": the worktree's guide, stacked on the parent layer's branch.
 
-  The row's state is the PR guide's when there is one, else the worktree guide's.
+  The row's state is the PR guide's when there is one, else the worktree guide's. The split stays once either guide exists: each entry says Continue when its guide exists and Generate when not, and a worktree with a problem disables only its own entry. A worktree guide's runs go under the worktree's own row id, the one the listing gave it, so Home and the reader see the same run.
+
+  **Limit:** "Your worktree" is stacked only when the worktree's parent is itself a listed worktree. When the parent layer's branch has no worktree here, it reviews against `origin/<default>`, because the core's `--base stacked:<branch>` takes only a listed worktree's branch (local worktrees, decision 6) and resolves `refs/heads/<branch>`, never `origin/<branch>`.
 
 - The header has no button; each layer row keeps its own action.
 
