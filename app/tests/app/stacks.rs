@@ -174,7 +174,7 @@ fn a_pr_with_your_worktree_is_one_layer_that_reviews_either() {
     assert!(starts(&worktree), "{runs:?}");
 
     wait_for(&mut rt, "#21's worktree guide", |rt| {
-        row_state_is(rt, P21, "Guide ready")
+        row_state_is(rt, P21, "Guide ready · 0 / ")
     });
     assert_eq!(row_action(&rt, P21), "Continue");
     tap_action(&mut rt, P21);
