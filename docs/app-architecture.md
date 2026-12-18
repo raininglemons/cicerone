@@ -666,6 +666,21 @@ Five more for local worktrees (L5), in `tests/app/local.rs` against the worktree
 | 219 | the base line's first word 40 times as long                          | `a_worktree_guide…`: `base-line` runs out of the header           | —          |
 | 220 | a copied worktree read as `Finish::Read`; `local.stackMoved` ignored | unit `a_worktree_copies…`, once each                              | —          |
 
+Five more from L5's review, in `tests/app/local.rs`: `local::leaving_the_reader_waits_for_a_copy_to_finish`, `local::a_failed_copy_says_why_and_copy_works_again`, `local::a_refresh_that_finds_the_stack_moved_offers_review_against_main` (a `cicerone` that answers a refresh with exit 11, through `launch_logged_with`), `local::try_again_repeats_the_failed_runs_base`, and the custom order and commit counts in the tests above.
+
+| Row | Break                                           | Fails                                                         | Also fails |
+| --- | ----------------------------------------------- | ------------------------------------------------------------- | ---------- |
+| 221 | Cmd+[ not held by `is_copying`                  | `leaving_the_reader…`: the reader goes                        | —          |
+| 222 | `open_settings` not held by `is_copying`        | `leaving_the_reader…`: Settings opens                         | —          |
+| 223 | Try again takes the row's target                | `try_again…`: the retry has no `--base main`                  | —          |
+| 224 | a failed copy goes back to `Idle`               | `a_failed_copy…`: no `copy-error`                             | —          |
+| 225 | `Copying::Failed` counted as live               | `a_failed_copy…`: Copy stays disabled                         | —          |
+| 226 | the custom order not passed to `--order`        | `a_worktree_guide…`: the argv has the strategy                | —          |
+| 227 | no stack-moved banner in the reader             | `a_refresh_that_finds…`: no `new-head/against-main`           | —          |
+| 228 | a refresh's `stack-moved` exit not read on Home | `a_refresh_that_finds…`: the row never says "Its stack moved" | —          |
+| 229 | no "· N commits" in the row meta                | `local_worktrees_shows…`                                      | —          |
+| 230 | no count in the stacked menu item               | `generate_reviews…`                                           | —          |
+
 ### Reference PNGs
 
 Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), from the repo root after `cargo build --bin cicerone-app` in `app/`:

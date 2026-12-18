@@ -579,6 +579,7 @@ mod tests {
                 "path": "/wt/b",
                 "uncommittedFiles": 0,
                 "parent": null,
+                "commits": null,
                 "defaultRef": "origin/main",
                 "stackMoved": local["stackMoved"],
                 "problem": local["problem"]
