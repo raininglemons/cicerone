@@ -29,7 +29,10 @@ import {
   HomeRow,
   HostStatus,
   ListStatus,
-  LocalWorktree
+  LocalWorktree,
+  PrBranches,
+  Stack,
+  StackLayer
 } from './HomeData.js';
 import { Hunk } from './Hunk.js';
 import { LatestGuide } from './LatestGuide.js';
@@ -95,9 +98,12 @@ const SHARED = {
   LatestGuide,
   ChecksState: ChecksStateSchema,
   LocalWorktree,
+  PrBranches,
   HomeRow,
   HostStatus,
   ListStatus,
+  StackLayer,
+  Stack,
   HomeData,
   ToolReport,
   DoctorReport,

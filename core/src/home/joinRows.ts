@@ -28,9 +28,6 @@ export function joinRows(
   const rows: HomeRow[] = [];
   for (const row of merged.values()) {
     const guide = guideById.get(row.id);
-    if (!guide && row.lists.length === 0) {
-      continue;
-    }
     rows.push(joined(row, guide, behind.get(row.id) ?? null));
   }
   for (const guide of guides) {
@@ -88,7 +85,8 @@ function fromDisk(guide: GuideOnDisk): ListedPr {
     lists: [],
     autoMerge: null,
     closedAt: null,
-    local: null
+    local: null,
+    branches: null
   };
 }
 

@@ -1,0 +1,18 @@
+{
+  "headSha": "2121212121212121212121212121212121212121",
+  "state": "open",
+  "merged": false,
+  "title": "Expire sessions on logout",
+  "author": "linus",
+  "updatedAt": "2026-12-11T09:00:00Z",
+  "url": "https://github.com/acme/tools/pull/21",
+  "isDraft": false,
+  "files": 1,
+  "additions": 21,
+  "deletions": 1,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "feature/a",
+  "headRef": "feature/b",
+  "headRepo": "acme/tools"
+}

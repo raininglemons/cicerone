@@ -59,8 +59,8 @@
       "displayName": "Ada Lovelace",
       "uniqueName": "ada@contoso.example"
     },
-    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
-    "targetRefName": "refs/heads/main",
+    "sourceRefName": "refs/heads/feature/HAY-321-expire-sessions",
+    "targetRefName": "refs/heads/feature/HAY-318-connection-singleton",
     "mergeStatus": "conflicts",
     "mergeId": "00000000-0000-4000-8000-000000000042",
     "lastMergeCommit": {
@@ -97,7 +97,7 @@
       "displayName": "Ada Lovelace",
       "uniqueName": "ada@contoso.example"
     },
-    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "sourceRefName": "refs/heads/feature/HAY-322-audit-log",
     "targetRefName": "refs/heads/main",
     "mergeStatus": "succeeded",
     "mergeId": "00000000-0000-4000-8000-000000000042",
@@ -124,6 +124,17 @@
     "supportsIterations": true,
     "lastMergeSourceCommit": {
       "commitId": "{{mainSha}}"
+    },
+    "forkSource": {
+      "name": "refs/heads/feature/HAY-322-audit-log",
+      "repository": {
+        "id": "00000000-0000-4000-8000-0000000000f0",
+        "name": "web-fork",
+        "project": {
+          "id": "00000000-0000-4000-8000-0000000000aa",
+          "name": "haystack (web)"
+        }
+      }
     }
   }
 ]

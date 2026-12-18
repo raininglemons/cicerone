@@ -14,6 +14,7 @@ const azDate = z
   .transform((text) => new Date(text).toISOString());
 
 const Identity = z.object({ id: z.string(), displayName: z.string() });
+const Repository = z.object({ name: z.string(), project: z.object({ name: z.string() }) });
 
 export const AzPull = z.object({
   pullRequestId: z.int().positive(),
@@ -34,7 +35,8 @@ export const AzPull = z.object({
     .nullish(),
   autoCompleteSetBy: Identity.nullish(),
   completionOptions: z.object({ mergeStrategy: z.string().nullish() }).nullish(),
-  repository: z.object({ name: z.string(), project: z.object({ name: z.string() }) })
+  repository: Repository,
+  forkSource: z.object({ repository: Repository }).nullish()
 });
 export type AzPull = z.infer<typeof AzPull>;
 

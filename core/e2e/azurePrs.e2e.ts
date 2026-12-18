@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HOST_LISTS, HomeData, HomeList } from '../src/schema/HomeData.js';
+import { parseRepoRef } from '../src/schema/RepoRef.js';
 import { AZURE } from './harness/buildFixture.js';
 import { buildFixture, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
@@ -46,6 +47,33 @@ const policyCalls = (run: CiceroneRun) =>
     .map((call) => call.argv[call.argv.indexOf('--id') + 1]);
 
 describe('cicerone prs on Azure DevOps', () => {
+  it("reads each pull request's branches from its list, and stacks #45 on #42", async () => {
+    const data = homeData(await prs());
+    const { repo } = parseRepoRef(AZURE.azureKey);
+
+    expect(row(data, 42)?.branches).toEqual({
+      base: 'main',
+      head: 'feature/HAY-318-connection-singleton',
+      headRepo: repo
+    });
+    expect(row(data, 45)?.branches).toEqual({
+      base: 'feature/HAY-318-connection-singleton',
+      head: 'feature/HAY-321-expire-sessions',
+      headRepo: repo
+    });
+    expect(row(data, 46)?.branches?.headRepo).toBe('contoso/haystack%20%28web%29/web-fork');
+    expect(data.stacks).toEqual([
+      {
+        id: `stack/${id(42)}`,
+        repo: AZURE.azureKey,
+        layers: [
+          { rowId: id(42), parentRowId: null, depth: 0 },
+          { rowId: id(45), parentRowId: id(42), depth: 1 }
+        ]
+      }
+    ]);
+  });
+
   it('lists each list by id, leaving out what I approved or declined, oldest last', async () => {
     const data = homeData(await prs());
 

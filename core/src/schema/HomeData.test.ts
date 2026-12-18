@@ -3,7 +3,7 @@ import { ChangeSourceKind } from './ChangeSet.js';
 import { HomeData, HomeList, PrState } from './HomeData.js';
 
 describe('HomeData', () => {
-  it('loads a home.json written before local worktrees, so prs keeps its cached rows', () => {
+  it('loads a home.json written before local worktrees or stacks, so prs keeps its cached rows', () => {
     const status = { fetchedAt: '2026-12-01T09:00:00.000Z', problem: null };
     const row = {
       id: 'local/github-acme__tools/range-feature%2Fb',
@@ -35,9 +35,11 @@ describe('HomeData', () => {
       watchedRepos: []
     });
 
-    expect(data.rows.map(({ id, local }) => ({ id, local }))).toEqual([
-      { id: row.id, local: null }
+    expect(data.rows.map(({ id, local, branches }) => ({ id, local, branches }))).toEqual([
+      { id: row.id, local: null, branches: null }
     ]);
+    expect(data.stacks).toEqual([]);
+    expect(data.openPullsAt).toEqual({});
     expect(data.lists[HomeList.LOCAL]).toEqual({ fetchedAt: null, problem: null });
     expect(data.lists[HomeList.WATCHED]).toEqual(status);
   });

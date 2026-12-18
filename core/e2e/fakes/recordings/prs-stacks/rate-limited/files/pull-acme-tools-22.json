@@ -1,0 +1,18 @@
+{
+  "headSha": "2222222222222222222222222222222222222222",
+  "state": "open",
+  "merged": false,
+  "title": "Unrelated cleanup",
+  "author": "grace",
+  "updatedAt": "2026-12-12T09:00:00Z",
+  "url": "https://github.com/acme/tools/pull/22",
+  "isDraft": false,
+  "files": 1,
+  "additions": 22,
+  "deletions": 1,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "main",
+  "headRef": "feature/q",
+  "headRepo": "acme/tools"
+}

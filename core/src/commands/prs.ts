@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { listWorktrees } from '../change/listWorktrees.js';
+import { findStacks } from '../home/findStacks.js';
 import { joinProblems } from '../home/joinProblems.js';
 import { joinRows } from '../home/joinRows.js';
 import type { ListedPr } from '../home/joinRows.js';
@@ -28,7 +29,9 @@ const EMPTY: HomeData = {
     watched: { fetchedAt: null, problem: null },
     local: { fetchedAt: null, problem: null }
   },
-  watchedRepos: []
+  watchedRepos: [],
+  stacks: [],
+  openPullsAt: {}
 };
 
 export async function run(argv: string[]): Promise<void> {
@@ -38,17 +41,34 @@ export async function run(argv: string[]): Promise<void> {
   const cachePath = join(home, 'cache', 'home.json');
   const cache = (await readJson(cachePath, HomeData).catch(() => null)) ?? EMPTY;
   const guides = await scanGuides(home);
-  const [{ rows, lists }, local] = await Promise.all([
-    isCached ? cachedPrs(cache) : listPrs(config, cache, guides),
-    listLocal(config.repos, guides)
+  const listing = listLocal(config.repos, guides);
+  const [{ rows, lists, openPullsAt }, local] = await Promise.all([
+    isCached
+      ? cachedPrs(cache)
+      : listPrs(
+          config,
+          cache,
+          guides,
+          listing.then((listed) => listed.rows)
+        ),
+    listing
   ]);
   // Local rows are listed afresh every time; a cached one would win the join with a stale head.
-  const hosted = rows.filter((row) => row.source.kind !== ChangeSourceKind.WORKTREE);
+  const hosted = rows
+    .filter((row) => row.source.kind !== ChangeSourceKind.WORKTREE)
+    .map((row) => ({
+      ...row,
+      lists: row.lists.filter((list) => list !== HomeList.LOCAL),
+      local: null
+    }));
   const behind = await countBehind(hosted, guides, cache, isCached);
+  const stacked = findStacks(joinRows([...hosted, ...local.rows], guides, behind));
   const data = HomeData.parse({
-    rows: joinRows([...hosted, ...local.rows], guides, behind),
+    rows: stacked.rows,
     lists: { ...lists, [HomeList.LOCAL]: local.status },
-    watchedRepos: config.watchedRepos
+    watchedRepos: config.watchedRepos,
+    stacks: stacked.stacks,
+    openPullsAt
   });
   await writeJson(cachePath, HomeData, data);
   process.stdout.write(`${JSON.stringify(data)}\n`);
@@ -90,7 +110,8 @@ async function listLocal(
       lists: [HomeList.LOCAL],
       autoMerge: null,
       closedAt: null,
-      local
+      local,
+      branches: null
     };
   });
   return {

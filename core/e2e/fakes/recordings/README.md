@@ -309,7 +309,27 @@ The rows: #7 (Review requested, Watched) with a guide at its head; `acme/widgets
 
 ## M7: the detail call (shared)
 
-Every detail call in `home`, `home/*`, `prs-lists`, `prs-lists/*` and `prs-watched-404` is `gh api repos/<o>/<r>/pulls/<n> --jq {headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}`, and each reply carries `autoMerge` (GitHub's `auto_merge` object, `{ "enabled_by": { "login" }, "merge_method", … }`, or null) and `closedAt` (ISO or null).
+Every detail call in `home`, `home/*`, `prs-lists`, `prs-lists/*`, `prs-watched-404` and `prs-stacks` is `gh api repos/<o>/<r>/pulls/<n> --jq {headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}`, and each reply carries `autoMerge` (GitHub's `auto_merge` object, `{ "enabled_by": { "login" }, "merge_method", … }`, or null), `closedAt` (ISO or null) and the branches: outside `prs-stacks`, `main` from `feature/pr-<n>` (#7 from `feature/singleton`) in the PR's own repository, so nothing is stacked.
+
+## Stacks: the open-PR list (shared)
+
+Every scenario that runs `prs` against `prs-lists`'s searches also answers `gh api repos/<o>/<r>/pulls?state=open&per_page=100 …` for `acme/widgets` and `acme/tools`, the repositories with a listed PR that isn't watched, and for `raininglemons/cicerone` and `acme/gone`, for a test that unwatches them, with no output: no open PR to pull in. The `*-signed-out` and `prs-checks-garbled` scenarios answer them signed out through their `gh api … --jq …` entry.
+
+## prs-stacks
+
+`acme/tools`, for `prsStacks.e2e.ts`. Each PR's branches are in its detail reply and in the open-PR list; the head is in `acme/tools` unless noted.
+
+- `gh search prs --review-requested=@me …` → #21 `feature/b` on `feature/a`.
+- `gh search prs --author=@me …` → #24 `feature/y` on `feature/x`, and #25 `feature/e` on `main`.
+- `gh api repos/acme/tools/pulls?state=open&per_page=100 …` → `files/open-acme-tools.jsonl`: those three, #20 `feature/a` on `main` (so #21 is stacked on it), #22 `feature/q` on `main` (in no stack), and #23 from the fork `octo/tools`'s `feature/x` (so #24 has no parent).
+- `gh api repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=50 …` → `files/pulls-acme-tools.jsonl`: the same six, for the test that watches `acme/tools`.
+- `gh api repos/acme/tools/pulls/<n>` for #20–#25 → `files/pull-acme-tools-<n>.json`.
+- `gh api graphql --input -` → `files/checks.json`: no PR, so each row keeps its cached checks.
+- The branches match the worktrees fixture (`fixtures/worktrees`): `feature/a` and `feature/b` join #20 and #21, `feature/c` (on `feature/a`) stacks on #20, and `feature/e` stays apart from #25.
+
+## prs-stacks/rate-limited
+
+- `prs-stacks`, with the open-PR list exiting 1 with gh's `HTTP 403: API rate limit exceeded` stderr: Review requested and Mine, which show `acme/tools`, are `rate-limited`; nothing is pulled in.
 
 ## merge-\* (shared)
 
@@ -526,7 +546,8 @@ Pull request 42 of `azure:contoso/haystack%20%28web%29/web` over the singleton f
 
 - `pr list --project haystack (web) --status active --reviewer {{azureMe}}` → #42 (Grace's vote 0), #43 (vote 10), #47 (vote -5), #48 (declined): Review requested is #42 and #47.
 - The same with `--creator {{azureMe}}` → #44, a draft by Grace.
-- `--repository web` → #42, #45 (`mergeStatus` `conflicts`), #46 (auto-complete by Ada, squash).
+- `--repository web` → #42, #45 (`mergeStatus` `conflicts`), #46 (auto-complete by Ada, squash, from the fork `web-fork` in the same project).
+- Each pull request has a branch of its own, `feature/HAY-3xx-…` on `main`, except #45, which is on #42's `feature/HAY-318-connection-singleton`: one stack, #42 then #45 (the same in every `azure-prs/*`).
 - `pr policy list` for #42 (Build approved, reviewers rejected: checks passed), #45 (Build running), #46 (Status rejected), #47 (Build approved).
 
 ## azure-prs/cached-checks, /no-me, /signed-out

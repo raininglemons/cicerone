@@ -1,0 +1,18 @@
+{
+  "headSha": "2020202020202020202020202020202020202020",
+  "state": "open",
+  "merged": false,
+  "title": "Add the session cache",
+  "author": "ada",
+  "updatedAt": "2026-12-10T09:00:00Z",
+  "url": "https://github.com/acme/tools/pull/20",
+  "isDraft": false,
+  "files": 1,
+  "additions": 20,
+  "deletions": 1,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "main",
+  "headRef": "feature/a",
+  "headRepo": "acme/tools"
+}

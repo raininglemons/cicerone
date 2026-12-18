@@ -8,19 +8,21 @@ import type { HomeData, HostList, HostStatus, ListStatus } from '../schema/HomeD
 import { parseRepoRef } from '../schema/RepoRef.js';
 import type { RepoHost } from '../schema/RepoRef.js';
 import { joinProblems } from './joinProblems.js';
+import type { ListedPr } from './joinRows.js';
 import type { GuideOnDisk } from './scanGuides.js';
 
 type Lists = Listed['lists'];
 type Answer = { host: RepoHost; listed: Listed };
 
 export function cachedPrs(cache: HomeData): Listed {
-  return { rows: cache.rows, lists: cache.lists };
+  return { rows: cache.rows, lists: cache.lists, openPullsAt: cache.openPullsAt };
 }
 
 export async function listPrs(
   config: Config,
   cache: HomeData,
-  guides: GuideOnDisk[]
+  guides: GuideOnDisk[],
+  local: Promise<ListedPr[]>
 ): Promise<Listed> {
   const asked = await Promise.all(
     PROVIDERS.map(async ({ host, listPulls }) => {
@@ -30,7 +32,8 @@ export async function listPrs(
           watchedRepos: config.watchedRepos.filter((key) => parseRepoRef(key).host === host)
         },
         cache: cacheOf(cache, host),
-        guides: guides.filter((guide) => isOf(guide.source, host))
+        guides: guides.filter((guide) => isOf(guide.source, host)),
+        local
       });
       return listed === null ? [] : [{ host, listed }];
     })
@@ -38,14 +41,21 @@ export async function listPrs(
   const answers = asked.flat();
   const [only] = answers;
   if (only === undefined) {
-    return { rows: [], lists: byList(() => ({ fetchedAt: null, problem: null })) };
+    return {
+      rows: [],
+      lists: byList(() => ({ fetchedAt: null, problem: null })),
+      openPullsAt: {}
+    };
   }
   if (answers.length === 1) {
     return only.listed;
   }
   return {
     rows: answers.flatMap(({ listed }) => listed.rows),
-    lists: byList((list) => joinStatus(answers, list))
+    lists: byList((list) => joinStatus(answers, list)),
+    openPullsAt: Object.fromEntries(
+      answers.flatMap(({ listed }) => Object.entries(listed.openPullsAt))
+    )
   };
 }
 

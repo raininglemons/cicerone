@@ -18,5 +18,8 @@
     "commit_title": null,
     "commit_message": null
   },
-  "closedAt": null
+  "closedAt": null,
+  "baseRef": "main",
+  "headRef": "feature/pr-5",
+  "headRepo": "acme/tools"
 }

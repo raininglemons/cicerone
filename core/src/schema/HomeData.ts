@@ -87,6 +87,14 @@ export const LocalWorktree = z.strictObject({
 });
 export type LocalWorktree = z.infer<typeof LocalWorktree>;
 
+// headRepo is the head's owner/repo (GitHub) or repo key (Azure); null when GitHub lost a deleted fork.
+export const PrBranches = z.strictObject({
+  base: z.string().min(1),
+  head: z.string().min(1),
+  headRepo: z.string().min(1).nullable()
+});
+export type PrBranches = z.infer<typeof PrBranches>;
+
 export const HomeRow = z.strictObject({
   id: z.string().min(1),
   source: ChangeSource,
@@ -110,7 +118,8 @@ export const HomeRow = z.strictObject({
     .nullable()
     .default(null),
   closedAt: z.iso.datetime().nullable().default(null),
-  local: LocalWorktree.nullable().default(null)
+  local: LocalWorktree.nullable().default(null),
+  branches: PrBranches.nullable().default(null)
 });
 export type HomeRow = z.infer<typeof HomeRow>;
 
@@ -126,6 +135,20 @@ export const ListStatus = HostStatus.extend({
 });
 export type ListStatus = z.infer<typeof ListStatus>;
 
+export const StackLayer = z.strictObject({
+  rowId: z.string().min(1),
+  parentRowId: z.string().min(1).nullable(),
+  depth: z.int().nonnegative()
+});
+export type StackLayer = z.infer<typeof StackLayer>;
+
+export const Stack = z.strictObject({
+  id: z.string().min(1),
+  repo: z.string().min(1),
+  layers: z.array(StackLayer).min(2)
+});
+export type Stack = z.infer<typeof Stack>;
+
 export const HomeData = z.strictObject({
   rows: z.array(HomeRow),
   lists: z.strictObject({
@@ -134,6 +157,8 @@ export const HomeData = z.strictObject({
     [HomeList.WATCHED]: ListStatus,
     [HomeList.LOCAL]: ListStatus.default({ fetchedAt: null, problem: null })
   }),
-  watchedRepos: z.array(z.string())
+  watchedRepos: z.array(z.string()),
+  stacks: z.array(Stack).default([]),
+  openPullsAt: z.record(z.string(), z.iso.datetime()).default({})
 });
 export type HomeData = z.infer<typeof HomeData>;

@@ -59,7 +59,7 @@
       "displayName": "Ada Lovelace",
       "uniqueName": "ada@contoso.example"
     },
-    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "sourceRefName": "refs/heads/feature/HAY-319-pool-size",
     "targetRefName": "refs/heads/main",
     "mergeStatus": "succeeded",
     "mergeId": "00000000-0000-4000-8000-000000000042",
@@ -105,7 +105,7 @@
       "displayName": "Ada Lovelace",
       "uniqueName": "ada@contoso.example"
     },
-    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "sourceRefName": "refs/heads/feature/HAY-323-timeouts",
     "targetRefName": "refs/heads/main",
     "mergeStatus": "succeeded",
     "mergeId": "00000000-0000-4000-8000-000000000042",
@@ -151,7 +151,7 @@
       "displayName": "Ada Lovelace",
       "uniqueName": "ada@contoso.example"
     },
-    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "sourceRefName": "refs/heads/feature/HAY-324-metrics",
     "targetRefName": "refs/heads/main",
     "mergeStatus": "succeeded",
     "mergeId": "00000000-0000-4000-8000-000000000042",

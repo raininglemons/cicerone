@@ -1,0 +1,18 @@
+{
+  "headSha": "2323232323232323232323232323232323232323",
+  "state": "open",
+  "merged": false,
+  "title": "Fork branch named like ours",
+  "author": "octo",
+  "updatedAt": "2026-12-13T09:00:00Z",
+  "url": "https://github.com/acme/tools/pull/23",
+  "isDraft": false,
+  "files": 1,
+  "additions": 23,
+  "deletions": 1,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "main",
+  "headRef": "feature/x",
+  "headRepo": "octo/tools"
+}

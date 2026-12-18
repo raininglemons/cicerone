@@ -3,6 +3,7 @@ import { CiceroneError } from '../../errors/CiceroneError.js';
 import type { ListedPr } from '../../home/joinRows.js';
 import { rowId } from '../../home/rowId.js';
 import type { GuideOnDisk } from '../../home/scanGuides.js';
+import { problemsIn, pullIn } from '../../home/pullIn.js';
 import { azRefusal } from '../../runners/azRefusal.js';
 import { parseCliJson } from '../../runners/parseCliJson.js';
 import { AzFailed, azArgs, runAz, SIGNED_OUT_MESSAGE } from '../../runners/runAz.js';
@@ -17,7 +18,7 @@ import type { HomeData, HomeRow, ListStatus } from '../../schema/HomeData.js';
 import { MergeMethod } from '../../schema/MergeMethod.js';
 import { parseRepoRef, RepoHost } from '../../schema/RepoRef.js';
 import type { Listed, PrSource } from '../Provider.js';
-import { askPull, AzPull } from './askPull.js';
+import { askPull, AzPull, branchOf } from './askPull.js';
 import { readAzureCache, writeAzureCache } from './azureCache.js';
 import { classifyAzFailure } from './classifyAzFailure.js';
 import { askMe } from './me.js';
@@ -43,13 +44,16 @@ const METHODS: Record<string, MergeMethod> = {
 export async function listPulls({
   config,
   cache,
-  guides
+  guides,
+  local
 }: {
   config: Config;
   cache: HomeData;
   guides: GuideOnDisk[];
+  local: Promise<ListedPr[]>;
 }): Promise<Listed | null> {
-  const watched = config.watchedRepos.map((key) => parseRepoRef(key).repo);
+  const watchedRefs = config.watchedRepos.map(parseRepoRef);
+  const watched = watchedRefs.map(({ repo }) => repo);
   const org = config.azure.organization ?? orgOf(watched[0]);
   if (org === null && guides.length === 0) {
     return null;
@@ -122,6 +126,34 @@ export async function listPulls({
     ))
   );
 
+  const pulled = await pullIn({
+    rows: [...kept, ...rows],
+    cache,
+    watched: watchedRefs,
+    local,
+    now,
+    list: async ({ repo }) => {
+      const names = namesOf(repo);
+      const filter = ['--project', names.project, '--repository', names.repo, '--status', 'active'];
+      const result = await askList(names.org, filter, `${names.project}/${names.repo}`);
+      if ('problem' in result) {
+        return result;
+      }
+      return {
+        rows: result.pulls.flatMap((pull) => {
+          const source = sourceOf(pull, names.org);
+          if (source === null) {
+            return [];
+          }
+          mergeShas.set(rowId(source), pull.lastMergeCommit?.commitId ?? null);
+          return [rowOf(pull, source, [], cachedById.get(rowId(source)))];
+        })
+      };
+    },
+    detail: async (row) => row
+  });
+  rows.push(...pulled.rows);
+
   const checked = await withChecks(rows, mergeShas, azureCache);
   const isSignedOut = fetches.some(
     ({ result }) => 'problem' in result && result.problem.code === ListProblemCode.SIGNED_OUT
@@ -130,15 +162,17 @@ export async function listPulls({
   await writeAzureCache({ me: meNow, checks: checked.checks });
 
   const status = (list: HomeList): ListStatus => {
-    const problems = fetches.flatMap((fetch) =>
+    const failed = fetches.flatMap((fetch) =>
       fetch.list === list && 'problem' in fetch.result ? [fetch.result.problem] : []
     );
+    const problems = [...failed, ...problemsIn(pulled, [...kept, ...rows], list)];
     const [first] = problems;
     if (!first) {
       return { fetchedAt: now, problem: null };
     }
     const message = [...new Set(problems.map((problem) => problem.message))].join('; ');
-    return { fetchedAt: cache.lists[list].fetchedAt, problem: { code: first.code, message } };
+    const fetchedAt = failed.length > 0 ? cache.lists[list].fetchedAt : now;
+    return { fetchedAt, problem: { code: first.code, message } };
   };
   return {
     rows: [...kept, ...checked.rows],
@@ -146,7 +180,8 @@ export async function listPulls({
       [HomeList.REVIEW_REQUESTED]: status(HomeList.REVIEW_REQUESTED),
       [HomeList.MINE]: status(HomeList.MINE),
       [HomeList.WATCHED]: status(HomeList.WATCHED)
-    }
+    },
+    openPullsAt: pulled.openPullsAt
   };
 }
 
@@ -212,17 +247,16 @@ async function listOf(
   filter: string[],
   what: string
 ): Promise<Fetch> {
+  return { list, org, isOf, result: await askList(org, filter, what) };
+}
+
+async function askList(org: string, filter: string[], what: string): Promise<ListResult> {
   const args = azArgs(['repos', 'pr', 'list', ...filter, '--top', TOP], org);
   try {
     const pulls = parseCliJson(await queueAz(() => runAz(args, TIMEOUT_MS)), z.array(AzPull));
-    return {
-      list,
-      org,
-      isOf,
-      result: pulls === null ? { problem: failed(unreadable(what)) } : { pulls }
-    };
+    return pulls === null ? { problem: failed(unreadable(what)) } : { pulls };
   } catch (error) {
-    return { list, org, isOf, result: { problem: problemOf(error, org, what) } };
+    return { problem: problemOf(error, org, what) };
   }
 }
 
@@ -262,7 +296,7 @@ function unreadable(what: string): string {
 }
 
 function sourceOf(pull: AzPull, org: string): PrSource | null {
-  const repo = canonical([org, pull.repository.project.name, pull.repository.name]);
+  const repo = repoOf(pull.repository, org);
   if (repo === null) {
     return null;
   }
@@ -274,6 +308,10 @@ function sourceOf(pull: AzPull, org: string): PrSource | null {
     number,
     url: pullUrl({ repo, number })
   };
+}
+
+function repoOf(repository: AzPull['repository'], org: string): string | null {
+  return canonical([org, repository.project.name, repository.name]);
 }
 
 function isIn(row: ListedPr, test: (repo: string) => boolean): boolean {
@@ -339,7 +377,14 @@ function rowOf(
         }
       : null,
     closedAt: pull.closedDate ?? null,
-    local: null
+    local: null,
+    branches: {
+      base: branchOf(pull.targetRefName),
+      head: branchOf(pull.sourceRefName),
+      headRepo: pull.forkSource
+        ? repoOf(pull.forkSource.repository, namesOf(source.repo).org)
+        : source.repo
+    }
   };
 }
 
@@ -369,7 +414,8 @@ async function unlistedRow(
         lists: [],
         autoMerge: null,
         closedAt: null,
-        local: null
+        local: null,
+        branches: null
       };
   const isFinal = old.state === PrState.MERGED || old.state === PrState.CLOSED;
   if ((isFinal && old.closedAt !== null) || source.kind !== ChangeSourceKind.PR) {

@@ -11,5 +11,8 @@
   "additions": 1,
   "deletions": 1,
   "autoMerge": null,
-  "closedAt": "{{toolsMergedAt}}"
+  "closedAt": "{{toolsMergedAt}}",
+  "baseRef": "main",
+  "headRef": "feature/pr-5",
+  "headRepo": "acme/tools"
 }

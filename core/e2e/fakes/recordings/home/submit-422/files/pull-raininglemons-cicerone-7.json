@@ -11,5 +11,8 @@
   "additions": 96,
   "deletions": 58,
   "autoMerge": null,
-  "closedAt": null
+  "closedAt": null,
+  "baseRef": "main",
+  "headRef": "feature/singleton",
+  "headRepo": "raininglemons/cicerone"
 }

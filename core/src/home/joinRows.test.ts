@@ -43,6 +43,7 @@ const listed = (
   autoMerge: null,
   closedAt: null,
   local: null,
+  branches: null,
   ...extra
 });
 
@@ -125,15 +126,6 @@ describe('joinRows', () => {
       ['pr-1', 9, 2],
       ['pr-3', 4, null]
     ]);
-  });
-
-  it('drops a cached row that is in no list and has no guide left', () => {
-    const rows = joinRows(
-      [listed('pr-1', [], '2026-11-30T10:00:00Z'), listed('pr-2', [HomeList.MINE], null)],
-      [],
-      new Map()
-    );
-    expect(rows.map((row) => row.id)).toEqual(['pr-2']);
   });
 
   it('makes a guide merged here a merged row whatever the GitHub fields say, listed or not', () => {

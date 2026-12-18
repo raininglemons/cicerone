@@ -170,7 +170,7 @@ describe('fixture:home for M5', () => {
 });
 
 const DETAIL_JQ =
-  '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}';
+  '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function fake(scenario: string, argv: string[], log: string, stdin = ''): string {

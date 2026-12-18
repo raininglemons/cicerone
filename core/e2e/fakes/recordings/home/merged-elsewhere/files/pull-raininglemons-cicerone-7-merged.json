@@ -11,5 +11,8 @@
   "additions": 96,
   "deletions": 58,
   "autoMerge": null,
-  "closedAt": "2026-12-02T21:40:00Z"
+  "closedAt": "2026-12-02T21:40:00Z",
+  "baseRef": "main",
+  "headRef": "feature/singleton",
+  "headRepo": "raininglemons/cicerone"
 }

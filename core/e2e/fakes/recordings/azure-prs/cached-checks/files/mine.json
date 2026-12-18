@@ -13,7 +13,7 @@
       "displayName": "Grace Hopper",
       "uniqueName": "ada@contoso.example"
     },
-    "sourceRefName": "refs/heads/feature/HAY-318-connection-singleton",
+    "sourceRefName": "refs/heads/feature/HAY-320-draft-retry",
     "targetRefName": "refs/heads/main",
     "mergeStatus": "succeeded",
     "mergeId": "00000000-0000-4000-8000-000000000042",

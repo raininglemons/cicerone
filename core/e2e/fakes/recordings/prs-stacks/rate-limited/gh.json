@@ -1,0 +1,96 @@
+[
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--review-requested=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "review-requested.json"
+  },
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--author=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "mine.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls?state=open&per_page=100",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stderr": "HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/repos/acme/tools/pulls?state=open&per_page=100)\n",
+    "exitCode": 1
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/20",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stdoutFile": "pull-acme-tools-20.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/21",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stdoutFile": "pull-acme-tools-21.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/22",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stdoutFile": "pull-acme-tools-22.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/23",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stdoutFile": "pull-acme-tools-23.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/24",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stdoutFile": "pull-acme-tools-24.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/pulls/25",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stdoutFile": "pull-acme-tools-25.json"
+  },
+  {
+    "argv": ["api", "graphql", "--input", "-"],
+    "stdoutFile": "checks.json"
+  }
+]

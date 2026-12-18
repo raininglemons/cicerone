@@ -11,5 +11,8 @@
   "additions": 120,
   "deletions": 33,
   "autoMerge": null,
-  "closedAt": null
+  "closedAt": null,
+  "baseRef": "main",
+  "headRef": "feature/pr-41",
+  "headRepo": "acme/widgets"
 }

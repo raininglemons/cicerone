@@ -15,7 +15,11 @@ import type { TicketSource } from '../tickets/TicketSource.js';
 export type PullRef = RepoRef & { number: number };
 export type PrSource = Extract<Source, { kind: ChangeSourceKind.PR }>;
 
-export type Listed = { rows: ListedPr[]; lists: Pick<HomeData['lists'], HostList> };
+export type Listed = {
+  rows: ListedPr[];
+  lists: Pick<HomeData['lists'], HostList>;
+  openPullsAt: HomeData['openPullsAt'];
+};
 export type GuideAt = { dir: string; head: string; baseSha: string; source: PrSource };
 export type LineComment = DraftTarget & { body: string };
 export type ReviewPost = GuideAt & {
@@ -41,6 +45,7 @@ export interface Provider {
     config: Config;
     cache: HomeData;
     guides: GuideOnDisk[];
+    local: Promise<ListedPr[]>;
   }): Promise<Listed | null>;
   countBehind(asks: BehindAsk[]): Promise<Map<string, number>>;
   checkReview(review: ReviewPost): void;

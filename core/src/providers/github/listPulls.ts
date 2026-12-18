@@ -6,7 +6,7 @@ import { ChangeSourceKind } from '../../schema/ChangeSet.js';
 import type { ChangeSource } from '../../schema/ChangeSet.js';
 import type { Config } from '../../schema/Config.js';
 import { HomeList, ListProblemCode, PrState } from '../../schema/HomeData.js';
-import type { HomeData, HomeRow, ListStatus } from '../../schema/HomeData.js';
+import type { HomeData, HomeRow, ListStatus, PrBranches } from '../../schema/HomeData.js';
 import { parseRepoRef, RepoHost } from '../../schema/RepoRef.js';
 import type { RepoRef } from '../../schema/RepoRef.js';
 import { classifyGhFailure } from './classifyGhFailure.js';
@@ -15,6 +15,8 @@ import type { ListedPr } from '../../home/joinRows.js';
 import { queueGh } from './queueGh.js';
 import { rowId } from '../../home/rowId.js';
 import type { GuideOnDisk } from '../../home/scanGuides.js';
+import { problemsIn, pullIn } from '../../home/pullIn.js';
+import type { OpenPulls } from '../../home/pullIn.js';
 import type { Listed } from '../Provider.js';
 
 type Lists = Listed['lists'];
@@ -26,7 +28,9 @@ const SEARCH_FIELDS = 'number,title,repository,author,updatedAt,url,isDraft';
 const WATCHED_JQ =
   '.[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft}';
 const DETAIL_JQ =
-  '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at}';
+  '{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}';
+const OPEN_JQ =
+  '.[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}';
 
 const GhListEntry = z.object({
   number: z.int().positive(),
@@ -37,6 +41,13 @@ const GhListEntry = z.object({
   isDraft: z.boolean()
 });
 type GhListEntry = z.infer<typeof GhListEntry>;
+
+const GhBranches = z.object({
+  baseRef: z.string().min(1),
+  headRef: z.string().min(1),
+  headRepo: z.string().min(1).nullable()
+});
+const GhOpenEntry = GhListEntry.extend(GhBranches.shape);
 
 const GhSearchEntry = z.object({
   number: z.int().positive(),
@@ -56,17 +67,20 @@ const GhDetail = GhListEntry.omit({ number: true, url: true }).extend({
   additions: z.int().nonnegative(),
   deletions: z.int().nonnegative(),
   autoMerge: GhAutoMerge,
-  closedAt: z.iso.datetime().nullable()
+  closedAt: z.iso.datetime().nullable(),
+  ...GhBranches.shape
 });
 
 export async function listPulls({
   config,
   cache,
-  guides
+  guides,
+  local
 }: {
   config: Config;
   cache: HomeData;
   guides: GuideOnDisk[];
+  local: Promise<ListedPr[]>;
 }): Promise<Listed> {
   const now = new Date().toISOString();
   const cachedById = new Map(cache.rows.map((row) => [row.id, row]));
@@ -75,12 +89,11 @@ export async function listPulls({
       .filter((row) => row.lists.includes(list) && (ref === null || isIn(row, ref)))
       .map((row) => ({ ...row, lists: [list] }));
 
+  const watched = config.watchedRepos.map(parseRepoRef);
   const fetches = await Promise.all([
     fetchList(HomeList.REVIEW_REQUESTED, null, search('--review-requested=@me')),
     fetchList(HomeList.MINE, null, search('--author=@me')),
-    ...config.watchedRepos
-      .map(parseRepoRef)
-      .map((ref) => fetchList(HomeList.WATCHED, ref, pulls(ref)))
+    ...watched.map((ref) => fetchList(HomeList.WATCHED, ref, pulls(ref)))
   ]);
   const fresh = new Map<string, { listing: Listing; lists: HomeList[] }>();
   const stale: ListedPr[] = [];
@@ -99,23 +112,6 @@ export async function listPulls({
       }
     }
   }
-  const status = (list: HomeList): ListStatus => {
-    const problems = fetches.flatMap((fetch) =>
-      fetch.list === list && 'problem' in fetch.result ? [fetch.result.problem] : []
-    );
-    const [first] = problems;
-    if (!first) {
-      return { fetchedAt: now, problem: null };
-    }
-    const message = [...new Set(problems.map((problem) => problem.message))].join('; ');
-    return { fetchedAt: cache.lists[list].fetchedAt, problem: { code: first.code, message } };
-  };
-  const lists: Lists = {
-    [HomeList.REVIEW_REQUESTED]: status(HomeList.REVIEW_REQUESTED),
-    [HomeList.MINE]: status(HomeList.MINE),
-    [HomeList.WATCHED]: status(HomeList.WATCHED)
-  };
-
   const listedIds = new Set([...fresh.keys(), ...stale.map((row) => row.id)]);
   const detailed: Promise<ListedPr>[] = [...fresh].map(async ([id, { listing, lists }]) => ({
     ...(await freshRow(listing, cachedById.get(id))),
@@ -127,7 +123,39 @@ export async function listPulls({
     }
   }
   const rows = [...stale, ...(await Promise.all(detailed))];
-  return { rows: await fetchChecks(rows), lists };
+  const pulled = await pullIn({
+    rows,
+    cache,
+    watched,
+    local,
+    now,
+    list: openPulls,
+    detail: (row) => withDetail(row, cachedById.get(row.id))
+  });
+
+  const status = (list: HomeList): ListStatus => {
+    const failed = fetches.flatMap((fetch) =>
+      fetch.list === list && 'problem' in fetch.result ? [fetch.result.problem] : []
+    );
+    const problems = [...failed, ...problemsIn(pulled, rows, list)];
+    const [first] = problems;
+    if (!first) {
+      return { fetchedAt: now, problem: null };
+    }
+    const message = [...new Set(problems.map((problem) => problem.message))].join('; ');
+    const fetchedAt = failed.length > 0 ? cache.lists[list].fetchedAt : now;
+    return { fetchedAt, problem: { code: first.code, message } };
+  };
+  const lists: Lists = {
+    [HomeList.REVIEW_REQUESTED]: status(HomeList.REVIEW_REQUESTED),
+    [HomeList.MINE]: status(HomeList.MINE),
+    [HomeList.WATCHED]: status(HomeList.WATCHED)
+  };
+  return {
+    rows: await fetchChecks([...rows, ...pulled.rows]),
+    lists,
+    openPullsAt: pulled.openPullsAt
+  };
 }
 
 type ListResult = { listings: Listing[] } | { problem: Problem };
@@ -187,11 +215,38 @@ async function pulls(ref: RepoRef): Promise<ListResult> {
   return { listings: entries.filter((entry) => entry !== null).map((entry) => ({ ref, entry })) };
 }
 
+async function openPulls(ref: RepoRef): Promise<OpenPulls> {
+  const result = await queueGh([
+    'api',
+    `repos/${ref.repo}/pulls?state=open&per_page=100`,
+    '--jq',
+    OPEN_JQ
+  ]);
+  if (result.exitCode !== 0) {
+    return { problem: problem(result, ref.repo) };
+  }
+  const entries = lines(result.stdout).map((line) => parseCliJson(line, GhOpenEntry));
+  if (entries.some((entry) => entry === null)) {
+    return { problem: unreadable(ref.repo) };
+  }
+  return {
+    rows: entries
+      .filter((entry) => entry !== null)
+      .map(({ baseRef, headRef, headRepo, ...entry }) => ({
+        ...listedRow({ ref, entry }, undefined),
+        branches: branchesOf({ baseRef, headRef, headRepo })
+      }))
+  };
+}
+
 async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<ListedPr> {
-  const { ref, entry } = listing;
-  const base: ListedPr = {
-    id: idOf(listing),
-    source: prSource(listing),
+  return withDetail(listedRow(listing, cached), cached);
+}
+
+function listedRow({ ref, entry }: Listing, cached: HomeRow | undefined): ListedPr {
+  return {
+    id: idOf({ ref, entry }),
+    source: prSource({ ref, entry }),
     title: entry.title,
     author: entry.author,
     updatedAt: entry.updatedAt,
@@ -207,13 +262,22 @@ async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<
     lists: [],
     autoMerge: null,
     closedAt: null,
-    local: null
+    local: null,
+    branches: null
   };
-  if (cached && cached.updatedAt === entry.updatedAt && cached.headSha !== null) {
-    const { headSha, state, files, additions, deletions, autoMerge, closedAt } = cached;
-    return { ...base, headSha, state, files, additions, deletions, autoMerge, closedAt };
+}
+
+async function withDetail(base: ListedPr, cached: HomeRow | undefined): Promise<ListedPr> {
+  // A cache from before stacks has no branches, so each of its PRs is asked once more.
+  const isKnown = cached?.headSha != null && cached.branches !== null;
+  if (cached && isKnown && cached.updatedAt === base.updatedAt) {
+    const { headSha, state, files, additions, deletions, autoMerge, closedAt, branches } = cached;
+    return { ...base, headSha, state, files, additions, deletions, autoMerge, closedAt, branches };
   }
-  const detail = await fetchDetail(ref.repo, entry.number);
+  if (base.source.kind !== ChangeSourceKind.PR) {
+    return base;
+  }
+  const detail = await fetchDetail(base.source.repo, base.source.number);
   if (detail === NOT_FOUND) {
     return { ...base, state: PrState.UNKNOWN };
   }
@@ -246,7 +310,8 @@ async function unlistedRow(
         lists: [],
         autoMerge: null,
         closedAt: null,
-        local: null
+        local: null,
+        branches: null
       };
   // A merge is final, but a row cached before closedAt was asked for still needs it to become due.
   if (old.state === PrState.MERGED && old.closedAt !== null) {
@@ -279,12 +344,17 @@ async function fetchDetail(repo: string, number: number) {
     process.stderr.write(`could not read ${repo}#${number}: ${unreadable().message}\n`);
     return null;
   }
-  const { merged, state, autoMerge, ...detail } = parsed;
+  const { merged, state, autoMerge, baseRef, headRef, headRepo, ...detail } = parsed;
   return {
     ...detail,
     state: merged ? PrState.MERGED : state === 'open' ? PrState.OPEN : PrState.CLOSED,
-    autoMerge: autoMerge && autoMergeOf(autoMerge)
+    autoMerge: autoMerge && autoMergeOf(autoMerge),
+    branches: branchesOf({ baseRef, headRef, headRepo })
   };
+}
+
+function branchesOf({ baseRef, headRef, headRepo }: z.infer<typeof GhBranches>): PrBranches {
+  return { base: baseRef, head: headRef, headRepo: headRepo?.toLowerCase() ?? null };
 }
 
 function problem({ stderr }: Collected, repo?: string): Problem {

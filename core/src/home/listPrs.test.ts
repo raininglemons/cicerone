@@ -34,7 +34,8 @@ const row = (host: RepoHost, repo: string): HomeRow => ({
   guide: null,
   autoMerge: null,
   closedAt: null,
-  local: null
+  local: null,
+  branches: null
 });
 
 const lists = (status: (list: HomeList) => HostStatus): Listed['lists'] => ({
@@ -66,7 +67,8 @@ describe('listPrs', () => {
       PROVIDERS.length,
       answering(RepoHost.GITHUB, {
         rows: [githubRow],
-        lists: lists(() => ({ fetchedAt: NOW, problem: null }))
+        lists: lists(() => ({ fetchedAt: NOW, problem: null })),
+        openPullsAt: { 'github:a/c': NOW }
       }),
       answering(RepoHost.AZURE, {
         rows: [azureRow],
@@ -74,7 +76,8 @@ describe('listPrs', () => {
           list === HomeList.WATCHED
             ? { fetchedAt: NOW, problem: null }
             : { fetchedAt: EARLIER, problem: SIGNED_OUT }
-        )
+        ),
+        openPullsAt: { 'azure:o/p/s': LATER }
       })
     );
     const cache: HomeData = {
@@ -90,11 +93,13 @@ describe('listPrs', () => {
         })),
         [HomeList.LOCAL]: { fetchedAt: null, problem: null }
       },
-      watchedRepos: []
+      watchedRepos: [],
+      stacks: [],
+      openPullsAt: {}
     };
     const config = Config.parse({ watchedRepos: ['a/b', 'azure:o/p/r'] });
 
-    const listed = await listPrs(config, cache, []);
+    const listed = await listPrs(config, cache, [], Promise.resolve([]));
 
     expect(asked.get(RepoHost.GITHUB)?.config.watchedRepos).toEqual(['github:a/b']);
     expect(asked.get(RepoHost.AZURE)?.config.watchedRepos).toEqual(['azure:o/p/r']);
@@ -113,5 +118,6 @@ describe('listPrs', () => {
       }
     });
     expect(listed.lists[HomeList.WATCHED]).toMatchObject({ fetchedAt: NOW, problem: null });
+    expect(listed.openPullsAt).toEqual({ 'github:a/c': NOW, 'azure:o/p/s': LATER });
   });
 });
