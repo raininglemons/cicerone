@@ -12,6 +12,7 @@ import type { RepoRef } from '../../schema/RepoRef.js';
 import { classifyGhFailure } from './classifyGhFailure.js';
 import { fetchChecks } from './fetchChecks.js';
 import type { ListedPr } from '../../home/joinRows.js';
+import { askRules } from './askRules.js';
 import { queueGh } from './queueGh.js';
 import { rowId } from '../../home/rowId.js';
 import type { GuideOnDisk } from '../../home/scanGuides.js';
@@ -136,7 +137,8 @@ export async function listPulls({
       const owner = ref.repo.split('/')[0] ?? '';
       return openPage(ref, `head=${owner}:${encodeURIComponent(head)}`);
     },
-    detail: (row) => withDetail(row, cachedById.get(row.id))
+    detail: (row) => withDetail(row, cachedById.get(row.id)),
+    askRules
   });
 
   const status = (list: HomeList): ListStatus => {
@@ -158,7 +160,8 @@ export async function listPulls({
   return {
     rows: await fetchChecks([...rows, ...pulled.rows]),
     lists,
-    openPullsAt: pulled.openPullsAt
+    openPullsAt: pulled.openPullsAt,
+    branchRules: pulled.branchRules
   };
 }
 
@@ -309,10 +312,20 @@ async function withDetail(base: ListedPr, cached: HomeRow | undefined): Promise<
   if (!cached) {
     return base;
   }
-  // Only the detail's own fields come from the cache: its lists may be ones the PR has since left.
-  const { headSha, files, additions, deletions, autoMerge, closedAt } = cached;
+  // The cached time stays with the cached head, so the next poll asks again; the lists stay fresh.
+  const { updatedAt, headSha, files, additions, deletions, autoMerge, closedAt } = cached;
   const branches = base.branches ?? cached.branches;
-  return { ...base, headSha, files, additions, deletions, autoMerge, closedAt, branches };
+  return {
+    ...base,
+    updatedAt,
+    headSha,
+    files,
+    additions,
+    deletions,
+    autoMerge,
+    closedAt,
+    branches
+  };
 }
 
 async function unlistedRow(

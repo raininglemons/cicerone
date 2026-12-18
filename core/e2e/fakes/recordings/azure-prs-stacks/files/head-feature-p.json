@@ -1,0 +1,31 @@
+[
+  {
+    "pullRequestId": 49,
+    "codeReviewId": 49,
+    "status": "active",
+    "isDraft": false,
+    "title": "Add the rate limiter",
+    "description": null,
+    "creationDate": "2026-12-09T09:00:00.1234567+00:00",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/p",
+    "targetRefName": "refs/heads/main",
+    "mergeStatus": "succeeded",
+    "reviewers": [],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-2",
+      "name": "api",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      }
+    }
+  }
+]

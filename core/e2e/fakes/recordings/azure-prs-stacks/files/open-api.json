@@ -1,0 +1,118 @@
+[
+  {
+    "pullRequestId": 51,
+    "codeReviewId": 51,
+    "status": "active",
+    "isDraft": false,
+    "title": "Report limited calls",
+    "description": null,
+    "creationDate": "2026-12-11T09:00:00.1234567+00:00",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/r",
+    "targetRefName": "refs/heads/feature/q",
+    "mergeStatus": "succeeded",
+    "reviewers": [],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-2",
+      "name": "api",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      }
+    }
+  },
+  {
+    "pullRequestId": 50,
+    "codeReviewId": 50,
+    "status": "active",
+    "isDraft": false,
+    "title": "Limit the search endpoint",
+    "description": null,
+    "creationDate": "2026-12-10T09:00:00.1234567+00:00",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/q",
+    "targetRefName": "refs/heads/feature/p",
+    "mergeStatus": "succeeded",
+    "reviewers": [],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-2",
+      "name": "api",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      }
+    }
+  },
+  {
+    "pullRequestId": 53,
+    "codeReviewId": 53,
+    "status": "active",
+    "isDraft": false,
+    "title": "Release 2026.12",
+    "description": null,
+    "creationDate": "2026-12-13T09:00:00.1234567+00:00",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/release/2026.12",
+    "targetRefName": "refs/heads/main",
+    "mergeStatus": "succeeded",
+    "reviewers": [],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-2",
+      "name": "api",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      }
+    }
+  },
+  {
+    "pullRequestId": 54,
+    "codeReviewId": 54,
+    "status": "active",
+    "isDraft": false,
+    "title": "Fix the release notes",
+    "description": null,
+    "creationDate": "2026-12-14T09:00:00.1234567+00:00",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/s",
+    "targetRefName": "refs/heads/release/2026.12",
+    "mergeStatus": "succeeded",
+    "reviewers": [],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-2",
+      "name": "api",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      }
+    }
+  }
+]

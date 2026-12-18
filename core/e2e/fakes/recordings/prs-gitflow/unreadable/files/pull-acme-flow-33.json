@@ -1,0 +1,18 @@
+{
+  "headSha": "3333333333333333333333333333333333333333",
+  "state": "open",
+  "merged": false,
+  "title": "Fix the export path",
+  "author": "linus",
+  "updatedAt": "2026-12-13T09:00:00Z",
+  "url": "https://github.com/acme/flow/pull/33",
+  "isDraft": false,
+  "files": 1,
+  "additions": 1,
+  "deletions": 0,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "develop",
+  "headRef": "feature/flow-33",
+  "headRepo": "acme/flow"
+}

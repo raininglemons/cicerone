@@ -1,0 +1,18 @@
+{
+  "headSha": "3030303030303030303030303030303030303030",
+  "state": "open",
+  "merged": false,
+  "title": "Release 2026.12",
+  "author": "linus",
+  "updatedAt": "2026-12-10T09:00:00Z",
+  "url": "https://github.com/acme/flow/pull/30",
+  "isDraft": false,
+  "files": 1,
+  "additions": 1,
+  "deletions": 0,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "main",
+  "headRef": "develop",
+  "headRepo": "acme/flow"
+}

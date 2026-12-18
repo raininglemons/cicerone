@@ -326,6 +326,7 @@ Every scenario that runs `prs` against `prs-lists`'s searches also answers the o
 - `gh api repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=50 …` → `files/pulls-acme-tools.jsonl`: #20–#26, for the test that watches `acme/tools`.
 - `gh api repos/acme/tools/pulls/<n>` for #20–#26 → `files/pull-acme-tools-<n>.json`.
 - `gh api graphql --input -` → `files/checks.json`: no PR, so each row keeps its cached checks.
+- `gh api repos/acme/tools/branches/<branch> --jq {protected, classic: .protection.enabled}` for `feature/a`, `feature/b` and `feature/x` → `files/branch-unprotected.json`: not protected; `gh api repos/acme/tools --jq {defaultBranch: .default_branch}` → `files/repo-acme-tools.json`: `main`, for the watched test, whose list names no default branch. `rate-limited` and `detail-failed` carry the same.
 - The branches match the worktrees fixture (`fixtures/worktrees`): `feature/a` and `feature/b` join #20 and #21, `feature/c` (on `feature/a`) stacks on #20, and `feature/e` stays apart from #25.
 
 ## prs-stacks/rate-limited
@@ -335,6 +336,37 @@ Every scenario that runs `prs` against `prs-lists`'s searches also answers the o
 ## prs-stacks/detail-failed
 
 - `prs-stacks` without the watched listing, and with #20's detail call exiting 1 with `gh: Bad Gateway (HTTP 502)`: the pulled-in #20 keeps the lookup's branches and no list, whatever the cache held.
+
+## prs-stacks/pushed-unread
+
+- `prs-stacks`, with #21's `updatedAt` moved to `2026-12-12T09:00:00Z` in the review-requested search and its detail call exiting 1 with `gh: Bad Gateway (HTTP 502)`: #21 keeps the cached head and the cached `updatedAt`.
+
+## prs-stacks/pushed
+
+- `prs-stacks/pushed-unread`'s search, with #21's detail answering head `2b2b…2b` at `2026-12-12T09:00:00Z`: the poll after a failed detail asks again and gets the new head.
+
+## prs-gitflow
+
+`acme/flow`, a gitflow repository watched by no one, for `prsStacks.e2e.ts`.
+
+- `gh search prs --review-requested=@me …` → #31 `feature/flow-31` on `develop`, and #37 `stack/4` on `stack/3`; `--author=@me` → none.
+- The open-PR list's page 1 → `files/open-acme-flow.jsonl`, default branch `main`: #30 `develop` on `main` (the release PR), #31–#33 on `develop`, and the stack #34 `stack/1` on `develop`, #35 `stack/2`, #36 `stack/3`, #37 `stack/4`, each on the one before.
+- `branches/develop` → `files/branch-ruleset.json` (protected, not classically) and `rules/branches/develop` → `files/rules-pull-request.json` (`pull_request`, `deletion`): protected. `branches/stack%2F2` → protected by rulesets, `rules/branches/stack%2F2` → `files/rules-copilot.json` (`copilot_code_review` only): not protected. `branches/stack%2F1`, `stack%2F3` → `files/branch-unprotected.json`.
+- `gh api repos/acme/flow/pulls/<n>` for #31 and #34–#37 → `files/pull-acme-flow-<n>.json`; `gh api graphql --input -` → `files/checks.json`, no PR. No head lookup is recorded, so walking past `develop` fails the run.
+
+## prs-gitflow/unreadable
+
+- `prs-gitflow`, with `branches/develop` exiting 1 with `gh: Resource not accessible by integration (HTTP 403)`, and details for #30, #32 and #33: one line on stderr, and the stack the default branch alone gives, rooted at #30.
+
+## azure-prs-stacks
+
+`contoso/haystack (web)/api`, in the configured project but not watched, for `azurePrs.e2e.ts`.
+
+- `repos pr list --project 'haystack (web)' --status active --reviewer {{azureMe}}` → `files/review.json`: #50 `feature/q` on `feature/p`, #54 `feature/s` on `release/2026.12`; `--creator` → none. gh's lists → `files/gh-empty.json`.
+- `repos pr list … --repository api --status active` → `files/open-api.json`: #50, #51 `feature/r` on `feature/q`, #53 `release/2026.12` on `main`, #54. It leaves out #49.
+- `repos pr list … --repository api --status active --source-branch feature/p` → `files/head-feature-p.json`: #49 `feature/p` on `main` (A21).
+- `repos show --project 'haystack (web)' --repository api` → `files/repo-api.json`: id `r-2`, default `refs/heads/main` (A19). `repos policy list --project 'haystack (web)' --repository-id r-2` → `files/policies-api.json`: reviewers on `main` (exact), a build on `refs/heads/release/` (prefix), and a policy on `feature/q` of another repository, which doesn't count (A20).
+- No `pr policy list` is recorded: no pull request names a source commit, so none is asked for checks.
 
 ## merge-\* (shared)
 
@@ -554,12 +586,13 @@ Pull request 42 of `azure:contoso/haystack%20%28web%29/web` over the singleton f
 - `--repository web` → #42, #45 (`mergeStatus` `conflicts`), #46 (auto-complete by Ada, squash, from the fork `web-fork` in the same project).
 - Each pull request has a branch of its own, `feature/HAY-3xx-…` on `main`, except #45, which is on #42's `feature/HAY-318-connection-singleton`: one stack, #42 then #45 (the same in every `azure-prs/*`).
 - `pr policy list` for #42 (Build approved, reviewers rejected: checks passed), #45 (Build running), #46 (Status rejected), #47 (Build approved).
+- `repos show --project 'haystack (web)' --repository web` → `files/repo-web.json` (id `r-1`, default `refs/heads/main`), and `repos policy list … --repository-id r-1` → `files/policies-web.json` (reviewers on `main`), for #42's protection; the same in `cached-checks`, `no-me` and `unknown-me`.
 
 ## azure-prs/cached-checks, /no-me, /signed-out
 
 - `azure-prs` without #42's policy call, for a second fetch over a cache where #42 passed.
 - `azure-prs` plus `account show` (`grace@contoso.example`) and `devops invoke --area IMS --resource Identities` for her, for an empty `cache/azure.json`.
-- The three lists exiting 1 with az's signed-out text.
+- The three lists, and `repos show`, exiting 1 with az's signed-out text.
 
 ## azure-doctor, -no-extension, -signed-out
 

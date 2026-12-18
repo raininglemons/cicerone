@@ -3,13 +3,20 @@ import { PrState } from '../schema/HomeData.js';
 import type { HomeData, ListStatus } from '../schema/HomeData.js';
 import { formatRepoRef } from '../schema/RepoRef.js';
 import type { RepoRef } from '../schema/RepoRef.js';
-import { findStacks } from './findStacks.js';
+import { branchRules } from './branchRules.js';
+import type { AskRules, Rules } from './branchRules.js';
+import { findStacks, parentHeads } from './findStacks.js';
 import type { Layerable } from './findStacks.js';
 import type { ListedPr } from './joinRows.js';
 
 type Problem = NonNullable<ListStatus['problem']>;
 export type OpenPulls = { rows: ListedPr[]; defaultBranch: string | null } | { problem: Problem };
-export type PulledIn = { rows: ListedPr[]; openPullsAt: Record<string, string> };
+export type PulledIn = {
+  rows: ListedPr[];
+  openPullsAt: Record<string, string>;
+  branchRules: HomeData['branchRules'];
+};
+type LookUp = (ref: RepoRef, head: string) => Promise<OpenPulls>;
 
 // Under the app's 5-minute poll, so every poll past the first finds the window over.
 const EVERY_MS = 4 * 60 * 1000;
@@ -23,7 +30,8 @@ export async function pullIn({
   now,
   list,
   lookUp,
-  detail
+  detail,
+  askRules
 }: {
   rows: ListedPr[];
   cache: HomeData;
@@ -31,30 +39,34 @@ export async function pullIn({
   local: Promise<ListedPr[]>;
   now: string;
   list: (ref: RepoRef) => Promise<OpenPulls>;
-  lookUp: (ref: RepoRef, head: string) => Promise<OpenPulls>;
+  lookUp: LookUp;
   detail: (row: ListedPr) => Promise<ListedPr>;
+  askRules: AskRules;
 }): Promise<PulledIn> {
-  const pulled: PulledIn = { rows: [], openPullsAt: {} };
-  const repos = visibleRepos(rows, watched);
-  if (repos.length === 0) {
-    return pulled;
-  }
+  const rules = branchRules(cache, now, askRules);
+  const openPullsAt: Record<string, string> = {};
   const fetched = new Set<string>();
   const found = await Promise.all(
-    repos.map(async (ref) => {
+    visibleRepos(rows, watched).map(async (ref) => {
       const key = formatRepoRef(ref);
       const at = cache.openPullsAt[key];
       if (at !== undefined && Date.parse(now) - Date.parse(at) < EVERY_MS) {
-        pulled.openPullsAt[key] = at;
+        openPullsAt[key] = at;
         return cachedIn(cache, ref);
       }
-      pulled.openPullsAt[key] = now;
+      openPullsAt[key] = now;
       const answer = await list(ref);
       if ('problem' in answer) {
         warn(ref, answer.problem);
         return cachedIn(cache, ref);
       }
-      const parents = await ancestors(ref, answer.defaultBranch, [...rows, ...answer.rows], lookUp);
+      if (answer.defaultBranch !== null) {
+        rules.noteDefault(ref, answer.defaultBranch, now);
+      }
+      const parents =
+        answer.rows.length === 0
+          ? []
+          : await ancestors(ref, [...rows, ...answer.rows], lookUp, rules);
       const open = [...answer.rows, ...parents];
       for (const row of open) {
         fetched.add(row.id);
@@ -63,26 +75,32 @@ export async function pullIn({
     })
   );
   const known = new Set(rows.map((row) => row.id));
-  const candidates = found.flat().filter((row) => !known.has(row.id));
-  const stacked = inStacks([...rows, ...candidates, ...(await local)]);
-  pulled.rows = await Promise.all(
-    candidates
-      .filter((row) => stacked.has(row.id))
-      .map((row) => (fetched.has(row.id) ? detail(row) : row))
+  const candidates = [...new Map(found.flat().map((row) => [row.id, row])).values()].filter(
+    (row) => !known.has(row.id)
   );
-  return pulled;
+  const all = layerables([...rows, ...candidates, ...(await local)]);
+  await Promise.all(parentHeads(all).map(({ ref, branches }) => rules.ensure(ref, branches)));
+  const { stacks } = findStacks(all, rules.isProtected);
+  const stacked = new Set(stacks.flatMap(({ layers }) => layers.map(({ rowId }) => rowId)));
+  return {
+    rows: await Promise.all(
+      candidates
+        .filter((row) => stacked.has(row.id))
+        .map((row) => (fetched.has(row.id) ? detail(row) : row))
+    ),
+    openPullsAt,
+    branchRules: rules.all()
+  };
 }
 
-// The list misses the oldest open PRs, which are a stack's bottom layers, so each parent is asked by its branch.
+// The list misses old PRs, often a stack's bottom, so parents are asked for.
 async function ancestors(
   ref: RepoRef,
-  defaultBranch: string | null,
   pool: ListedPr[],
-  lookUp: (ref: RepoRef, head: string) => Promise<OpenPulls>
+  lookUp: LookUp,
+  rules: Rules
 ): Promise<ListedPr[]> {
-  if (defaultBranch === null) {
-    return [];
-  }
+  const key = formatRepoRef(ref);
   const heads = new Map<string, ListedPr>();
   for (const row of pool) {
     remember(heads, ref, row);
@@ -92,8 +110,12 @@ async function ancestors(
   let lookups = 0;
   for (const start of pool.filter((row) => isIn(row, ref) && row.lists.length > 0)) {
     let base = start.branches?.base;
-    while (base !== undefined && base !== defaultBranch && !visited.has(base)) {
+    while (base !== undefined && !visited.has(base)) {
       visited.add(base);
+      await rules.ensure(ref, [base]);
+      if (rules.defaultOf(ref) === null || rules.isProtected(key, base)) {
+        break;
+      }
       let parent = heads.get(base);
       if (!parent && lookups < MAX_LOOKUPS) {
         lookups += 1;
@@ -159,14 +181,13 @@ function cachedIn(cache: HomeData, ref: RepoRef): ListedPr[] {
     .map((row) => ({ ...row, lists: [], local: null }));
 }
 
-function inStacks(rows: ListedPr[]): Set<string> {
+function layerables(rows: ListedPr[]): Layerable[] {
   const byId = new Map<string, Layerable>();
   for (const row of rows) {
     const seen = byId.get(row.id);
     byId.set(row.id, { ...row, guide: null, lists: [...(seen?.lists ?? []), ...row.lists] });
   }
-  const { stacks } = findStacks([...byId.values()]);
-  return new Set(stacks.flatMap(({ layers }) => layers.map(({ rowId }) => rowId)));
+  return [...byId.values()];
 }
 
 function isIn(row: Pick<ListedPr, 'source'>, ref: RepoRef): boolean {

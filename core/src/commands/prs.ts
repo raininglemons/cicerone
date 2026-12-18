@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { listWorktrees } from '../change/listWorktrees.js';
+import { protectedIn } from '../home/branchRules.js';
 import { findStacks } from '../home/findStacks.js';
 import { joinProblems } from '../home/joinProblems.js';
 import { joinRows } from '../home/joinRows.js';
@@ -31,7 +32,8 @@ const EMPTY: HomeData = {
   },
   watchedRepos: [],
   stacks: [],
-  openPullsAt: {}
+  openPullsAt: {},
+  branchRules: {}
 };
 
 export async function run(argv: string[]): Promise<void> {
@@ -42,7 +44,7 @@ export async function run(argv: string[]): Promise<void> {
   const cache = (await readJson(cachePath, HomeData).catch(() => null)) ?? EMPTY;
   const guides = await scanGuides(home);
   const listing = listLocal(config.repos, guides);
-  const [{ rows, lists, openPullsAt }, local] = await Promise.all([
+  const [{ rows, lists, openPullsAt, branchRules }, local] = await Promise.all([
     isCached
       ? cachedPrs(cache)
       : listPrs(
@@ -62,13 +64,17 @@ export async function run(argv: string[]): Promise<void> {
       local: null
     }));
   const behind = await countBehind(hosted, guides, cache, isCached);
-  const stacked = findStacks(joinRows([...hosted, ...local.rows], guides, behind));
+  const stacked = findStacks(
+    joinRows([...hosted, ...local.rows], guides, behind),
+    protectedIn(branchRules)
+  );
   const data = HomeData.parse({
     rows: stacked.rows,
     lists: { ...lists, [HomeList.LOCAL]: local.status },
     watchedRepos: config.watchedRepos,
     stacks: stacked.stacks,
-    openPullsAt
+    openPullsAt,
+    branchRules
   });
   await writeJson(cachePath, HomeData, data);
   process.stdout.write(`${JSON.stringify(data)}\n`);

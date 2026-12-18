@@ -1,0 +1,30 @@
+[
+  {
+    "author": {
+      "login": "linus"
+    },
+    "isDraft": false,
+    "number": 31,
+    "repository": {
+      "name": "flow",
+      "nameWithOwner": "acme/flow"
+    },
+    "title": "Add the export button",
+    "updatedAt": "2026-12-11T09:00:00Z",
+    "url": "https://github.com/acme/flow/pull/31"
+  },
+  {
+    "author": {
+      "login": "linus"
+    },
+    "isDraft": false,
+    "number": 37,
+    "repository": {
+      "name": "flow",
+      "nameWithOwner": "acme/flow"
+    },
+    "title": "Drop the old report code",
+    "updatedAt": "2026-12-17T09:00:00Z",
+    "url": "https://github.com/acme/flow/pull/37"
+  }
+]

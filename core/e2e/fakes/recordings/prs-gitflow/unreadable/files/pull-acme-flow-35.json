@@ -1,0 +1,18 @@
+{
+  "headSha": "3535353535353535353535353535353535353535",
+  "state": "open",
+  "merged": false,
+  "title": "Read reports from the model",
+  "author": "linus",
+  "updatedAt": "2026-12-15T09:00:00Z",
+  "url": "https://github.com/acme/flow/pull/35",
+  "isDraft": false,
+  "files": 1,
+  "additions": 1,
+  "deletions": 0,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "stack/1",
+  "headRef": "stack/2",
+  "headRepo": "acme/flow"
+}

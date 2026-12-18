@@ -31,6 +31,7 @@ import {
   ListStatus,
   LocalWorktree,
   PrBranches,
+  BranchRules,
   Stack,
   StackLayer
 } from './HomeData.js';
@@ -104,6 +105,7 @@ const SHARED = {
   ListStatus,
   StackLayer,
   Stack,
+  BranchRules,
   HomeData,
   ToolReport,
   DoctorReport,

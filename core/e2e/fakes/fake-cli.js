@@ -6,7 +6,7 @@ import { setTimeout } from 'node:timers';
 
 const UNRECORDED = 97;
 const HANG_LIMIT_MS = 60_000;
-const ASSUMPTION = /^A([1-9]|1[0-8])$/;
+const ASSUMPTION = /^A([1-9]|1[0-9]|2[01])$/;
 const [tool, ...argv] = process.argv.slice(2);
 
 function logCall(stdin, matched, exitCode, childPid) {

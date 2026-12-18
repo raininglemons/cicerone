@@ -1,0 +1,18 @@
+{
+  "headSha": "3434343434343434343434343434343434343434",
+  "state": "open",
+  "merged": false,
+  "title": "Extract the report model",
+  "author": "linus",
+  "updatedAt": "2026-12-14T09:00:00Z",
+  "url": "https://github.com/acme/flow/pull/34",
+  "isDraft": false,
+  "files": 1,
+  "additions": 1,
+  "deletions": 0,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "develop",
+  "headRef": "stack/1",
+  "headRepo": "acme/flow"
+}

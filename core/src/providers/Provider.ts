@@ -19,6 +19,7 @@ export type Listed = {
   rows: ListedPr[];
   lists: Pick<HomeData['lists'], HostList>;
   openPullsAt: HomeData['openPullsAt'];
+  branchRules: HomeData['branchRules'];
 };
 export type GuideAt = { dir: string; head: string; baseSha: string; source: PrSource };
 export type LineComment = DraftTarget & { body: string };

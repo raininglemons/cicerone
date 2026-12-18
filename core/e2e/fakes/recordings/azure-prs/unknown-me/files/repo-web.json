@@ -1,0 +1,6 @@
+{
+  "id": "r-1",
+  "name": "web",
+  "defaultBranch": "refs/heads/main",
+  "project": { "id": "p-1", "name": "Haystack (Web)" }
+}

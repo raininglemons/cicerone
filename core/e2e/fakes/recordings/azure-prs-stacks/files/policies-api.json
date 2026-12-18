@@ -1,0 +1,60 @@
+[
+  {
+    "id": 8,
+    "isEnabled": true,
+    "isBlocking": true,
+    "isDeleted": false,
+    "type": {
+      "id": "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd",
+      "displayName": "Minimum number of reviewers"
+    },
+    "settings": {
+      "minimumApproverCount": 1,
+      "scope": [
+        {
+          "refName": "refs/heads/main",
+          "matchKind": "Exact",
+          "repositoryId": "r-2"
+        }
+      ]
+    }
+  },
+  {
+    "id": 9,
+    "isEnabled": true,
+    "isBlocking": true,
+    "isDeleted": false,
+    "type": {
+      "id": "0609b952-1397-4640-95ec-e00a01b2c241",
+      "displayName": "Build"
+    },
+    "settings": {
+      "scope": [
+        {
+          "refName": "refs/heads/release/",
+          "matchKind": "Prefix",
+          "repositoryId": "r-2"
+        }
+      ]
+    }
+  },
+  {
+    "id": 10,
+    "isEnabled": true,
+    "isBlocking": true,
+    "isDeleted": false,
+    "type": {
+      "id": "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd",
+      "displayName": "Minimum number of reviewers"
+    },
+    "settings": {
+      "scope": [
+        {
+          "refName": "refs/heads/feature/q",
+          "matchKind": "Exact",
+          "repositoryId": "r-other"
+        }
+      ]
+    }
+  }
+]

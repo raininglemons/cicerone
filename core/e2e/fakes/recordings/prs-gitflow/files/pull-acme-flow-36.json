@@ -1,0 +1,18 @@
+{
+  "headSha": "3636363636363636363636363636363636363636",
+  "state": "open",
+  "merged": false,
+  "title": "Write reports through the model",
+  "author": "linus",
+  "updatedAt": "2026-12-16T09:00:00Z",
+  "url": "https://github.com/acme/flow/pull/36",
+  "isDraft": false,
+  "files": 1,
+  "additions": 1,
+  "deletions": 0,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "stack/2",
+  "headRef": "stack/3",
+  "headRepo": "acme/flow"
+}

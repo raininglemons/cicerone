@@ -15,6 +15,7 @@ const OPEN_PULLS =
   'repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1';
 const HEAD_A = 'repos/acme/tools/pulls?state=open&head=acme:feature%2Fa';
 const HEAD_X = 'repos/acme/tools/pulls?state=open&head=acme:feature%2Fx';
+const branch = (name: string) => `repos/acme/tools/branches/${encodeURIComponent(name)}`;
 const WATCHED = 'repos/acme/tools/pulls?state=open&sort=updated&direction=desc&per_page=50';
 
 let home: string;
@@ -105,6 +106,9 @@ describe('cicerone prs, stacks', () => {
         OPEN_PULLS,
         HEAD_A,
         HEAD_X,
+        branch('feature/a'),
+        branch('feature/b'),
+        branch('feature/x'),
         'repos/acme/tools/pulls/20',
         'repos/acme/tools/pulls/21',
         'repos/acme/tools/pulls/24',
@@ -199,6 +203,24 @@ describe('cicerone prs, stacks', () => {
     expect(layersOf(data)[0]?.layers.map(([id]) => id)).toEqual([pr(20), pr(21), pr(26)]);
   });
 
+  it('keeps the cached time with the cached head when a pushed PR cannot be read, so the next poll asks again', async () => {
+    await prs();
+    const unread = await prs([], home, 'prs-stacks/pushed-unread');
+    const read = await prs([], home, 'prs-stacks/pushed');
+
+    expect(apiPaths(unread)).toContain('repos/acme/tools/pulls/21');
+    expect(rowOf(homeData(unread), pr(21))).toMatchObject({
+      lists: [HomeList.REVIEW_REQUESTED],
+      updatedAt: '2026-12-11T09:00:00Z',
+      headSha: '21'.repeat(20)
+    });
+    expect(apiPaths(read)).toContain('repos/acme/tools/pulls/21');
+    expect(rowOf(homeData(read), pr(21))).toMatchObject({
+      updatedAt: '2026-12-12T09:00:00Z',
+      headSha: '2b'.repeat(20)
+    });
+  });
+
   it('asks again, once, for the branches of a PR cached before stacks', async () => {
     await prs();
     const cachePath = join(home, 'cache', 'home.json');
@@ -260,5 +282,45 @@ describe('cicerone prs, stacks', () => {
     expect(rowOf(data, wt('feature/b'))).toBeUndefined();
     expect(rowOf(data, pr(25))).toMatchObject({ lists: [HomeList.MINE], local: null });
     expect(rowOf(data, wt('feature/e'))?.lists).toEqual([HomeList.LOCAL]);
+  });
+});
+
+describe('cicerone prs, stacks in a gitflow repository', () => {
+  const flow = (n: number) => `github/acme__flow/pr-${n}`;
+
+  it('makes no layer of a protected develop, and still stacks four PRs built on it', async () => {
+    const run = await prs([], home, 'prs-gitflow');
+    const data = homeData(run);
+
+    expect(layersOf(data)).toEqual([
+      {
+        id: `stack/${flow(34)}`,
+        layers: [
+          [flow(34), null, 0],
+          [flow(35), flow(34), 1],
+          [flow(36), flow(35), 2],
+          [flow(37), flow(36), 3]
+        ]
+      }
+    ]);
+    expect(data.rows.map((row) => row.id).sort()).toEqual([31, 34, 35, 36, 37].map(flow).sort());
+    expect(data.branchRules['github:acme/flow']).toMatchObject({
+      defaultBranch: 'main',
+      protected: ['develop']
+    });
+    expect(apiPaths(run).filter((path) => path?.includes('state=open&head='))).toEqual([]);
+  });
+
+  it('stacks on the default branch alone when the protected branches cannot be read, and says so', async () => {
+    const run = await prs([], home, 'prs-gitflow/unreadable');
+    const data = homeData(run);
+
+    expect(run.stderr).toContain(
+      'could not read the protected branches of acme/flow: gh: Resource not accessible by integration (HTTP 403)'
+    );
+    expect(data.stacks.map(({ id }) => id)).toEqual([`stack/${flow(30)}`]);
+    expect(data.stacks[0]?.layers.map(({ rowId }) => rowId)).toEqual(
+      [30, 31, 32, 33, 34, 35, 36, 37].map(flow)
+    );
   });
 });

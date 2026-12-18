@@ -4,7 +4,7 @@ import { HomeList, PrState } from '../schema/HomeData.js';
 import type { GuideSummary, LocalWorktree } from '../schema/HomeData.js';
 import { AgentProvider } from '../schema/AgentSession.js';
 import { RepoHost } from '../schema/RepoRef.js';
-import { findStacks } from './findStacks.js';
+import { findStacks, parentHeads } from './findStacks.js';
 import type { Layerable } from './findStacks.js';
 
 const REPO = 'acme/tools';
@@ -263,5 +263,47 @@ describe('findStacks', () => {
     ]);
     expect(rows.map(id)).toEqual([pushed.id, ontop.id]);
     expect(rows[0]?.local).toEqual(onPushed.local);
+  });
+
+  it('never stacks on a protected branch: a gitflow develop is no layer, while a stack on it still is', () => {
+    const release = pr(1300, 'main', 'develop', [HomeList.MINE]);
+    const features = [1301, 1302, 1303].map((n) =>
+      pr(n, 'develop', `feature/${n}`, [HomeList.REVIEW_REQUESTED])
+    );
+    const deep = [
+      pr(1310, 'develop', 'stack/1'),
+      pr(1311, 'stack/1', 'stack/2'),
+      pr(1312, 'stack/2', 'stack/3'),
+      pr(1313, 'stack/3', 'stack/4', [HomeList.REVIEW_REQUESTED])
+    ];
+    const onDevelop = worktree('feature/local', 'develop');
+    const developTree = worktree('develop');
+    const isProtected = (repo: string, branch: string) =>
+      repo === 'github:acme/tools' && (branch === 'main' || branch === 'develop');
+
+    const { stacks } = findStacks(
+      [release, ...features, ...deep, onDevelop, developTree],
+      isProtected
+    );
+
+    expect(shape(stacks)).toEqual([
+      {
+        id: `stack/${deep[0]?.id}`,
+        layers: deep.map((row, depth) => [row.id, depth === 0 ? null : deep[depth - 1]?.id, depth])
+      }
+    ]);
+  });
+
+  it('names the heads of parents, the only branches whose protection matters', () => {
+    const rows = [
+      pr(1400, 'main', 'develop'),
+      pr(1401, 'develop', 'feature/a'),
+      pr(1402, 'feature/a', 'feature/b'),
+      pr(1403, 'main', 'feature/c')
+    ];
+
+    expect(parentHeads(rows)).toEqual([
+      { ref: { host: RepoHost.GITHUB, repo: REPO }, branches: ['develop', 'feature/a'] }
+    ]);
   });
 });

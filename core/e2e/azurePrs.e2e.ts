@@ -43,7 +43,7 @@ const idsIn = (data: HomeData, list: HomeList) =>
 const row = (data: HomeData, n: number) => data.rows.find((each) => each.id === id(n));
 const policyCalls = (run: CiceroneRun) =>
   run.calls
-    .filter((call) => call.tool === 'az' && call.argv.includes('policy'))
+    .filter((call) => call.tool === 'az' && call.argv[1] === 'pr' && call.argv[2] === 'policy')
     .map((call) => call.argv[call.argv.indexOf('--id') + 1]);
 
 describe('cicerone prs on Azure DevOps', () => {
@@ -170,5 +170,35 @@ describe('cicerone prs on Azure DevOps', () => {
         message: 'az is not installed'
       });
     }
+  });
+
+  it('asks for a missing parent in an unwatched repository by its branch, and stops at a protected release branch', async () => {
+    await writeFile(
+      join(home, 'config.json'),
+      JSON.stringify({ azure: { organization: 'contoso', projects: ['haystack (web)'] } })
+    );
+    const api = (n: number) => `azure/contoso__haystack-20-28web-29__api/pr-${n}`;
+
+    const run = await prs('azure-prs-stacks');
+    const data = homeData(run);
+
+    expect(data.stacks.map(({ layers }) => layers.map(({ rowId }) => rowId))).toEqual([
+      [api(49), api(50), api(51)]
+    ]);
+    expect(data.rows.map((each) => each.id).sort()).toEqual(
+      [api(49), api(50), api(51), api(54)].sort()
+    );
+    expect(Object.values(data.branchRules)).toEqual([
+      {
+        fetchedAt: expect.any(String),
+        defaultBranch: 'main',
+        protected: ['main', 'release/*'],
+        checked: null
+      }
+    ]);
+    const lookups = run.calls.filter((call) => call.argv.includes('--source-branch'));
+    expect(lookups.map((call) => call.argv[call.argv.indexOf('--source-branch') + 1])).toEqual([
+      'feature/p'
+    ]);
   });
 });

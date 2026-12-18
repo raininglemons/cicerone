@@ -15,7 +15,8 @@ type Lists = Listed['lists'];
 type Answer = { host: RepoHost; listed: Listed };
 
 export function cachedPrs(cache: HomeData): Listed {
-  return { rows: cache.rows, lists: cache.lists, openPullsAt: cache.openPullsAt };
+  const { rows, lists, openPullsAt, branchRules } = cache;
+  return { rows, lists, openPullsAt, branchRules };
 }
 
 export async function listPrs(
@@ -44,7 +45,8 @@ export async function listPrs(
     return {
       rows: [],
       lists: byList(() => ({ fetchedAt: null, problem: null })),
-      openPullsAt: {}
+      openPullsAt: {},
+      branchRules: {}
     };
   }
   if (answers.length === 1) {
@@ -55,6 +57,9 @@ export async function listPrs(
     lists: byList((list) => joinStatus(answers, list)),
     openPullsAt: Object.fromEntries(
       answers.flatMap(({ listed }) => Object.entries(listed.openPullsAt))
+    ),
+    branchRules: Object.fromEntries(
+      answers.flatMap(({ listed }) => Object.entries(listed.branchRules))
     )
   };
 }

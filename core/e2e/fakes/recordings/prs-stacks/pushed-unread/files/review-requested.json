@@ -1,0 +1,16 @@
+[
+  {
+    "author": {
+      "login": "linus"
+    },
+    "isDraft": false,
+    "number": 21,
+    "repository": {
+      "name": "tools",
+      "nameWithOwner": "acme/tools"
+    },
+    "title": "Expire sessions on logout",
+    "updatedAt": "2026-12-12T09:00:00Z",
+    "url": "https://github.com/acme/tools/pull/21"
+  }
+]

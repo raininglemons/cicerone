@@ -150,6 +150,15 @@ export const Stack = z.strictObject({
 });
 export type Stack = z.infer<typeof Stack>;
 
+// A trailing `*` matches every branch that starts with what precedes it; `checked: null` means complete.
+export const BranchRules = z.strictObject({
+  fetchedAt: z.iso.datetime(),
+  defaultBranch: z.string().min(1).nullable(),
+  protected: z.array(z.string().min(1)),
+  checked: z.array(z.string().min(1)).nullable()
+});
+export type BranchRules = z.infer<typeof BranchRules>;
+
 export const HomeData = z.strictObject({
   rows: z.array(HomeRow),
   lists: z.strictObject({
@@ -160,6 +169,7 @@ export const HomeData = z.strictObject({
   }),
   watchedRepos: z.array(z.string()),
   stacks: z.array(Stack).default([]),
-  openPullsAt: z.record(z.string(), z.iso.datetime()).default({})
+  openPullsAt: z.record(z.string(), z.iso.datetime()).default({}),
+  branchRules: z.record(z.string(), BranchRules).default({})
 });
 export type HomeData = z.infer<typeof HomeData>;

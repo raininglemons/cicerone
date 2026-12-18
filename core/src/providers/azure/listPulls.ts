@@ -21,6 +21,7 @@ import { parseRepoRef, RepoHost } from '../../schema/RepoRef.js';
 import type { RepoRef } from '../../schema/RepoRef.js';
 import type { Listed, PrSource } from '../Provider.js';
 import { askPull, AzPull, branchOf } from './askPull.js';
+import { askRules } from './askRules.js';
 import { readAzureCache, writeAzureCache } from './azureCache.js';
 import { classifyAzFailure } from './classifyAzFailure.js';
 import { askMe } from './me.js';
@@ -147,7 +148,7 @@ export async function listPulls({
       mergeShas.set(rowId(source), pull.lastMergeCommit?.commitId ?? null);
       return [rowOf(pull, source, [], cachedById.get(rowId(source)))];
     });
-    return { rows: open, defaultBranch: usualBase(open) };
+    return { rows: open, defaultBranch: null };
   };
   const pulled = await pullIn({
     rows: [...kept, ...rows],
@@ -157,7 +158,8 @@ export async function listPulls({
     now,
     list: (ref) => openPulls(ref, []),
     lookUp: (ref, head) => openPulls(ref, ['--source-branch', head]),
-    detail: async (row) => row
+    detail: async (row) => row,
+    askRules
   });
   rows.push(...pulled.rows);
 
@@ -186,7 +188,8 @@ export async function listPulls({
       [HomeList.MINE]: status(HomeList.MINE),
       [HomeList.WATCHED]: status(HomeList.WATCHED)
     },
-    openPullsAt: pulled.openPullsAt
+    openPullsAt: pulled.openPullsAt,
+    branchRules: pulled.branchRules
   };
 }
 
@@ -313,17 +316,6 @@ function sourceOf(pull: AzPull, org: string): PrSource | null {
     number,
     url: pullUrl({ repo, number })
   };
-}
-
-// az's list names no default branch; the base most open pull requests target stands in for it.
-function usualBase(rows: ListedPr[]): string | null {
-  const counts = new Map<string, number>();
-  for (const { branches } of rows) {
-    if (branches) {
-      counts.set(branches.base, (counts.get(branches.base) ?? 0) + 1);
-    }
-  }
-  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
 }
 
 function repoOf(repository: AzPull['repository'], org: string): string | null {

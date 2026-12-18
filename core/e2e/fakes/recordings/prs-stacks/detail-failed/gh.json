@@ -116,6 +116,37 @@
     "stdoutFile": "pull-acme-tools-26.json"
   },
   {
+    "argv": [
+      "api",
+      "repos/acme/tools/branches/feature%2Fa",
+      "--jq",
+      "{protected, classic: .protection.enabled}"
+    ],
+    "stdoutFile": "branch-unprotected.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/branches/feature%2Fb",
+      "--jq",
+      "{protected, classic: .protection.enabled}"
+    ],
+    "stdoutFile": "branch-unprotected.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/tools/branches/feature%2Fx",
+      "--jq",
+      "{protected, classic: .protection.enabled}"
+    ],
+    "stdoutFile": "branch-unprotected.json"
+  },
+  {
+    "argv": ["api", "repos/acme/tools", "--jq", "{defaultBranch: .default_branch}"],
+    "stdoutFile": "repo-acme-tools.json"
+  },
+  {
     "argv": ["api", "graphql", "--input", "-"],
     "stdoutFile": "checks.json"
   }

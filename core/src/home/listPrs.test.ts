@@ -13,6 +13,7 @@ const EARLIER = '2026-12-03T09:00:00.000Z';
 const LATER = '2026-12-03T10:00:00.000Z';
 const NOW = '2026-12-03T11:00:00.000Z';
 const SIGNED_OUT = { code: ListProblemCode.SIGNED_OUT, message: 'az is not signed in' };
+const RULES = { fetchedAt: NOW, defaultBranch: 'main', protected: [], checked: [] };
 
 const row = (host: RepoHost, repo: string): HomeRow => ({
   id: `${host}/${repo}/pr-1`,
@@ -68,7 +69,8 @@ describe('listPrs', () => {
       answering(RepoHost.GITHUB, {
         rows: [githubRow],
         lists: lists(() => ({ fetchedAt: NOW, problem: null })),
-        openPullsAt: { 'github:a/c': NOW }
+        openPullsAt: { 'github:a/c': NOW },
+        branchRules: { 'github:a/c': RULES }
       }),
       answering(RepoHost.AZURE, {
         rows: [azureRow],
@@ -77,7 +79,8 @@ describe('listPrs', () => {
             ? { fetchedAt: NOW, problem: null }
             : { fetchedAt: EARLIER, problem: SIGNED_OUT }
         ),
-        openPullsAt: { 'azure:o/p/s': LATER }
+        openPullsAt: { 'azure:o/p/s': LATER },
+        branchRules: { 'azure:o/p/s': { ...RULES, checked: null } }
       })
     );
     const cache: HomeData = {
@@ -95,7 +98,8 @@ describe('listPrs', () => {
       },
       watchedRepos: [],
       stacks: [],
-      openPullsAt: {}
+      openPullsAt: {},
+      branchRules: {}
     };
     const config = Config.parse({ watchedRepos: ['a/b', 'azure:o/p/r'] });
 
@@ -119,5 +123,6 @@ describe('listPrs', () => {
     });
     expect(listed.lists[HomeList.WATCHED]).toMatchObject({ fetchedAt: NOW, problem: null });
     expect(listed.openPullsAt).toEqual({ 'github:a/c': NOW, 'azure:o/p/s': LATER });
+    expect(Object.keys(listed.branchRules)).toEqual(['github:a/c', 'azure:o/p/s']);
   });
 });

@@ -1,0 +1,18 @@
+{
+  "headSha": "2424242424242424242424242424242424242424",
+  "state": "open",
+  "merged": false,
+  "title": "Built on a fork branch name",
+  "author": "raininglemons",
+  "updatedAt": "2026-12-14T09:00:00Z",
+  "url": "https://github.com/acme/tools/pull/24",
+  "isDraft": false,
+  "files": 1,
+  "additions": 24,
+  "deletions": 1,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "feature/x",
+  "headRef": "feature/y",
+  "headRepo": "acme/tools"
+}

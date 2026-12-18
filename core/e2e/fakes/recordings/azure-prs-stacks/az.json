@@ -1,0 +1,139 @@
+[
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--status",
+      "active",
+      "--reviewer",
+      "{{azureMe}}",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "review.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--status",
+      "active",
+      "--creator",
+      "{{azureMe}}",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "mine.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--repository",
+      "api",
+      "--status",
+      "active",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "open-api.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--repository",
+      "api",
+      "--status",
+      "active",
+      "--source-branch",
+      "feature/p",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3", "A21"],
+    "stdoutFile": "head-feature-p.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "show",
+      "--project",
+      "haystack (web)",
+      "--repository",
+      "api",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A19"],
+    "stdoutFile": "repo-api.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "policy",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--repository-id",
+      "r-2",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A20"],
+    "stdoutFile": "policies-api.json"
+  }
+]

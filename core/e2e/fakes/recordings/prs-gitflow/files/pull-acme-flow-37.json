@@ -1,0 +1,18 @@
+{
+  "headSha": "3737373737373737373737373737373737373737",
+  "state": "open",
+  "merged": false,
+  "title": "Drop the old report code",
+  "author": "linus",
+  "updatedAt": "2026-12-17T09:00:00Z",
+  "url": "https://github.com/acme/flow/pull/37",
+  "isDraft": false,
+  "files": 1,
+  "additions": 1,
+  "deletions": 0,
+  "autoMerge": null,
+  "closedAt": null,
+  "baseRef": "stack/3",
+  "headRef": "stack/4",
+  "headRepo": "acme/flow"
+}

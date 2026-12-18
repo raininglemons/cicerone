@@ -3,6 +3,8 @@ import type { ChangeSource } from '../schema/ChangeSet.js';
 import { HomeList, PrState } from '../schema/HomeData.js';
 import type { HomeRow, Stack, StackLayer } from '../schema/HomeData.js';
 import { formatRepoRef } from '../schema/RepoRef.js';
+import type { RepoRef } from '../schema/RepoRef.js';
+import type { IsProtected } from './branchRules.js';
 
 export type Layerable = Pick<
   HomeRow,
@@ -11,13 +13,19 @@ export type Layerable = Pick<
 
 type Forest = { stacks: Stack[]; inStack: Set<string> };
 
-export function findStacks<R extends Layerable>(rows: R[]): { stacks: Stack[]; rows: R[] } {
-  const joins = joinsOf(rows);
-  let forest = forestOf(rows, joins);
+const NONE: IsProtected = () => false;
+
+export function findStacks<R extends Layerable>(
+  rows: R[],
+  isProtected: IsProtected = NONE
+): { stacks: Stack[]; rows: R[] } {
+  const heads = headsOf(rows, isProtected);
+  const joins = joinsOf(rows, heads);
+  let forest = forestOf(rows, joins, heads, isProtected);
   const kept = new Map([...joins].filter(([, prId]) => forest.inStack.has(prId)));
   // Unjoining can only add a worktree to another stack, never take a kept join out of one.
   if (kept.size < joins.size) {
-    forest = forestOf(rows, kept);
+    forest = forestOf(rows, kept, heads, isProtected);
   }
   const byId = new Map(rows.map((row) => [row.id, row]));
   const joinedTo = new Map([...kept].map(([worktreeId, prId]) => [prId, byId.get(worktreeId)]));
@@ -37,8 +45,26 @@ export function findStacks<R extends Layerable>(rows: R[]): { stacks: Stack[]; r
   return { stacks: forest.stacks, rows: out };
 }
 
-function joinsOf(rows: Layerable[]): Map<string, string> {
-  const heads = headsOf(rows);
+// The branches a PR's parent would head, which are all that protection is asked about.
+export function parentHeads(rows: Layerable[]): { ref: RepoRef; branches: string[] }[] {
+  const heads = headsOf(rows, NONE);
+  const found = new Map<string, { ref: RepoRef; branches: Set<string> }>();
+  for (const row of rows) {
+    if (row.source.kind === ChangeSourceKind.PR && isOwnPr(row) && row.branches) {
+      const parent = heads.get(at(row.source, row.branches.base));
+      if (parent?.branches) {
+        const key = formatRepoRef(row.source);
+        const ref = { host: row.source.host, repo: row.source.repo };
+        const entry = found.get(key) ?? { ref, branches: new Set<string>() };
+        entry.branches.add(parent.branches.head);
+        found.set(key, entry);
+      }
+    }
+  }
+  return [...found.values()].map(({ ref, branches }) => ({ ref, branches: [...branches] }));
+}
+
+function joinsOf(rows: Layerable[], heads: Map<string, Layerable>): Map<string, string> {
   const joins = new Map<string, string>();
   for (const row of rows) {
     if (isWorktree(row) && row.source.branch !== null) {
@@ -51,8 +77,12 @@ function joinsOf(rows: Layerable[]): Map<string, string> {
   return joins;
 }
 
-function forestOf(rows: Layerable[], joins: Map<string, string>): Forest {
-  const heads = headsOf(rows);
+function forestOf(
+  rows: Layerable[],
+  joins: Map<string, string>,
+  heads: Map<string, Layerable>,
+  isProtected: IsProtected
+): Forest {
   const worktrees = new Map<string, Layerable>();
   for (const row of rows) {
     if (isWorktree(row) && row.source.branch !== null) {
@@ -64,7 +94,10 @@ function forestOf(rows: Layerable[], joins: Map<string, string>): Forest {
       return (row.branches && heads.get(at(row.source, row.branches.base))?.id) ?? null;
     }
     const branch = row.local?.parent?.branch;
-    const parent = branch === undefined ? undefined : worktrees.get(at(row.source, branch));
+    const parent =
+      branch === undefined || isProtected(repoKey(row.source), branch)
+        ? undefined
+        : worktrees.get(at(row.source, branch));
     return parent ? (joins.get(parent.id) ?? parent.id) : null;
   };
 
@@ -115,10 +148,10 @@ function forestOf(rows: Layerable[], joins: Map<string, string>): Forest {
 }
 
 // One branch can head several open PRs (a backport); the lowest number keeps the stack's id steady.
-function headsOf(rows: Layerable[]): Map<string, Layerable> {
+function headsOf(rows: Layerable[], isProtected: IsProtected): Map<string, Layerable> {
   const heads = new Map<string, Layerable>();
   for (const row of rows) {
-    if (isOwnPr(row) && row.branches) {
+    if (isOwnPr(row) && row.branches && !isProtected(repoKey(row.source), row.branches.head)) {
       const key = at(row.source, row.branches.head);
       const seen = heads.get(key);
       if (!seen || number(row) < number(seen)) {
