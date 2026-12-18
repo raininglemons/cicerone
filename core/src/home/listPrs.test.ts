@@ -136,35 +136,46 @@ describe('listPrs', () => {
     expect(Object.keys(listed.branchRules)).toEqual(['github:a/c', 'azure:o/p/s']);
   });
 
-  it("keeps each host's protected branches its own, so another host's stale copy never wins", async () => {
+  it("keeps each host's protected branches and empty lookups its own, so another host's stale copy never wins", async () => {
     const stale = { ...RULES, fetchedAt: EARLIER, checked: [] };
     const fresh = { ...RULES, checked: ['develop'] };
     const seen = new Map<RepoHost, HomeData['branchRules']>();
-    const echoing = (host: RepoHost, own: HomeData['branchRules']): Provider => ({
+    const seenEmpty = new Map<RepoHost, HomeData['emptyLookups']>();
+    const echoing = (
+      host: RepoHost,
+      own: HomeData['branchRules'],
+      ownEmpty: HomeData['emptyLookups']
+    ): Provider => ({
       ...github,
       host,
       async listPulls({ cache }) {
         seen.set(host, cache.branchRules);
+        seenEmpty.set(host, cache.emptyLookups);
         return {
           rows: [],
           lists: lists(() => ({ fetchedAt: NOW, problem: null })),
           openPullsAt: {},
           branchRules: { ...cache.branchRules, ...own },
-          emptyLookups: {}
+          emptyLookups: { ...cache.emptyLookups, ...ownEmpty }
         };
       }
     });
     PROVIDERS.splice(
       0,
       PROVIDERS.length,
-      echoing(RepoHost.GITHUB, { 'github:a/c': fresh }),
-      echoing(RepoHost.AZURE, { 'azure:o/p/s': { ...RULES, checked: null }, 'github:a/c': stale })
+      echoing(RepoHost.GITHUB, { 'github:a/c': fresh }, { 'github:a/c': { develop: NOW } }),
+      echoing(
+        RepoHost.AZURE,
+        { 'azure:o/p/s': { ...RULES, checked: null }, 'github:a/c': stale },
+        { 'github:a/c': {} }
+      )
     );
     const cache = HomeData.parse({
       rows: [],
       lists: lists(() => ({ fetchedAt: EARLIER, problem: null })),
       watchedRepos: [],
-      branchRules: { 'github:a/c': stale, 'azure:o/p/s': { ...RULES, checked: null } }
+      branchRules: { 'github:a/c': stale, 'azure:o/p/s': { ...RULES, checked: null } },
+      emptyLookups: { 'github:a/c': {}, 'azure:o/p/s': { main: NOW } }
     });
     const config = Config.parse({ watchedRepos: ['a/b', 'azure:o/p/r'] });
 
@@ -173,5 +184,11 @@ describe('listPrs', () => {
     expect(Object.keys(seen.get(RepoHost.AZURE) ?? {})).toEqual(['azure:o/p/s']);
     expect(Object.keys(seen.get(RepoHost.GITHUB) ?? {})).toEqual(['github:a/c']);
     expect(listed.branchRules['github:a/c']).toEqual(fresh);
+    expect(Object.keys(seenEmpty.get(RepoHost.AZURE) ?? {})).toEqual(['azure:o/p/s']);
+    expect(Object.keys(seenEmpty.get(RepoHost.GITHUB) ?? {})).toEqual(['github:a/c']);
+    expect(listed.emptyLookups).toEqual({
+      'github:a/c': { develop: NOW },
+      'azure:o/p/s': { main: NOW }
+    });
   });
 });

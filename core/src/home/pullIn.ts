@@ -24,7 +24,7 @@ type LookUp = (ref: RepoRef, head: string) => Promise<OpenPulls>;
 const EVERY_MS = 4 * 60 * 1000;
 const MAX_LOOKUPS = 10;
 const MAX_STEPS = 100;
-// A new parent is in the newest-first list; the lookup only finds old ones, so an hour hides none.
+// A new parent is usually in the list; one it misses waits at most this long.
 const EMPTY_MS = 60 * 60 * 1000;
 
 export async function pullIn({
@@ -169,6 +169,7 @@ async function ancestors(
       if (!parent) {
         break;
       }
+      empty.delete(base);
       await rules.ensure(ref, [base]);
       if (rules.isProtected(key, base)) {
         break;
