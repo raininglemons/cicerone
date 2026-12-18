@@ -80,7 +80,7 @@ describe('the local worktree listing', () => {
     });
   });
 
-  it('makes E, whose only commit is in local main, nobody’s parent', () => {
+  it('gives A no parent: not E, whose only commit is in local main, nor C, at A’s tip', () => {
     const parents = listing.worktrees.map((row) => row.local.parent?.branch ?? null);
 
     expect(parents).not.toContain('feature/e');

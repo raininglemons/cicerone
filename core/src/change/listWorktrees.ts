@@ -105,8 +105,8 @@ async function listRepo(
     problems: [],
     worktrees: await Promise.all(
       snapped.map(async (entry) => {
-        const isBorn = typeof entry.snapshot !== 'string';
-        const parent = isBorn ? await stacks.parentOf(entry) : null;
+        const snapshot = typeof entry.snapshot === 'string' ? null : entry.snapshot;
+        const parent = snapshot === null ? null : await stacks.parentOf(entry);
         const base: WorktreeBase =
           parent === null
             ? { kind: WorktreeBaseKind.MAIN, ref: defaultRef }
@@ -121,8 +121,7 @@ async function listRepo(
         const id = rowId(foldSource(source));
         const recorded = stacked[id];
         const isMoved =
-          isBorn && recorded !== undefined && !(await stacks.qualifies(recorded, entry));
-        const snapshot = typeof entry.snapshot === 'string' ? null : entry.snapshot;
+          snapshot !== null && recorded !== undefined && !(await stacks.qualifies(recorded, entry));
         return {
           id,
           source,
@@ -141,7 +140,6 @@ async function listRepo(
   };
 }
 
-// Decision 6: an ancestor branch with work of its own; the nearest wins, and the reflog settles equal tips.
 class Stacks {
   private readonly answers = new Map<string, Promise<boolean>>();
   private readonly counts = new Map<string, Promise<number>>();

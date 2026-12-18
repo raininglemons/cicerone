@@ -13,7 +13,6 @@ import { gitOptions } from './snapshotWorktree.js';
 const FRESH_MS = 60_000;
 const WAIT_MS = 120_000;
 
-// Returns origin's default branch, with refs/remotes/origin/<it> fetched within the last minute.
 export async function fetchDefault(dir: string): Promise<string> {
   const git = (args: string[]) => runGit(args, gitOptions(dir));
   const branch = await defaultBranch(dir);
