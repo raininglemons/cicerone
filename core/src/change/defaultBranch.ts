@@ -7,7 +7,7 @@ const ORIGIN = 'refs/remotes/origin/';
 
 export const NETWORK_MS = 60_000;
 
-// origin/HEAD counts only while its target exists: a renamed default leaves it dangling.
+// for-each-ref leaves out an origin/HEAD whose target is gone, as after a renamed default branch.
 export async function defaultBranch(dir: string, opts: { mayAsk: true }): Promise<string>;
 export async function defaultBranch(dir: string, opts: { mayAsk: false }): Promise<string | null>;
 export async function defaultBranch(
@@ -25,7 +25,7 @@ export async function defaultBranch(
       .map((line) => line.split('\0') as [string, string])
   );
   const named = refs.get(`${ORIGIN}HEAD`);
-  if (named?.startsWith(ORIGIN) && refs.has(named)) {
+  if (named?.startsWith(ORIGIN)) {
     return named.slice(ORIGIN.length);
   }
   if (!mayAsk) {
