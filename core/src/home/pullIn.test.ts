@@ -67,13 +67,15 @@ async function pull({
   open = [],
   heads = new Map<string, ListedPr[] | 'fail'>(),
   askRules = unprotected,
-  defaultBranch = 'main'
+  defaultBranch = 'main',
+  emptyLookups = {}
 }: {
   rows: ListedPr[];
   open?: ListedPr[];
   heads?: Map<string, ListedPr[] | 'fail'>;
   askRules?: AskRules;
   defaultBranch?: string | null;
+  emptyLookups?: HomeData['emptyLookups'];
 }) {
   const lookedUp: string[] = [];
   const lookUp = async (_ref: RepoRef, head: string): Promise<OpenPulls> => {
@@ -83,7 +85,7 @@ async function pull({
   };
   const pulled = await pullIn({
     rows,
-    cache: CACHE,
+    cache: { ...CACHE, emptyLookups },
     watched: [],
     local: Promise.resolve([]),
     now: NOW,
@@ -250,6 +252,34 @@ describe('pullIn', () => {
     expect(stderr.mock.calls.map(([line]) => line)).toEqual([
       `could not read the protected branches of ${REPO}: HTTP 403\n`
     ]);
+  });
+
+  it('looks a branch up again once its empty answer is an hour old', async () => {
+    const child = pr(21, 'feature/a', 'feature/b', [HomeList.MINE]);
+    const at = (minutes: number) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString();
+    const recent = { [`github:${REPO}`]: { 'feature/a': at(59) } };
+    const old = { [`github:${REPO}`]: { 'feature/a': at(61) } };
+
+    expect((await pull({ rows: [child], open: [child], emptyLookups: recent })).lookedUp).toEqual(
+      []
+    );
+    expect((await pull({ rows: [child], open: [child], emptyLookups: old })).lookedUp).toEqual([
+      'feature/a'
+    ]);
+  });
+
+  it('forgets an empty answer once the list shows a PR heading that branch', async () => {
+    const child = pr(21, 'feature/a', 'feature/b', [HomeList.MINE]);
+    const parent = pr(20, 'main', 'feature/a');
+    const stored = { [`github:${REPO}`]: { 'feature/a': NOW } };
+
+    const { emptyLookups } = await pull({
+      rows: [child],
+      open: [child, parent],
+      emptyLookups: stored
+    });
+
+    expect(emptyLookups[`github:${REPO}`]?.['feature/a']).toBeUndefined();
   });
 
   it('says so when a walk is cut short by its step bound', async () => {
