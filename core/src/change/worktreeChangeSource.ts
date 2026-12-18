@@ -75,6 +75,7 @@ export function worktreeChangeSource(
       const subject = await git([
         'log',
         '--no-show-signature',
+        '--no-merges',
         '-1',
         '--format=%s',
         `${baseSha}..${committed}`
