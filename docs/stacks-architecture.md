@@ -88,6 +88,11 @@ With nothing stacked, the only new cost is the open-PR list: one to three calls 
 - A guide whose row is a stack layer gets the stack line under its header: the layer's place and its parent and child links (decision 13). For a worktree guide it joins the existing base line, rather than adding a second line.
 - At the end of a layer, the end card adds "Next in the stack: #415 Expire sessions on logout", with Continue or Generate.
 - With several children, the next link lists them: "next: #415, #418".
+- Settled in S4 (2026-12-18):
+  - A guide's layer is the stack layer whose row id is the guide's row, or whose joined worktree has that id (`Home::place`). Its number is its place in Home's order. A stack with a layer Home no longer lists shows no line, as on Home.
+  - The top layer says "top of the stack"; the bottom has no ←. A worktree layer's base line drops the worktree path for the links, and names a parent PR's branch as "#20’s branch".
+  - A link opens the layer's guide through the row Home follows (a joined row's PR guide, else its worktree guide), else selects its Home row, switching to a tab that shows it. Like Cmd+[, it waits while a post, merge or copy runs.
+  - The app had no end card: it is new, under the diff once every fragment is read, and only when a child is still to review (the first child, in Home's order, that isn't reviewed by decision 10). It counts fragments ("2 / 2 read"), as the header does, not lines. Its next layer's button is Continue when that layer has a guide, else Home's action ("Generate its guide"), which selects the row on Home and presses it there.
 
 ## 4. Tests
 
@@ -128,7 +133,7 @@ Each must be shown to fail, as docs/testing.md asks.
 | S1   | Core: `branches` on PR rows (GitHub detail and watched list; Azure list), `HomeData.stacks` with its default, the schema and Rust types                                                                        | —          |
 | S2   | Core: `findStacks`, the open-PR pull-in with its 4-minute window, protected branches, `prs` wiring, unit and e2e tests                                                                                         | S1         |
 | S3   | App: Home stack groups, the rail, layer rows and tags, the PR plus worktree Generate menu. A joined row with only `local.guide` takes its state and Continue from that guide. **Done** (`feature/stacks-home`) | S2         |
-| S4   | App: the reader's stack line and the end card's next layer                                                                                                                                                     | S3         |
+| S4   | App: the reader's stack line and the end card's next layer. **Done** (`feature/stacks-reader`)                                                                                                                 | S3         |
 
 ## 6. Spec amendments (with S2)
 
