@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdtemp, readFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -220,7 +220,7 @@ describe('fixture:home for M7', () => {
 
       expect((await git(worktree, ['rev-parse', 'HEAD'])).trim(), repo).toBe(vars.headSha);
       expect(await git(clone, ['worktree', 'list', '--porcelain']), repo).toContain(
-        `worktree ${worktree}\n`
+        `worktree ${await realpath(worktree)}\n`
       );
       expect((await git(clone, ['rev-parse', `refs/cicerone/pr-${number}/head`])).trim()).toBe(
         vars.headSha

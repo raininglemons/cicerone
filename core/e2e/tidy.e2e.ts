@@ -286,7 +286,7 @@ describe('cicerone tidy', () => {
       { id: TOOLS, kind: 'working-copy' }
     ]);
     expect(existsSync(join(worktree(TOOLS), '.git'))).toBe(true);
-    expect(await worktreesOf(toolsClone())).toContain(worktree(TOOLS));
+    expect(await worktreesOf(toolsClone())).toContain(await realpath(worktree(TOOLS)));
     expect(await resolves(toolsClone(), 'refs/cicerone/pr-5/head')).toBe(true);
     expect(existsSync(join(changeDir(TOOLS), 'tidy.json'))).toBe(false);
   });
