@@ -97,7 +97,7 @@ async function listLocal(
     rows,
     status: {
       fetchedAt,
-      problem: joinProblems(problems.map(({ code, message }) => ({ code, message })))
+      problem: joinProblems(problems)
     }
   };
 }

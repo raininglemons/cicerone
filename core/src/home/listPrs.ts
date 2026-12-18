@@ -63,7 +63,7 @@ function cacheOf(cache: HomeData, host: RepoHost): HomeData {
   };
 }
 
-// The top level is what a banner shows: the oldest fetch, and every host's problems joined.
+// The top level is what a banner shows: the oldest fetch, and every host's distinct problem.
 function joinStatus(answers: Answer[], list: HostList): ListStatus {
   const hosts: Partial<Record<RepoHost, HostStatus>> = {};
   for (const { host, listed } of answers) {

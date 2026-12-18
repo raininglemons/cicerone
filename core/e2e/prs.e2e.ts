@@ -243,8 +243,8 @@ describe('cicerone prs', () => {
     const data = homeData(run);
     expect(run.calls.filter((call) => call.tool === 'gh')).toEqual([]);
     expect(row(data, FIXTURE_PR)?.guide?.dir).toBe(guideDir);
-    expect(data.lists).toEqual(first.lists);
     for (const list of HOST_LISTS) {
+      expect(data.lists[list], list).toEqual(first.lists[list]);
       expect(idsIn(data, list).sort(), list).toEqual([...LISTED[list]].sort());
     }
   });
