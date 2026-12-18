@@ -1,14 +1,16 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cicerone_app::guide::Source;
+use cicerone_app::home::{Fetch, RowId};
+use cicerone_app::schema::HomeRow;
 use serde_json::Value;
 
-use crate::local::local_home_with;
+use crate::local::{Local, local_home_with};
 use crate::support::{
-    HomeFixture, Rt, derived_scenario, element_in, every_text, home_fixture, is_shown, rect,
-    row_action, row_detail, row_ids, row_key, row_state_is, tap, tap_action, text, texts, wait_for,
-    wait_shown,
+    HomeFixture, Rt, derived_scenario, element_in, every_text, holds, home_fixture, is_disabled,
+    is_shown, rect, row_action, row_detail, row_ids, row_key, row_state_is, settle, tap,
+    tap_action, text, texts, wait_for, wait_shown, with_state,
 };
 
 const P20: &str = "github/acme__tools/pr-20";
@@ -21,8 +23,7 @@ const B: &str = "local/github-acme__tools/wt-feature%2Fb";
 const PR7: &str = "github/raininglemons__cicerone/pr-7";
 const STACK: &str = "stack-stack:github:acme__tools:pr-20";
 
-/// Puts `prs-stacks`' `gh` answers ahead of the scenario's own, so `acme/tools` holds the stack #20 → #21 → #26.
-/// `dir` is a derived scenario, beside the home it runs against.
+/// Puts `prs-stacks`' `gh` answers first in the derived scenario `dir`, so acme/tools holds #20 → #21 → #26.
 fn add_stacks(dir: &Path) {
     let from =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/e2e/fakes/recordings/prs-stacks");
@@ -147,6 +148,11 @@ fn a_pr_with_your_worktree_is_one_layer_that_reviews_either() {
     assert_eq!(rows[..4], [P20, P21, P26, C], "{rows:?}");
     assert_eq!(text(&rt, &format!("{}/host", row_key(P21))), "Local");
     assert_eq!(row_detail(&rt, P21), "The PR, or your worktree");
+    assert_eq!(
+        row_detail(&rt, P20),
+        "The PR, or your worktree",
+        "the next layer keeps its own detail"
+    );
     assert!(tags(&rt, C).is_empty(), "the Local chip names it");
 
     tap(&mut rt, &format!("{}/base-chevron", row_key(P20)));
@@ -181,8 +187,13 @@ fn a_pr_with_your_worktree_is_one_layer_that_reviews_either() {
         row_state_is(rt, P21, "Guide ready · 0 / ")
     });
     assert_eq!(row_action(&rt, P21), "Continue");
-    tap_action(&mut rt, P21);
+    tap(&mut rt, &format!("{}/base-chevron", row_key(P21)));
+    wait_shown(&mut rt, "generate-worktree");
+    assert!(texts(&rt, "generate-pull").contains(&"Generate".to_owned()));
+    assert!(texts(&rt, "generate-worktree").contains(&"Continue".to_owned()));
+    tap(&mut rt, "generate-worktree");
     wait_shown(&mut rt, "base-line");
+    assert_eq!(with_state(&mut rt, |s| s.open_row()), Some(RowId(B.into())));
 
     tap(&mut rt, "all-prs");
     wait_shown(&mut rt, "tab-local");
@@ -190,7 +201,13 @@ fn a_pr_with_your_worktree_is_one_layer_that_reviews_either() {
     wait_for_stack(&mut rt);
     assert!(tags(&rt, P21).is_empty(), "its worktree puts #21 in Local");
     assert_eq!(tags(&rt, P26), ["Not in your lists"]);
-    assert_eq!(row_ids(&rt).iter().filter(|id| *id == P20).count(), 1);
+    let ordinary = with_state(&mut rt, |s| {
+        let rows = s.home.ordinary().into_iter();
+        rows.map(|r| r.id.to_string()).collect::<Vec<_>>()
+    });
+    assert!(!ordinary.contains(&P20.to_owned()), "{ordinary:?}");
+    let heading = "group-acme:tools";
+    assert!(!is_shown(&rt, heading) || rect(&rt, &row_key(P20))[1] < rect(&rt, heading)[1]);
 
     tap(&mut rt, "tab-guides");
     wait_for(&mut rt, "All guides", |rt| {
@@ -202,4 +219,165 @@ fn a_pr_with_your_worktree_is_one_layer_that_reviews_either() {
         ["Not in your lists"],
         "a stack with a guide"
     );
+}
+
+fn wait_idle(rt: &mut Rt) {
+    wait_for(rt, "the lists", |rt| {
+        with_state(rt, |s| matches!(s.home.fetch, Fetch::Idle))
+    });
+}
+
+/// Home's rows as the listing gave them, then `edit`, as if the core had listed that.
+fn relist(rt: &mut Rt, edit: impl Fn(&mut [HomeRow])) {
+    wait_idle(rt);
+    with_state(rt, |s| {
+        let mut data = s.home.data.take().unwrap();
+        edit(&mut data.rows);
+        s.home.set_data(data);
+    });
+    settle(rt);
+}
+
+fn guide_dirs(rt: &mut Rt) -> Vec<String> {
+    with_state(rt, |s| {
+        let rows = s.home.data.as_ref().unwrap().rows.iter();
+        rows.filter_map(|r| Some(r.guide.as_ref()?.dir.to_string()))
+            .collect()
+    })
+}
+
+fn launched(name: &str) -> (Local, Rt) {
+    let local = local_home_with(name, add_stacks);
+    let mut rt = local.home.launch_logged(Source::Home);
+    wait_for_stack(&mut rt);
+    (local, rt)
+}
+
+#[test]
+fn a_joined_row_keeps_both_guides_in_its_menu_and_a_worktree_problem_closes_only_its_own() {
+    let (local, mut rt) = launched("a_joined_row_keeps_both_guides_in_its_menu");
+    let dirs = guide_dirs(&mut rt);
+    let (pull, worktree) = (dirs[0].clone(), dirs[1].clone());
+    let both = |rows: &mut [HomeRow]| {
+        let joined = rows.iter().position(|r| r.id.as_str() == P21).unwrap();
+        let guide = |dir: &str| {
+            let row = rows
+                .iter()
+                .find(|r| r.guide.as_ref().is_some_and(|g| g.dir.as_str() == dir));
+            serde_json::to_value(row.unwrap().guide.as_ref()).unwrap()
+        };
+        let (g1, g2) = (guide(&pull), guide(&worktree));
+        let row = &mut rows[joined];
+        row.guide = serde_json::from_value(g1).unwrap();
+        row.local.as_mut().unwrap().guide = serde_json::from_value(g2).unwrap();
+        let gone = rows.iter_mut().find(|r| r.id.as_str() == P20).unwrap();
+        gone.local.as_mut().unwrap().problem = Some("feature/a's worktree is gone".into());
+    };
+    let open = |rt: &mut Rt, entry: &str| {
+        relist(rt, both);
+        tap(rt, &format!("{}/base-chevron", row_key(P21)));
+        wait_shown(rt, entry);
+        let verbs = ["generate-pull", "generate-worktree"].map(|e| texts(rt, e));
+        assert!(
+            verbs.iter().all(|t| t.contains(&"Continue".to_owned())),
+            "{verbs:?}"
+        );
+        tap(rt, entry);
+        wait_for(rt, "the guide", |rt| {
+            with_state(rt, |s| s.open_row().is_some())
+        });
+        let dir = with_state(rt, |s| s.review().guide_dir.to_string_lossy().into_owned());
+        tap(rt, "all-prs");
+        wait_for_stack(rt);
+        dir
+    };
+
+    assert_eq!(open(&mut rt, "generate-worktree"), worktree);
+    assert_eq!(open(&mut rt, "generate-pull"), pull);
+    relist(&mut rt, both);
+
+    tap(&mut rt, &format!("{}/base-chevron", row_key(P20)));
+    wait_shown(&mut rt, "generate-worktree");
+    assert!(is_disabled(&rt, "generate-worktree"));
+    let said = texts(&rt, "generate-worktree");
+    assert!(
+        said.contains(&"feature/a's worktree is gone".to_owned()),
+        "{said:?}"
+    );
+    assert!(texts(&rt, "generate-pull").contains(&"Generate".to_owned()));
+    tap(&mut rt, "generate-pull");
+    wait_for(&mut rt, "#20's generation", |_| {
+        let runs = local.home.cicerone_runs("generate");
+        runs.iter()
+            .any(|r| r.get(1).is_some_and(|a| a.ends_with("/pull/20")))
+    });
+}
+
+#[test]
+fn a_joined_row_finds_its_worktree_by_branch_or_path_in_local() {
+    let (local, mut rt) = launched("a_joined_row_finds_its_worktree_by_branch_or_path");
+    tap(&mut rt, "tab-local");
+    wait_for_stack(&mut rt);
+    for needle in ["feature/b", &local.wt("b")] {
+        rt.update(|s, _| s.home.filter.text = needle.into());
+        settle(&mut rt);
+        assert!(
+            row_ids(&rt).contains(&P21.to_owned()),
+            "{needle}: {:?}",
+            row_ids(&rt)
+        );
+    }
+}
+
+const SLOW_REFRESH: &str = r#"case "$1 $*" in refresh*--plan*) ;; refresh*) sleep 20 ;; esac"#;
+
+fn updating(rt: &mut Rt) -> bool {
+    is_shown(rt, "new-head") && holds(&text(rt, "new-head"), "Updating this guide")
+}
+
+#[test]
+fn a_joined_worktree_that_moved_shows_new_changes_and_updates_as_one_change_from_home_or_reader() {
+    let (local, mut rt) = launched("a_joined_worktree_that_moved_shows_new_changes");
+    tap(&mut rt, &format!("{}/base-chevron", row_key(P21)));
+    wait_shown(&mut rt, "generate-worktree");
+    tap(&mut rt, "generate-worktree");
+    wait_for(&mut rt, "#21's worktree guide", |rt| {
+        row_state_is(rt, P21, "Guide ready · 0 / ")
+    });
+    let dir = with_state(&mut rt, |s| {
+        let half = s.home.row(&RowId(B.into())).and_then(|r| r.guide.as_ref());
+        PathBuf::from(half.unwrap().dir.as_str())
+    });
+    drop(rt);
+    let notes = Path::new(&local.wt("b")).join("src/notes.ts");
+    fs::write(notes, "export const notes = 2;\n").unwrap();
+
+    let mut rt = local.home.launch_logged_with(Source::Home, SLOW_REFRESH);
+    wait_for_stack(&mut rt);
+    wait_for(&mut rt, "#21's new changes", |rt| {
+        row_state_is(rt, P21, "New changes")
+    });
+    assert_eq!(
+        text(&rt, &format!("{STACK}/progress")),
+        "4 layers · 0 reviewed"
+    );
+    assert_eq!(row_action(&rt, P21), "Update guide");
+    tap_action(&mut rt, P21);
+    wait_for(&mut rt, "the update", |rt| {
+        row_state_is(rt, P21, "Updating")
+    });
+    rt.update(|s, tx| s.open_guide(&dir, tx));
+    wait_for(&mut rt, "the reader to say so", updating);
+    drop(rt);
+
+    let source = Source::Path(dir.parent().unwrap().to_owned());
+    let mut rt = local.home.launch_logged_with(source, SLOW_REFRESH);
+    wait_shown(&mut rt, "new-head/update-guide");
+    tap(&mut rt, "new-head/update-guide");
+    wait_for(&mut rt, "the reader's update", updating);
+    tap(&mut rt, "all-prs");
+    wait_for_stack(&mut rt);
+    wait_for(&mut rt, "Home to say so", |rt| {
+        row_state_is(rt, P21, "Updating")
+    });
 }

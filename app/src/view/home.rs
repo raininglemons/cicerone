@@ -13,16 +13,17 @@ use super::header::{local_chip, tilde as tilde_path};
 use crate::components::{TabItem, banner, link, tabs, title_bar};
 use crate::home::{
     Action, Ending, Fetch, Finish, Group, Home, Layer, NOT_LISTED, RowId, RowState, Shown, Tab,
-    action, ending, key_id, row_state, subject,
+    action, ending, followed, key_id, row_state, worktree_half,
 };
 use crate::host;
 use crate::keys;
+use crate::runs::RunStatus;
 use crate::schema::{
     AgentChoice, ChangeSource, ChecksState, HomeRow, HomeRowState, ListStatus,
     ListStatusProblemCode, ReviewVerdict, ToolReportName, WorktreeBase,
 };
 use crate::settings::Group as Card;
-use crate::state::State;
+use crate::state::{Phase, State};
 use crate::theme;
 
 const BASE_MENU: &str = "base-menu";
@@ -33,7 +34,6 @@ const RADIUS: f32 = 10.0;
 const STATE_W: f32 = 280.0;
 const ACTION_W: f32 = 160.0;
 
-/// One line of the list: a group's header, a stack's header, or a row with where it sits in its card.
 enum Item {
     Group(Heading, usize),
     Stack(Shown),
@@ -218,7 +218,6 @@ fn base_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
     menu.build(k, layer);
 }
 
-/// A PR with the reviewer's worktree on its branch: the PR as pushed, or the worktree as it is (decision 2).
 fn pull_menu(s: &State, row_data: &HomeRow, number: u64, k: &Kit, layer: &mut Vec<El>) {
     let Some(local) = &row_data.local else {
         return;
@@ -255,33 +254,81 @@ fn pull_menu(s: &State, row_data: &HomeRow, number: u64, k: &Kit, layer: &mut Ve
     if local.uncommitted_files > 0 {
         own.push_str(" + uncommitted changes");
     }
-    let (pull, worktree) = (id.clone(), id);
+    let half = worktree_half(row_data);
+    let follows = followed(row_data, |id| s.runs.get(id).is_some()).id == row_data.id;
+    let pull_guide = row_data
+        .guide
+        .as_ref()
+        .map(|g| PathBuf::from(g.dir.as_str()));
+    let worktree_guide = local.guide.as_ref().map(|g| PathBuf::from(g.dir.as_str()));
+    let pull = id.clone();
+    let pull_item = MenuItem::new(format!("The PR as pushed · #{number}{head}"))
+        .description(format!(
+            "{}, as it will be merged. You can post your review",
+            upper_first(&lands)
+        ))
+        .checked(follows)
+        .key("generate-pull");
+    let pull_item = guide_entry(s, pull_item, &id, pull_guide, move |s: &mut State| {
+        s.generate_pull(&pull)
+    });
+    let worktree_item = MenuItem::new(format!(
+        "Your worktree · {}",
+        tilde_path(local.path.as_str())
+    ))
+    .checked(!follows)
+    .key("generate-worktree");
+    let worktree_item = match &local.problem {
+        Some(problem) => worktree_item.description(problem.as_str()).disabled(true),
+        None => {
+            let run = half.map_or_else(|| id.clone(), |h| RowId(h.id.to_string()));
+            let item = worktree_item
+                .description(format!("{own}, {against}. Copy feedback for your agent"));
+            guide_entry(s, item, &run, worktree_guide, move |s: &mut State| {
+                s.generate_on(&id, base.clone())
+            })
+        }
+    };
     let menu = Menu::new(BASE_MENU)
         .open(true)
         .placement(Placement::BottomEnd)
         .min_width(420.0)
-        .item(
-            MenuItem::new(format!("The PR as pushed · #{number}{head}"))
-                .description(format!(
-                    "{}, as it will be merged. You can post your review",
-                    upper_first(&lands)
-                ))
-                .checked(true)
-                .key("generate-pull")
-                .on_select(move |s: &mut State| s.generate_pull(&pull)),
-        )
-        .item(
-            MenuItem::new(format!(
-                "Your worktree · {}",
-                tilde_path(local.path.as_str())
-            ))
-            .description(format!("{own}, {against}. Copy feedback for your agent"))
-            .checked(false)
-            .key("generate-worktree")
-            .on_select(move |s: &mut State| s.generate_on(&worktree, base.clone())),
-        )
+        .item(pull_item)
+        .item(worktree_item)
         .on_close(|s: &mut State| s.home.base_menu = None);
     menu.build(k, layer);
+}
+
+/// Each of a joined row's guides stays reachable from its menu, whichever the row follows.
+fn guide_entry(
+    s: &State,
+    item: MenuItem,
+    run: &RowId,
+    guide: Option<PathBuf>,
+    generate: impl Fn(&mut State) + 'static,
+) -> MenuItem {
+    let running = s
+        .runs
+        .get(run)
+        .is_some_and(|r| matches!(r.status, RunStatus::Queued | RunStatus::Running(_)));
+    if running {
+        let run = run.clone();
+        return item
+            .shortcut("View progress")
+            .on_select(move |s: &mut State| {
+                s.home.base_menu = None;
+                s.phase = Phase::Progress(run.clone());
+            });
+    }
+    match guide {
+        Some(dir) => item
+            .shortcut("Continue")
+            .on_select_tx(move |s: &mut State, tx| {
+                s.home.base_menu = None;
+                s.open_guide(&dir, tx);
+            }),
+        None => item.shortcut("Generate").on_select(generate),
+    }
 }
 
 fn upper_first(words: &str) -> String {
@@ -740,7 +787,6 @@ fn rail(k: &Kit) -> Color {
     k.c.info.bg.mix(k.c.info.icon, 0.35)
 }
 
-/// The ring, with the rail through it to the layers above and below.
 fn ring_column(ring: El, layer: Option<&Layer>, k: &Kit) -> El {
     let Some(layer) = layer else {
         return el().w(30.0).child(ring);
@@ -765,22 +811,18 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), layer: Option<&Layer>, k: 
     let Some(row_data) = s.home.row(id) else {
         return el();
     };
-    let shown = subject(row_data);
+    let shown = followed(row_data, |id| s.runs.get(id).is_some());
+    let followed_id = RowId(shown.id.to_string());
     let state = row_state(
         &shown,
-        s.home.progress.get(id),
-        s.runs.get(id),
+        s.home.progress.get(&followed_id),
+        s.runs.get(&followed_id),
         Instant::now(),
     );
     let act = action(&state);
     let mut look = look(&state, &shown, s.runs.max_running, k);
-    let busy = matches!(
-        state,
-        RowState::Generating { .. } | RowState::NoGuide { failed: Some(_) }
-    );
-    if layer.is_some_and(|l| l.next) && !busy && look.problem.is_none() {
+    if layer.is_some_and(|l| l.next) && look.detail.is_empty() && look.problem.is_none() {
         look.detail = "Next in this stack".to_owned();
-        look.detail_color = k.c.text_muted;
     }
     let selected = s.home.selected.as_ref() == Some(id);
     let (pick, run) = (id.clone(), id.clone());
@@ -794,7 +836,8 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), layer: Option<&Layer>, k: 
                     s.home.selected = Some(run.clone());
                     s.act(&run, tx);
                 });
-        if act == Action::Generate && has_menu(row_data) {
+        let joined = matches!(row_data.source, ChangeSource::Pr { .. }) && row_data.local.is_some();
+        if joined || act == Action::Generate && has_menu(row_data) {
             split(pressed, id, s.home.base_menu.as_ref() == Some(id), k)
         } else {
             pressed
@@ -1179,11 +1222,9 @@ fn action_label(action: Action) -> Option<&'static str> {
     })
 }
 
-/// A stacked worktree can be reviewed on its parent or against main; a PR with a worktree as pushed or as it is here.
 fn has_menu(row: &HomeRow) -> bool {
     match (&row.source, &row.local) {
         (ChangeSource::Worktree { .. }, Some(local)) => local.parent.is_some(),
-        (ChangeSource::Pr { .. }, Some(_)) => true,
         _ => false,
     }
 }
@@ -1269,7 +1310,6 @@ fn count_commits(n: i64) -> String {
     }
 }
 
-/// A layer's meta starts with its parent, or at the bottom with the branch its PR merges into.
 fn placed(row_data: &HomeRow, layer: &Layer) -> Option<String> {
     match (&layer.on, &row_data.branches) {
         (Some(on), _) => Some(format!("on {on}")),

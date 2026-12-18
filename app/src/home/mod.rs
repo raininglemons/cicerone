@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use rune::{TextEdit, Tx, Waker};
 
 pub use row_state::{Action, Ending, Finish, RowState, action, ending, row_state};
-pub use stacks::{Layer, NOT_LISTED, Shown, reviewed, subject};
+pub use stacks::{Layer, NOT_LISTED, Shown, followed, reviewed, subject, worktree_half};
 pub use target::{Pull, parse_pull, parse_target};
 
 use crate::host;
@@ -186,6 +186,7 @@ pub struct Home {
     unplanned: Vec<Unplanned>,
     asked: BTreeSet<(PathBuf, String)>,
     recorded: BTreeMap<String, DateTime<Utc>>,
+    worktrees: Vec<HomeRow>,
 }
 
 impl Home {
@@ -259,9 +260,16 @@ impl Home {
         read_at(data, row).is_some_and(|at| at > *written)
     }
 
+    /// A joined row's worktree is found by its own id too, as its guide and runs know it.
     pub fn row(&self, id: &RowId) -> Option<&HomeRow> {
         let rows = &self.data.as_ref()?.rows;
-        rows.iter().find(|row| row.id.as_str() == id.0)
+        let mut all = rows.iter().chain(&self.worktrees);
+        all.find(|row| row.id.as_str() == id.0)
+    }
+
+    pub fn set_data(&mut self, data: HomeData) {
+        self.worktrees = data.rows.iter().filter_map(worktree_half).collect();
+        self.data = Some(data);
     }
 
     pub fn agent_choice(&self) -> Option<&AgentChoice> {
@@ -408,7 +416,7 @@ impl Home {
                 self.fetch = Fetch::Idle;
                 self.fetched |= self.fetching;
                 self.recorded = recorded(&data);
-                self.data = Some(data);
+                self.set_data(data);
                 self.count_progress(waker);
             }
             Err(why) => self.fetch = Fetch::Failed(why),
@@ -433,7 +441,7 @@ impl Home {
 
     fn count_progress(&mut self, waker: &Waker) {
         if let Some(data) = &self.data {
-            self.counting = read_progress(data, waker);
+            self.counting = read_progress(data.rows.iter().chain(&self.worktrees), waker);
         }
     }
 
@@ -479,11 +487,23 @@ fn matches(row: &HomeRow, needle: &str) -> bool {
             format!("{branch} {}", path.as_str())
         }
     };
+    let worktree = match (&row.local, &row.branches) {
+        (Some(local), Some(branches)) => {
+            format!("{} {}", branches.head.as_str(), local.path.as_str())
+        }
+        _ => String::new(),
+    };
     let repo = host::repo_label(&row.source);
     let author = row.author.as_deref().unwrap_or_default();
-    [number.as_str(), row.title.as_str(), repo.as_str(), author]
-        .iter()
-        .any(|field| field.to_lowercase().contains(needle))
+    [
+        number.as_str(),
+        worktree.as_str(),
+        row.title.as_str(),
+        repo.as_str(),
+        author,
+    ]
+    .iter()
+    .any(|field| field.to_lowercase().contains(needle))
 }
 
 fn default_agent(config: &Config) -> Option<(AgentProvider, Option<&str>)> {

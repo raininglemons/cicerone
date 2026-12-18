@@ -101,7 +101,8 @@ pub fn row_state(
     };
     let local = row.local.as_ref();
     let Some(guide) = &row.guide else {
-        if let Some(problem) = local.and_then(|l| l.problem.clone()) {
+        let worktree = matches!(row.source, ChangeSource::Worktree { .. });
+        if let Some(problem) = local.and_then(|l| l.problem.clone()).filter(|_| worktree) {
             return RowState::Unreviewable { problem };
         }
         return RowState::NoGuide { failed };

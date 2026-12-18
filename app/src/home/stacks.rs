@@ -1,17 +1,16 @@
 use std::borrow::Cow;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Home, ReadProgress, RowId, Tab, matches};
+use crate::host::repo_segment;
 use crate::schema::{ChangeSource, HomeRow, HomeRowListsItem, Stack};
 
 pub const NOT_LISTED: &str = "Not in your lists";
 
-/// A layer as one tab draws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layer {
     pub id: RowId,
-    /// The parent layer's name, or None for the stack's bottom.
     pub on: Option<String>,
     pub first: bool,
     pub last: bool,
@@ -19,7 +18,6 @@ pub struct Layer {
     pub tags: Vec<&'static str>,
 }
 
-/// A stack as one tab draws it: the header's words and its layers, bottom first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub id: String,
@@ -30,7 +28,6 @@ pub struct Shown {
 }
 
 impl Home {
-    /// The tab's stacks: each with a layer the tab holds and, while filtering, a layer that matches.
     pub fn stacks(&self) -> Vec<Shown> {
         let Some(data) = &self.data else {
             return Vec::new();
@@ -50,7 +47,6 @@ impl Home {
         shown
     }
 
-    /// The rows outside the tab's stacks, group by group.
     pub fn ordinary(&self) -> Vec<&HomeRow> {
         let stacked: Vec<RowId> = self
             .stacks()
@@ -75,7 +71,10 @@ impl Home {
         };
         let reviewed: Vec<bool> = rows
             .iter()
-            .map(|row| reviewed(row, self.progress.get(&RowId(row.id.to_string()))))
+            .map(|row| {
+                let read = subject(row);
+                reviewed(&read, self.progress.get(&RowId(read.id.to_string())))
+            })
             .collect();
         let next = reviewed.iter().position(|done| !done);
         let last = rows.len() - 1;
@@ -103,7 +102,7 @@ impl Home {
     }
 }
 
-/// Read to the end, review posted or feedback copied, at the layer's current head (decision 10).
+/// At the layer's current head, so new commits undo it (decision 10).
 pub fn reviewed(row: &HomeRow, progress: Option<&ReadProgress>) -> bool {
     let row = subject(row);
     let Some(guide) = &row.guide else {
@@ -117,7 +116,6 @@ pub fn reviewed(row: &HomeRow, progress: Option<&ReadProgress>) -> bool {
     current && (read || guide.review.is_some() || guide.feedback.is_some())
 }
 
-/// The list tags of a layer that isn't in the tab's list; the Local chip already names a worktree.
 pub fn tags(tab: Tab, row: &HomeRow) -> Vec<&'static str> {
     if tab.holds(row) {
         return Vec::new();
@@ -134,35 +132,69 @@ pub fn tags(tab: Tab, row: &HomeRow) -> Vec<&'static str> {
     row.lists.iter().filter_map(tag).collect()
 }
 
-/// A joined PR and worktree with only the worktree's guide reads as that guide.
 pub fn subject(row: &HomeRow) -> Cow<'_, HomeRow> {
-    let (None, Some(local), ChangeSource::Pr { host, repo, .. }) =
-        (&row.guide, &row.local, &row.source)
+    followed(row, |_| false)
+}
+
+/// Its PR while that has a guide or a run, else its worktree, so a run shows under the guide it makes.
+pub fn followed(row: &HomeRow, has_run: impl Fn(&RowId) -> bool) -> Cow<'_, HomeRow> {
+    if row.guide.is_some() || has_run(&RowId(row.id.to_string())) {
+        return Cow::Borrowed(row);
+    }
+    match worktree_half(row) {
+        Some(half) if half.guide.is_some() || has_run(&RowId(half.id.to_string())) => {
+            Cow::Owned(half)
+        }
+        _ => Cow::Borrowed(row),
+    }
+}
+
+/// The worktree row the core's listing gave before it joined it to its PR, with the same id.
+pub fn worktree_half(row: &HomeRow) -> Option<HomeRow> {
+    let (Some(local), Some(branches), ChangeSource::Pr { host, repo, .. }) =
+        (&row.local, &row.branches, &row.source)
     else {
-        return Cow::Borrowed(row);
+        return None;
     };
-    let Some(guide) = &local.guide else {
-        return Cow::Borrowed(row);
-    };
+    let repo = format!("{host}:{}", repo.as_str()).to_lowercase();
+    let branch = branches.head.as_str();
     let base = match &local.parent {
         Some(parent) => json!({ "kind": "stacked", "branch": parent.branch, "sha": parent.sha }),
         None => json!({ "kind": "main", "ref": local.default_ref }),
     };
-    let mut value = serde_json::to_value(row).unwrap_or_default();
-    value["guide"] = serde_json::to_value(guide).unwrap_or_default();
-    // The listing keeps no worktree head on a joined row, so the guide's own head can't be called stale.
-    value["headSha"] = serde_json::Value::Null;
+    let mut value = serde_json::to_value(row).ok()?;
+    value["id"] = json!(format!(
+        "local/{}/wt-{}",
+        repo_segment(&repo),
+        uri_component(branch)
+    ));
+    value["guide"] = serde_json::to_value(&local.guide).ok()?;
+    value["headSha"] = serde_json::to_value(&local.head_sha).ok()?;
     value["source"] = json!({
-        "kind": "worktree",
-        "repo": format!("{host}:{}", repo.as_str()),
-        "branch": row.branches.as_ref().map(|b| b.head.to_string()),
-        "path": local.path,
-        "base": base,
+        "kind": "worktree", "repo": repo, "branch": branch, "path": local.path, "base": base,
     });
-    serde_json::from_value(value).map_or(Cow::Borrowed(row), Cow::Owned)
+    value["state"] = json!("unchecked");
+    value["lists"] = json!(["local"]);
+    value["branches"] = Value::Null;
+    value["local"]["guide"] = Value::Null;
+    value["local"]["headSha"] = Value::Null;
+    serde_json::from_value(value).ok()
 }
 
-/// Each layer's name in the header: "#412", or the branch with the prefix the stack's branches share cut to "…".
+/// JavaScript's encodeURIComponent, which the core's worktree ids use.
+fn uri_component(text: &str) -> String {
+    let kept = |b: u8| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b);
+    text.bytes()
+        .map(|b| {
+            if kept(b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
 fn names(rows: &[&HomeRow]) -> Vec<String> {
     let branches: Vec<&str> = rows.iter().filter_map(|row| branch(row)).collect();
     let cut = shared_prefix(&branches);
@@ -183,7 +215,6 @@ fn branch(row: &HomeRow) -> Option<&str> {
     }
 }
 
-/// Up to the last separator two or more branches share, so each keeps the separator before its own part.
 fn shared_prefix(branches: &[&str]) -> usize {
     let [first, rest @ ..] = branches else {
         return 0;
@@ -202,7 +233,6 @@ fn shared_prefix(branches: &[&str]) -> usize {
     separator.unwrap_or(0)
 }
 
-/// The header's chain: all of it up to three layers, else the first two, "…" and the last; a tree is its root and children.
 fn chain(stack: &Stack, names: &[String]) -> String {
     let layers = &stack.layers;
     let root = layers[0].row_id.as_str();
@@ -233,8 +263,10 @@ fn chain(stack: &Stack, names: &[String]) -> String {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{NOT_LISTED, chain, names, reviewed, shared_prefix, subject, tags};
-    use crate::home::{Home, ReadProgress, RowId, Tab};
+    use std::time::Instant;
+
+    use super::{NOT_LISTED, chain, followed, names, reviewed, shared_prefix, subject, tags};
+    use crate::home::{Home, ReadProgress, RowId, RowState, Tab, row_state};
     use crate::schema::{ChangeSource, HomeData, HomeRow, Stack};
 
     const HEAD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -304,11 +336,12 @@ mod tests {
             "lists": { "review-requested": status, "mine": status, "watched": status },
             "watchedRepos": []
         });
-        Home {
-            data: Some(serde_json::from_value::<HomeData>(data).unwrap()),
+        let mut home = Home {
             tab,
             ..Home::default()
-        }
+        };
+        home.set_data(serde_json::from_value::<HomeData>(data).unwrap());
+        home
     }
 
     fn row(value: &Value) -> HomeRow {
@@ -469,23 +502,57 @@ mod tests {
     }
 
     #[test]
-    fn a_joined_row_with_only_the_worktree_guide_reads_as_that_guide() {
+    fn a_joined_row_follows_its_pr_guide_else_its_worktree_s_at_the_worktree_s_own_head() {
         let mut joined = pr(4, json!(["mine"]), false);
-        let local = worktree("feature/4", json!([]))["local"].clone();
-        joined["local"] = local;
+        joined["local"] = worktree("feature/4", json!([]))["local"].clone();
         joined["local"]["guide"] = guide("/guides/local/github-acme__tools/wt-feature%2F4/a");
-        joined["headSha"] = MOVED.into();
-        let bare = row(&pr(5, json!([]), false));
+        joined["local"]["headSha"] = MOVED.into();
+        let wt = RowId("local/github-acme__tools/wt-feature%2F4".into());
 
         let shown = subject(&row(&joined)).into_owned();
 
-        let dir = shown.guide.as_ref().map(|g| g.dir.to_string());
+        assert_eq!(shown.id.as_str(), wt.0, "the id the listing gave it");
+        assert!(matches!(shown.source, ChangeSource::Worktree { .. }));
+        assert_eq!(shown.head_sha.as_ref().map(|h| h.as_str()), Some(MOVED));
+        let state = row_state(&shown, Some(&ALL), None, Instant::now());
+        assert!(matches!(state, RowState::NewCommits { .. }), "{state:?}");
+        assert!(
+            !reviewed(&row(&joined), Some(&ALL)),
+            "moved since its guide"
+        );
+
+        let pr_id = RowId("github/acme__tools/pr-4".into());
         assert_eq!(
-            dir.as_deref(),
+            followed(&row(&joined), |id| *id == pr_id).id.as_str(),
+            pr_id.0
+        );
+        let mut both = joined.clone();
+        both["guide"] = guide("/guides/github/acme__tools/pr-4/a");
+        assert_eq!(subject(&row(&both)).id.as_str(), pr_id.0);
+
+        let h = home(vec![both], vec![], Tab::Mine);
+        assert_eq!(
+            h.row(&wt)
+                .and_then(|r| r.guide.as_ref())
+                .map(|g| g.dir.as_str()),
             Some("/guides/local/github-acme__tools/wt-feature%2F4/a")
         );
-        assert!(matches!(shown.source, ChangeSource::Worktree { .. }));
-        assert_eq!(shown.head_sha, None, "the worktree's head isn't on the row");
-        assert!(subject(&bare).guide.is_none());
+        assert!(subject(&row(&pr(5, json!([]), false))).guide.is_none());
+    }
+
+    #[test]
+    fn a_joined_row_is_found_by_its_worktree_s_branch_and_path() {
+        let mut joined = pr(4, json!(["local"]), false);
+        joined["local"] = worktree("feature/4", json!([]))["local"].clone();
+        let mut h = home(
+            vec![joined, pr(5, json!(["local"]), false)],
+            vec![],
+            Tab::Local,
+        );
+
+        for needle in ["feature/4", "/wt/feature"] {
+            h.filter.text = needle.into();
+            assert_eq!(ids(&h.visible()), ["github/acme__tools/pr-4"], "{needle}");
+        }
     }
 }

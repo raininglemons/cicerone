@@ -20,7 +20,7 @@ use crate::guide::threads::{is_saved, load_thread, load_threads};
 use crate::guide::{
     FragmentView, LoadError, Loaded, Paths, SectionRef, Source, is_latest, load, locate,
 };
-use crate::home::{Action, Home, RowId, action, parse_target, row_state, subject};
+use crate::home::{Action, Home, RowId, action, followed, parse_target, row_state, worktree_half};
 use crate::merge::{self, Merged, Merging};
 use crate::orders::{self, OrderChoice, Orders};
 use crate::plans::{PlanState, Plans, check_interval};
@@ -399,8 +399,8 @@ impl State {
         let Some(row) = self.home.row(id) else {
             return;
         };
-        let row = subject(row);
-        let row = row.as_ref();
+        let row = followed(row, |id| self.runs.get(id).is_some()).into_owned();
+        let (id, row) = (&RowId(row.id.to_string()), &row);
         let state = row_state(
             row,
             self.home.progress.get(id),
@@ -467,8 +467,9 @@ impl State {
         };
         let path = local.path.to_string();
         let title = row.title.clone();
+        let run = worktree_half(row).map_or_else(|| id.clone(), |half| RowId(half.id.to_string()));
         let kind = RunKind::Generate { force: false };
-        self.generate(id.clone(), Target::Worktree { path, base }, title, kind);
+        self.generate(run, Target::Worktree { path, base }, title, kind);
     }
 
     /// The PR as pushed, for a row whose worktree the menu could review instead.
