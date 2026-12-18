@@ -78,6 +78,9 @@ export const LocalWorktree = z.strictObject({
       mainCommits: z.int().nonnegative()
     })
     .nullable(),
+  commits: z
+    .strictObject({ stacked: z.int().nonnegative().nullable(), main: z.int().nonnegative() })
+    .nullable(),
   defaultRef: z.string().min(1),
   stackMoved: z.boolean(),
   problem: z.string().nullable()

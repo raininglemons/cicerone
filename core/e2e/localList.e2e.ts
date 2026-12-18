@@ -113,6 +113,16 @@ describe('the local worktree listing', () => {
     expect(rowOf(listing, byBranch('feature/c')).headSha).not.toBe(await tip(fixture, 'feature/c'));
   });
 
+  it('counts the commits on the parent and on origin/main, from HEAD, leaving the snapshot out', () => {
+    const commits = (branch: string) => rowOf(listing, byBranch(branch)).local.commits;
+
+    expect(commits('feature/b')).toEqual({ stacked: 1, main: 3 });
+    expect(commits('feature/c')).toEqual({ stacked: 0, main: 2 });
+    expect(commits('feature/a')).toEqual({ stacked: null, main: 2 });
+    expect(rowOf(listing, detached).local.commits).toEqual({ stacked: null, main: 1 });
+    expect(commits('feature/unborn')).toBeNull();
+  });
+
   it('keeps a worktree mid-rebase on its branch', () => {
     expect(rowOf(listing, byBranch('feature/f')).source.branch).toBe('feature/f');
   });

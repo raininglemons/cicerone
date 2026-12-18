@@ -131,6 +131,7 @@ async function listClone(
       snapped.map(async (entry) => {
         const snapshot = typeof entry.snapshot === 'string' ? null : entry.snapshot;
         const parent = snapshot === null ? null : await stacks.parentOf(entry);
+        const commits = snapshot === null ? null : await stacks.commitsOf(entry, parent);
         const base: WorktreeBase =
           parent === null
             ? { kind: WorktreeBaseKind.MAIN, ref: defaultRef }
@@ -154,6 +155,7 @@ async function listClone(
             path: entry.path,
             uncommittedFiles: snapshot?.uncommittedFiles ?? 0,
             parent,
+            commits,
             defaultRef,
             stackMoved: isMoved,
             problem: typeof entry.snapshot === 'string' ? entry.snapshot : null
@@ -201,6 +203,16 @@ class Stacks {
     }
     const mainCommits = await this.count([parent.sha, `^${ORIGIN}${this.branch}`]);
     return { ...parent, mainCommits };
+  }
+
+  // Counted from HEAD, so the snapshot of uncommitted work is never one of them.
+  async commitsOf(
+    entry: Entry,
+    parent: LocalWorktree['parent']
+  ): Promise<LocalWorktree['commits']> {
+    const stacked = parent === null ? null : await this.count([entry.head, `^${parent.sha}`]);
+    const main = await this.count([entry.head, `^${ORIGIN}${this.branch}`]);
+    return { stacked, main };
   }
 
   async qualifies(branch: string, child: Entry): Promise<boolean> {

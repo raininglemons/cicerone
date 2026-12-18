@@ -2109,6 +2109,40 @@
             }
           ]
         },
+        "commits": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "stacked": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "main": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "stacked",
+                "main"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "defaultRef": {
           "type": "string",
           "minLength": 1
@@ -2127,6 +2161,7 @@
         "path",
         "uncommittedFiles",
         "parent",
+        "commits",
         "defaultRef",
         "stackMoved",
         "problem"
