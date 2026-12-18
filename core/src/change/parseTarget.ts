@@ -55,7 +55,6 @@ export function parseBase(arg: string): BaseChoice {
   return { kind: WorktreeBaseKind.STACKED, branch };
 }
 
-// What `cicerone generate` takes to write this change's guide again.
 export function targetText(source: ChangeSource): string {
   if (source.kind === ChangeSourceKind.PR) {
     return source.url;
