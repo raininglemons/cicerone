@@ -3,12 +3,15 @@ import { cp, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ChangeSourceKind, WorktreeBaseKind } from '../src/schema/ChangeSet.js';
 import { EventKind, Stage } from '../src/schema/Event.js';
 import { HomeData } from '../src/schema/HomeData.js';
 import { TidyReport } from '../src/schema/TidyReport.js';
 import { git } from './harness/git.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
+import { HEAD_REF } from './harness/buildFixture.js';
 import { which } from './harness/runWithFakes.js';
+import { worktreeGuide } from './harness/worktreeGuide.js';
 import { writeHomeFixture, type HomeFixture } from './writeHomeFixture.js';
 
 const TOOLS = 'github/acme__tools/pr-5';
@@ -218,6 +221,32 @@ describe('cicerone tidy', () => {
     expect(await snapshot(changeDir(TOOLS_OTHER))).toEqual(otherBefore);
     expect(existsSync(join(worktree(PR7), '.git'))).toBe(true);
     expect(existsSync(toolsClone())).toBe(true);
+  });
+
+  it("a worktree guide's working copy goes only with the guide", async () => {
+    const wtGuide = await worktreeGuide(fixture.home, changeDir(PR7), {
+      kind: ChangeSourceKind.WORKTREE,
+      repo: 'github:raininglemons/cicerone',
+      branch: HEAD_REF,
+      path: fixture.repoDir,
+      base: { kind: WorktreeBaseKind.MAIN, ref: 'origin/main' }
+    });
+    const id = `local/github-raininglemons__cicerone/wt-${encodeURIComponent(HEAD_REF)}`;
+    const copy = worktree(id);
+    await git(fixture.repoDir, ['worktree', 'add', '--quiet', '--detach', copy, vars.headSha]);
+
+    const refused = await cicerone(['tidy', wtGuide, '--json'], 'tidy');
+    expectExit(refused, 2);
+    expect(refused.stderr).toContain("a worktree guide's working copy cannot be brought back");
+    expect(existsSync(join(copy, '.git'))).toBe(true);
+
+    expect(report(await cicerone(['tidy', wtGuide, '--json', '--guide'], 'tidy')).removed).toEqual([
+      { id, kind: 'working-copy' },
+      { id, kind: 'guide' }
+    ]);
+    expect(existsSync(copy)).toBe(false);
+    expect(existsSync(wtGuide)).toBe(false);
+    expect(await worktreesOf(fixture.repoDir)).not.toContain(copy);
   });
 
   it("a clone in use, or the user's own, is not removed", async () => {
