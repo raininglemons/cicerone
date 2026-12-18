@@ -1,0 +1,58 @@
+[
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--review-requested=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "review-requested.json"
+  },
+  {
+    "argv": [
+      "search",
+      "prs",
+      "--author=@me",
+      "--state=open",
+      "--limit",
+      "50",
+      "--json",
+      "number,title,repository,author,updatedAt,url,isDraft"
+    ],
+    "stdoutFile": "mine.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/flow/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
+    ],
+    "stdoutFile": "open-acme-flow.jsonl"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/flow/pulls/31",
+      "--jq",
+      "{headSha: .head.sha, state, merged, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, files: .changed_files, additions, deletions, autoMerge: .auto_merge, closedAt: .closed_at, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name}"
+    ],
+    "stdoutFile": "pull-acme-flow-31.json"
+  },
+  {
+    "argv": [
+      "api",
+      "repos/acme/flow/pulls?state=open&head=acme:develop",
+      "--jq",
+      ".[] | {number, title, author: .user.login, updatedAt: .updated_at, url: .html_url, isDraft: .draft, baseRef: .base.ref, headRef: .head.ref, headRepo: .head.repo.full_name, defaultBranch: .base.repo.default_branch}"
+    ]
+  },
+  {
+    "argv": ["api", "graphql", "--input", "-"],
+    "stdoutFile": "checks.json"
+  }
+]

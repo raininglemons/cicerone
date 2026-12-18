@@ -19,13 +19,20 @@ export const askRules: AskRules = async ({ repo }, branches, known) => {
   try {
     const defaultBranch =
       known?.defaultBranch ?? (await ask(`repos/${repo}`, DEFAULT_JQ, Repo)).defaultBranch;
-    const checked = await Promise.all(
-      branches.map(async (branch) => ({ branch, isProtected: await isProtected(repo, branch) }))
-    );
+    const answers = await Promise.allSettled(branches.map((branch) => isProtected(repo, branch)));
+    const read = branches.flatMap((branch, i) => {
+      const answer = answers[i];
+      return answer?.status === 'fulfilled' ? [{ branch, isProtected: answer.value }] : [];
+    });
+    const problem = answers.find((answer) => answer.status === 'rejected')?.reason;
+    if (problem !== undefined && !(problem instanceof Unread)) {
+      throw problem;
+    }
     return {
       defaultBranch,
-      protected: checked.filter((each) => each.isProtected).map((each) => each.branch),
-      checked: branches
+      protected: read.filter((each) => each.isProtected).map((each) => each.branch),
+      checked: read.map((each) => each.branch),
+      ...(problem instanceof Unread ? { problem: problem.message } : {})
     };
   } catch (error) {
     if (error instanceof Unread) {

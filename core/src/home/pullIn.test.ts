@@ -65,12 +65,14 @@ async function pull({
   rows,
   open = [],
   heads = new Map<string, ListedPr[] | 'fail'>(),
-  askRules = unprotected
+  askRules = unprotected,
+  defaultBranch = 'main'
 }: {
   rows: ListedPr[];
   open?: ListedPr[];
   heads?: Map<string, ListedPr[] | 'fail'>;
   askRules?: AskRules;
+  defaultBranch?: string | null;
 }) {
   const lookedUp: string[] = [];
   const lookUp = async (_ref: RepoRef, head: string): Promise<OpenPulls> => {
@@ -84,7 +86,7 @@ async function pull({
     watched: [],
     local: Promise.resolve([]),
     now: NOW,
-    list: async () => ({ rows: open, defaultBranch: 'main' }),
+    list: async () => ({ rows: open, defaultBranch }),
     lookUp,
     detail: async (row) => row,
     askRules
@@ -130,10 +132,56 @@ describe('pullIn', () => {
       ['feature/x', [x]],
       ['feature/y', [y]]
     ]);
+    const asked: string[][] = [];
+    const forgetful: AskRules = async (_ref, branches) => {
+      asked.push(branches);
+      return { defaultBranch: 'main', protected: [], checked: [] };
+    };
 
-    const { lookedUp } = await pull({ rows: [visible], open: [visible], heads });
+    const { lookedUp } = await pull({
+      rows: [visible],
+      open: [visible],
+      heads,
+      askRules: forgetful
+    });
 
     expect(lookedUp).toEqual(['feature/x', 'feature/y']);
+    expect(asked.map((branches) => [...branches].sort())).toEqual([
+      ['feature/x'],
+      ['feature/y'],
+      ['feature/x', 'feature/y']
+    ]);
+  });
+
+  it('asks no protection, and makes only the lookup, when no open PR heads a base', async () => {
+    const visible = pr(310, 'release/2.0', 'feature/fix', [HomeList.MINE]);
+    const asked: string[][] = [];
+    const counting: AskRules = async (ref, branches, known) => {
+      asked.push(branches);
+      return unprotected(ref, branches, known);
+    };
+
+    const { lookedUp } = await pull({ rows: [visible], open: [visible], askRules: counting });
+
+    expect(lookedUp).toEqual(['release/2.0']);
+    expect(asked).toEqual([]);
+  });
+
+  it('still pulls a stack in when neither the list nor the rules name the default branch', async () => {
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const parent = pr(320, 'main', 'feature/a');
+    const visible = pr(321, 'feature/a', 'feature/b', [HomeList.REVIEW_REQUESTED]);
+
+    const { rows, lookedUp } = await pull({
+      rows: [visible],
+      open: [visible],
+      heads: new Map([['feature/a', [parent]]]),
+      askRules: async () => ({ problem: 'TF400813' }),
+      defaultBranch: null
+    });
+
+    expect(numbers(rows)).toEqual([320]);
+    expect(lookedUp).toEqual(['feature/a', 'main']);
   });
 
   it('keeps the parents found before a lookup fails, and says so once', async () => {
@@ -155,7 +203,7 @@ describe('pullIn', () => {
   });
 
   it('stops the walk at a protected branch, and keeps an integration branch out of stacks', async () => {
-    const release = pr(500, 'main', 'develop');
+    const release = pr(500, 'stable', 'develop');
     const feature = pr(501, 'develop', 'feature/a', [HomeList.REVIEW_REQUESTED]);
     const askRules: AskRules = async (_ref, branches) => ({
       defaultBranch: 'main',
@@ -171,7 +219,7 @@ describe('pullIn', () => {
       askRules
     });
 
-    expect(lookedUp).toEqual([]);
+    expect(lookedUp).toEqual(['develop']);
     expect(rows).toEqual([]);
     expect(branchRules['github:acme/tools']).toMatchObject({
       fetchedAt: NOW,

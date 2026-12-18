@@ -1,0 +1,31 @@
+[
+  {
+    "pullRequestId": 60,
+    "codeReviewId": 60,
+    "status": "active",
+    "isDraft": false,
+    "title": "Fix the hotfix notes",
+    "description": null,
+    "creationDate": "2026-12-10T09:00:00.1234567+00:00",
+    "closedDate": null,
+    "createdBy": {
+      "id": "{{azureAuthor}}",
+      "displayName": "Ada Lovelace",
+      "uniqueName": "ada@contoso.example"
+    },
+    "sourceRefName": "refs/heads/feature/notes",
+    "targetRefName": "refs/heads/hotfix/2.0",
+    "mergeStatus": "succeeded",
+    "reviewers": [],
+    "autoCompleteSetBy": null,
+    "completionOptions": null,
+    "repository": {
+      "id": "r-2",
+      "name": "api",
+      "project": {
+        "id": "p-1",
+        "name": "Haystack (Web)"
+      }
+    }
+  }
+]

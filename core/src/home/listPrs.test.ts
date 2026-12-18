@@ -4,8 +4,8 @@ import { PROVIDERS } from '../providers/index.js';
 import type { Listed, Provider } from '../providers/Provider.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { Config } from '../schema/Config.js';
-import { HomeList, ListProblemCode, PrState } from '../schema/HomeData.js';
-import type { HomeData, HomeRow, HostStatus } from '../schema/HomeData.js';
+import { HomeData, HomeList, ListProblemCode, PrState } from '../schema/HomeData.js';
+import type { HomeRow, HostStatus } from '../schema/HomeData.js';
 import { RepoHost } from '../schema/RepoRef.js';
 import { listPrs } from './listPrs.js';
 
@@ -13,7 +13,7 @@ const EARLIER = '2026-12-03T09:00:00.000Z';
 const LATER = '2026-12-03T10:00:00.000Z';
 const NOW = '2026-12-03T11:00:00.000Z';
 const SIGNED_OUT = { code: ListProblemCode.SIGNED_OUT, message: 'az is not signed in' };
-const RULES = { fetchedAt: NOW, defaultBranch: 'main', protected: [], checked: [] };
+const RULES = { fetchedAt: NOW, defaultBranch: 'main', protected: [], checked: [], failedAt: null };
 
 const row = (host: RepoHost, repo: string): HomeRow => ({
   id: `${host}/${repo}/pr-1`,
@@ -124,5 +124,43 @@ describe('listPrs', () => {
     expect(listed.lists[HomeList.WATCHED]).toMatchObject({ fetchedAt: NOW, problem: null });
     expect(listed.openPullsAt).toEqual({ 'github:a/c': NOW, 'azure:o/p/s': LATER });
     expect(Object.keys(listed.branchRules)).toEqual(['github:a/c', 'azure:o/p/s']);
+  });
+
+  it("keeps each host's protected branches its own, so another host's stale copy never wins", async () => {
+    const stale = { ...RULES, fetchedAt: EARLIER, checked: [] };
+    const fresh = { ...RULES, checked: ['develop'] };
+    const seen = new Map<RepoHost, HomeData['branchRules']>();
+    const echoing = (host: RepoHost, own: HomeData['branchRules']): Provider => ({
+      ...github,
+      host,
+      async listPulls({ cache }) {
+        seen.set(host, cache.branchRules);
+        return {
+          rows: [],
+          lists: lists(() => ({ fetchedAt: NOW, problem: null })),
+          openPullsAt: {},
+          branchRules: { ...cache.branchRules, ...own }
+        };
+      }
+    });
+    PROVIDERS.splice(
+      0,
+      PROVIDERS.length,
+      echoing(RepoHost.GITHUB, { 'github:a/c': fresh }),
+      echoing(RepoHost.AZURE, { 'azure:o/p/s': { ...RULES, checked: null }, 'github:a/c': stale })
+    );
+    const cache = HomeData.parse({
+      rows: [],
+      lists: lists(() => ({ fetchedAt: EARLIER, problem: null })),
+      watchedRepos: [],
+      branchRules: { 'github:a/c': stale, 'azure:o/p/s': { ...RULES, checked: null } }
+    });
+    const config = Config.parse({ watchedRepos: ['a/b', 'azure:o/p/r'] });
+
+    const listed = await listPrs(config, cache, [], Promise.resolve([]));
+
+    expect(Object.keys(seen.get(RepoHost.AZURE) ?? {})).toEqual(['azure:o/p/s']);
+    expect(Object.keys(seen.get(RepoHost.GITHUB) ?? {})).toEqual(['github:a/c']);
+    expect(listed.branchRules['github:a/c']).toEqual(fresh);
   });
 });

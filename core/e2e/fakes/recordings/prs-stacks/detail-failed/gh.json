@@ -134,15 +134,6 @@
     "stdoutFile": "branch-unprotected.json"
   },
   {
-    "argv": [
-      "api",
-      "repos/acme/tools/branches/feature%2Fx",
-      "--jq",
-      "{protected, classic: .protection.enabled}"
-    ],
-    "stdoutFile": "branch-unprotected.json"
-  },
-  {
     "argv": ["api", "repos/acme/tools", "--jq", "{defaultBranch: .default_branch}"],
     "stdoutFile": "repo-acme-tools.json"
   },

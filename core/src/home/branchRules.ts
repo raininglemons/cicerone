@@ -2,12 +2,13 @@ import type { BranchRules, HomeData } from '../schema/HomeData.js';
 import { formatRepoRef } from '../schema/RepoRef.js';
 import type { RepoRef } from '../schema/RepoRef.js';
 
-export type AskedRules = Omit<BranchRules, 'fetchedAt'>;
+export type AskedRules = Omit<BranchRules, 'fetchedAt' | 'failedAt'>;
+// A partial answer keeps what was read; a problem alongside it still starts the back-off.
 export type AskRules = (
   ref: RepoRef,
   branches: string[],
   known: BranchRules | null
-) => Promise<AskedRules | { problem: string }>;
+) => Promise<(AskedRules & { problem?: string }) | { problem: string }>;
 export type IsProtected = (repo: string, branch: string) => boolean;
 
 export type Rules = {
@@ -19,14 +20,13 @@ export type Rules = {
 };
 
 const EVERY_MS = 24 * 60 * 60 * 1000;
+const RETRY_MS = 60 * 60 * 1000;
 
 export function branchRules(cache: HomeData, now: string, ask: AskRules): Rules {
+  const age = (at: string) => Date.parse(now) - Date.parse(at);
   const known = new Map(
-    Object.entries(cache.branchRules).filter(
-      ([, rules]) => Date.parse(now) - Date.parse(rules.fetchedAt) < EVERY_MS
-    )
+    Object.entries(cache.branchRules).filter(([, rules]) => age(rules.fetchedAt) < EVERY_MS)
   );
-  const failed = new Set<string>();
   const queue = new Map<string, Promise<void>>();
 
   const missingOf = (key: string, branches: string[]): string[] | null => {
@@ -34,7 +34,7 @@ export function branchRules(cache: HomeData, now: string, ask: AskRules): Rules 
     if (!rules) {
       return branches;
     }
-    if (rules.checked === null) {
+    if (rules.checked === null || (rules.failedAt !== null && age(rules.failedAt) < RETRY_MS)) {
       return null;
     }
     const missing = branches.filter(
@@ -46,26 +46,26 @@ export function branchRules(cache: HomeData, now: string, ask: AskRules): Rules 
   const fetch = async (ref: RepoRef, branches: string[]): Promise<void> => {
     const key = formatRepoRef(ref);
     const missing = missingOf(key, [...new Set(branches)]);
-    if (missing === null || failed.has(key)) {
+    if (missing === null) {
       return;
     }
     const before = known.get(key) ?? null;
     const answer = await ask(ref, missing, before);
-    if ('problem' in answer) {
-      failed.add(key);
+    if (answer.problem !== undefined) {
       process.stderr.write(
         `could not read the protected branches of ${ref.repo}: ${answer.problem}\n`
       );
-      return;
     }
+    const read = 'checked' in answer ? answer : null;
     known.set(key, {
       fetchedAt: before?.fetchedAt ?? now,
-      defaultBranch: answer.defaultBranch ?? before?.defaultBranch ?? null,
-      protected: [...new Set([...(before?.protected ?? []), ...answer.protected])],
+      defaultBranch: read?.defaultBranch ?? before?.defaultBranch ?? null,
+      protected: [...new Set([...(before?.protected ?? []), ...(read?.protected ?? [])])],
       checked:
-        answer.checked === null
+        read?.checked === null
           ? null
-          : [...new Set([...(before?.checked ?? []), ...answer.checked])]
+          : [...new Set([...(before?.checked ?? []), ...(read?.checked ?? [])])],
+      failedAt: answer.problem === undefined ? null : now
     });
   };
 
@@ -83,7 +83,7 @@ export function branchRules(cache: HomeData, now: string, ask: AskRules): Rules 
         key,
         rules
           ? { ...rules, defaultBranch: branch }
-          : { fetchedAt: at, defaultBranch: branch, protected: [], checked: [] }
+          : { fetchedAt: at, defaultBranch: branch, protected: [], checked: [], failedAt: null }
       );
     },
     defaultOf: (ref) => known.get(formatRepoRef(ref))?.defaultBranch ?? null,

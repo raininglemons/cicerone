@@ -127,44 +127,5 @@
     ],
     "assumes": ["A4", "A5"],
     "stdoutFile": "policy-47.json"
-  },
-  {
-    "argv": [
-      "repos",
-      "show",
-      "--project",
-      "haystack (web)",
-      "--repository",
-      "web",
-      "--org",
-      "{{azureOrgUrl}}",
-      "--detect",
-      "false",
-      "--only-show-errors",
-      "-o",
-      "json"
-    ],
-    "assumes": ["A19"],
-    "stdoutFile": "repo-web.json"
-  },
-  {
-    "argv": [
-      "repos",
-      "policy",
-      "list",
-      "--project",
-      "haystack (web)",
-      "--repository-id",
-      "r-1",
-      "--org",
-      "{{azureOrgUrl}}",
-      "--detect",
-      "false",
-      "--only-show-errors",
-      "-o",
-      "json"
-    ],
-    "assumes": ["A20"],
-    "stdoutFile": "policies-web.json"
   }
 ]

@@ -108,7 +108,6 @@ describe('cicerone prs, stacks', () => {
         HEAD_X,
         branch('feature/a'),
         branch('feature/b'),
-        branch('feature/x'),
         'repos/acme/tools/pulls/20',
         'repos/acme/tools/pulls/21',
         'repos/acme/tools/pulls/24',
@@ -322,5 +321,16 @@ describe('cicerone prs, stacks in a gitflow repository', () => {
     expect(data.stacks[0]?.layers.map(({ rowId }) => rowId)).toEqual(
       [30, 31, 32, 33, 34, 35, 36, 37].map(flow)
     );
+  });
+
+  it('makes no protection call on a poll with nothing stacked', async () => {
+    const run = await prs([], home, 'prs-gitflow/alone');
+    const data = homeData(run);
+
+    expect(data.stacks).toEqual([]);
+    expect(
+      apiPaths(run).filter((path) => /\/(branches|rules)\/|^repos\/[^/]+\/[^/]+$/.test(path ?? ''))
+    ).toEqual([]);
+    expect(apiPaths(run)).toContain('repos/acme/flow/pulls?state=open&head=acme:develop');
   });
 });

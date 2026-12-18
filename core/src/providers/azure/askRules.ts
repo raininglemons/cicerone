@@ -15,6 +15,7 @@ const HEADS = 'refs/heads/';
 const Repository = z.object({ id: z.string().min(1), defaultBranch: z.string().nullish() });
 const Policy = z.object({
   isEnabled: z.boolean(),
+  isBlocking: z.boolean(),
   isDeleted: z.boolean().nullish(),
   settings: z
     .object({
@@ -43,7 +44,7 @@ export const askRules: AskRules = async ({ repo }) => {
       z.array(Policy)
     );
     const scopes = policies
-      .filter((policy) => policy.isEnabled && policy.isDeleted !== true)
+      .filter((policy) => policy.isEnabled && policy.isBlocking && policy.isDeleted !== true)
       .flatMap((policy) => policy.settings?.scope ?? [])
       .filter((scope) => (scope.repositoryId ?? shown.id) === shown.id);
     const names = scopes.flatMap(({ refName, matchKind }) => {
@@ -51,7 +52,11 @@ export const askRules: AskRules = async ({ repo }) => {
         return [];
       }
       const branch = refName.slice(HEADS.length);
-      return matchKind?.toLowerCase() === 'prefix' ? [`${branch}*`] : [branch];
+      if (matchKind?.toLowerCase() !== 'prefix') {
+        return branch === '' ? [] : [branch];
+      }
+      // A prefix of every branch guards no branch in particular, as GitHub's all-branch rulesets.
+      return branch === '' ? [] : [`${branch}*`];
     });
     return {
       defaultBranch: shown.defaultBranch ? branchOf(shown.defaultBranch) : null,

@@ -56,5 +56,43 @@
         }
       ]
     }
+  },
+  {
+    "id": 11,
+    "isEnabled": true,
+    "isBlocking": false,
+    "isDeleted": false,
+    "type": {
+      "id": "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd",
+      "displayName": "Minimum number of reviewers"
+    },
+    "settings": {
+      "scope": [
+        {
+          "refName": "refs/heads/feature/p",
+          "matchKind": "Exact",
+          "repositoryId": "r-2"
+        }
+      ]
+    }
+  },
+  {
+    "id": 12,
+    "isEnabled": true,
+    "isBlocking": true,
+    "isDeleted": false,
+    "type": {
+      "id": "40e92b44-2fe1-4dd6-b3d8-74a9c21d0c6e",
+      "displayName": "Work item linking"
+    },
+    "settings": {
+      "scope": [
+        {
+          "refName": "refs/heads/",
+          "matchKind": "Prefix",
+          "repositoryId": "r-2"
+        }
+      ]
+    }
   }
 ]

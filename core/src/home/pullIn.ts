@@ -21,6 +21,7 @@ type LookUp = (ref: RepoRef, head: string) => Promise<OpenPulls>;
 // Under the app's 5-minute poll, so every poll past the first finds the window over.
 const EVERY_MS = 4 * 60 * 1000;
 const MAX_LOOKUPS = 10;
+const MAX_STEPS = 100;
 
 export async function pullIn({
   rows,
@@ -108,12 +109,13 @@ async function ancestors(
   const found: ListedPr[] = [];
   const visited = new Set<string>();
   let lookups = 0;
+  let steps = 0;
   for (const start of pool.filter((row) => isIn(row, ref) && row.lists.length > 0)) {
     let base = start.branches?.base;
-    while (base !== undefined && !visited.has(base)) {
+    while (base !== undefined && !visited.has(base) && steps < MAX_STEPS) {
       visited.add(base);
-      await rules.ensure(ref, [base]);
-      if (rules.defaultOf(ref) === null || rules.isProtected(key, base)) {
+      steps += 1;
+      if (rules.isProtected(key, base)) {
         break;
       }
       let parent = heads.get(base);
@@ -132,7 +134,14 @@ async function ancestors(
           found.push(parent);
         }
       }
-      base = parent?.branches?.base;
+      if (!parent) {
+        break;
+      }
+      await rules.ensure(ref, [base]);
+      if (rules.isProtected(key, base)) {
+        break;
+      }
+      base = parent.branches?.base;
     }
   }
   return found;

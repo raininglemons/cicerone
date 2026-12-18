@@ -193,12 +193,50 @@ describe('cicerone prs on Azure DevOps', () => {
         fetchedAt: expect.any(String),
         defaultBranch: 'main',
         protected: ['main', 'release/*'],
-        checked: null
+        checked: null,
+        failedAt: null
       }
     ]);
     const lookups = run.calls.filter((call) => call.argv.includes('--source-branch'));
     expect(lookups.map((call) => call.argv[call.argv.indexOf('--source-branch') + 1])).toEqual([
       'feature/p'
     ]);
+  });
+
+  it("still pulls a stack in when the repository's protection can't be read, and says so", async () => {
+    await writeFile(
+      join(home, 'config.json'),
+      JSON.stringify({ azure: { organization: 'contoso', projects: ['haystack (web)'] } })
+    );
+    const api = (n: number) => `azure/contoso__haystack-20-28web-29__api/pr-${n}`;
+
+    const run = await prs('azure-prs-stacks/unreadable');
+    const data = homeData(run);
+
+    expect(run.stderr).toContain(
+      'could not read the protected branches of contoso/haystack%20%28web%29/api: TF400813'
+    );
+    expect(data.stacks.map(({ layers }) => layers.map(({ rowId }) => rowId))).toEqual([
+      [api(53), api(54)],
+      [api(49), api(50), api(51)]
+    ]);
+    expect(Object.values(data.branchRules)).toEqual([
+      expect.objectContaining({ protected: [], failedAt: expect.any(String) })
+    ]);
+  });
+
+  it('makes no protection call on a poll with nothing stacked', async () => {
+    await writeFile(
+      join(home, 'config.json'),
+      JSON.stringify({ azure: { organization: 'contoso', projects: ['haystack (web)'] } })
+    );
+
+    const run = await prs('azure-prs-stacks/alone');
+    const data = homeData(run);
+
+    expect(data.stacks).toEqual([]);
+    expect(run.calls.filter((call) => call.argv[0] === 'repos' && call.argv[1] !== 'pr')).toEqual(
+      []
+    );
   });
 });

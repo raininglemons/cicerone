@@ -1,0 +1,16 @@
+[
+  {
+    "author": {
+      "login": "linus"
+    },
+    "isDraft": false,
+    "number": 31,
+    "repository": {
+      "name": "flow",
+      "nameWithOwner": "acme/flow"
+    },
+    "title": "Add the export button",
+    "updatedAt": "2026-12-11T09:00:00Z",
+    "url": "https://github.com/acme/flow/pull/31"
+  }
+]

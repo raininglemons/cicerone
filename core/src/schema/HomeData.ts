@@ -155,7 +155,8 @@ export const BranchRules = z.strictObject({
   fetchedAt: z.iso.datetime(),
   defaultBranch: z.string().min(1).nullable(),
   protected: z.array(z.string().min(1)),
-  checked: z.array(z.string().min(1)).nullable()
+  checked: z.array(z.string().min(1)).nullable(),
+  failedAt: z.iso.datetime().nullable().default(null)
 });
 export type BranchRules = z.infer<typeof BranchRules>;
 

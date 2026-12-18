@@ -59,7 +59,7 @@ export async function listPrs(
       answers.flatMap(({ listed }) => Object.entries(listed.openPullsAt))
     ),
     branchRules: Object.fromEntries(
-      answers.flatMap(({ listed }) => Object.entries(listed.branchRules))
+      answers.flatMap(({ host, listed }) => ownedBy(listed.branchRules, host))
     )
   };
 }
@@ -68,6 +68,7 @@ function cacheOf(cache: HomeData, host: RepoHost): HomeData {
   return {
     ...cache,
     rows: cache.rows.filter((row) => isOf(row.source, host)),
+    branchRules: Object.fromEntries(ownedBy(cache.branchRules, host)),
     lists: {
       ...cache.lists,
       ...byList((list) => {
@@ -100,6 +101,11 @@ function byList(status: (list: HostList) => ListStatus): Lists {
     [HomeList.MINE]: status(HomeList.MINE),
     [HomeList.WATCHED]: status(HomeList.WATCHED)
   };
+}
+
+// Each host keeps its own repositories' rules, so one host's stale copy never overwrites another's.
+function ownedBy(rules: HomeData['branchRules'], host: RepoHost) {
+  return Object.entries(rules).filter(([key]) => key.startsWith(`${host}:`));
 }
 
 function isOf(source: ChangeSource, host: RepoHost): boolean {

@@ -1,0 +1,100 @@
+[
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--status",
+      "active",
+      "--reviewer",
+      "{{azureMe}}",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "review.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--status",
+      "active",
+      "--creator",
+      "{{azureMe}}",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "none.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--repository",
+      "api",
+      "--status",
+      "active",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3"],
+    "stdoutFile": "review.json"
+  },
+  {
+    "argv": [
+      "repos",
+      "pr",
+      "list",
+      "--project",
+      "haystack (web)",
+      "--repository",
+      "api",
+      "--status",
+      "active",
+      "--source-branch",
+      "hotfix/2.0",
+      "--top",
+      "50",
+      "--org",
+      "{{azureOrgUrl}}",
+      "--detect",
+      "false",
+      "--only-show-errors",
+      "-o",
+      "json"
+    ],
+    "assumes": ["A3", "A21"],
+    "stdoutFile": "none.json"
+  }
+]
