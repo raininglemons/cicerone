@@ -27,18 +27,25 @@ export async function removeWorkingCopy(source: ChangeSource): Promise<boolean> 
   } else {
     // --force: the agent's tools leave a checkout that git no longer counts as pristine.
     await runGit(['worktree', 'remove', '--force', worktree], { cwd: clone });
-    if (source.kind === ChangeSourceKind.PR) {
-      for (const end of ['head', 'base']) {
-        await runGit(['update-ref', '-d', `refs/cicerone/pr-${source.number}/${end}`], {
-          cwd: clone
-        });
-      }
+    for (const ref of ownRefs(source)) {
+      await runGit(['update-ref', '-d', ref], { cwd: clone });
     }
   }
   await writeJson(tidyRecordPath(source), TidyRecord, {
     workingCopyRemovedAt: new Date().toISOString()
   });
   return true;
+}
+
+// A range and a worktree are read from refs the reviewer owns, so only a PR's are ours to delete.
+function ownRefs(source: ChangeSource): string[] {
+  switch (source.kind) {
+    case ChangeSourceKind.PR:
+      return ['head', 'base'].map((end) => `refs/cicerone/pr-${source.number}/${end}`);
+    case ChangeSourceKind.BRANCH:
+    case ChangeSourceKind.WORKTREE:
+      return [];
+  }
 }
 
 export async function removeOwned(path: string): Promise<void> {

@@ -4,13 +4,14 @@ import { readdir, realpath, rename } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { removeOwned, removeWorkingCopy } from '../change/removeWorkingCopy.js';
+import { canRestore } from '../change/restoreWorkingCopy.js';
 import { linkedWorktrees, storageUse } from '../change/storageUse.js';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { joinRows } from '../home/joinRows.js';
 import { cachedPrs } from '../home/listPrs.js';
 import { foldSource, rowId } from '../home/rowId.js';
 import { scanGuides } from '../home/scanGuides.js';
-import { ChangeSet, ChangeSourceKind } from '../schema/ChangeSet.js';
+import { ChangeSet } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
 import { HomeData, PrState } from '../schema/HomeData.js';
@@ -62,7 +63,7 @@ export async function run(argv: string[]): Promise<void> {
 }
 
 export function isDue(row: HomeRow, afterDays: number, now: number): boolean {
-  if (row.source.kind !== ChangeSourceKind.PR) {
+  if (!canRestore(row.source)) {
     return false;
   }
   if (row.state !== PrState.MERGED && row.state !== PrState.CLOSED) {
@@ -113,10 +114,10 @@ async function tidyChange(arg: string, withGuide: boolean, report: TidyReport): 
     throw new CiceroneError(ErrorCode.USAGE, `${dir} has no change.json; pass a guide directory`);
   }
   const { source } = change;
-  if (!withGuide && source.kind === ChangeSourceKind.BRANCH) {
+  if (!withGuide && !canRestore(source)) {
     throw new CiceroneError(
       ErrorCode.USAGE,
-      "a branch guide's working copy cannot be brought back; remove the whole guide with --guide"
+      `a ${source.kind} guide's working copy cannot be brought back; remove the whole guide with --guide`
     );
   }
   const owner = changeDir(source);

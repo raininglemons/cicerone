@@ -22,6 +22,7 @@ const COMMANDS = new Map<string, () => Promise<Command>>([
   ['ask', ask],
   ['refresh', refresh],
   ['submit', () => import('./commands/submit.js')],
+  ['feedback', () => import('./commands/feedback.js')],
   ['prs', () => import('./commands/prs.js')],
   ['doctor', () => import('./commands/doctor.js')],
   ['config', () => import('./commands/config.js')],
@@ -42,6 +43,7 @@ const USAGE = `usage:
                              [--events] [--lifeline]
   cicerone refresh  <guide> [--plan | --no-agent] [--events] [--lifeline]
   cicerone submit   <guide> --verdict approve|request-changes|comment [--body-file F] [--events]
+  cicerone feedback <guide> --json [--record]
   cicerone prs      --json [--cached]
   cicerone doctor   --json
   cicerone config   --json [--init | --set | --reset]
@@ -61,6 +63,8 @@ their stdin closes, and ask's question is the first stdin line as {"question": "
 refresh --plan writes what would change and runs no agent; --no-agent marks stale sections.
 config --set reads a partial config as one JSON line on stdin and replaces each key it names;
 --reset keeps an unreadable config.json beside it as config.json.bad and writes the defaults.
+feedback prints the guide's draft comments and summary as one markdown block, in reading order;
+--record notes when it was copied, for Home.
 merge merges at the guide's head; --auto enables auto-merge (Azure DevOps: auto-complete) when the
 PR cannot merge yet.
 tidy removes the working copies of merged and closed PRs after config.tidy.afterDays days;

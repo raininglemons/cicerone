@@ -61,7 +61,8 @@ export const GuideSummary = z.strictObject({
     .nullable()
     .default(null),
   workingCopy: z.boolean().default(true),
-  autoMerge: AutoMergeRecord.nullable().default(null)
+  autoMerge: AutoMergeRecord.nullable().default(null),
+  feedback: z.strictObject({ at: z.iso.datetime() }).nullable().default(null)
 });
 export type GuideSummary = z.infer<typeof GuideSummary>;
 
