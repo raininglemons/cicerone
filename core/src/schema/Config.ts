@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { AgentProvider } from './AgentSession.js';
 import { MergeMethod, MergeMethodSchema } from './MergeMethod.js';
+import { Strategy } from './GuideDraft.js';
 import { RepoKey } from './RepoRef.js';
 
 export const AgentProviderSchema = z.enum(AgentProvider);
@@ -36,7 +37,13 @@ export const CONFIG_LIMITS = {
 const BUILT_IN_ORDER_NAMES = ['consumers first', 'definitions first'];
 
 export const ReadingOrderConfig = z.strictObject({
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
+  id: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,31}$/)
+    .refine(
+      (id) => !Object.values<string>(Strategy).includes(id),
+      'that id is taken by a built-in order'
+    ),
   name: z
     .string()
     .trim()

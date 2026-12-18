@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CiceroneError } from '../errors/CiceroneError.js';
+import { listWorktrees } from '../change/listWorktrees.js';
+import { joinProblems } from '../home/joinProblems.js';
 import { joinRows } from '../home/joinRows.js';
 import type { ListedPr } from '../home/joinRows.js';
 import { cachedPrs, listPrs } from '../home/listPrs.js';
@@ -8,16 +10,15 @@ import { scanGuides } from '../home/scanGuides.js';
 import type { GuideOnDisk } from '../home/scanGuides.js';
 import { providerOf } from '../providers/index.js';
 import type { BehindAsk } from '../providers/Provider.js';
-import { ChangeSourceKind } from '../schema/ChangeSet.js';
+import { ChangeSourceKind, WorktreeBaseKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
-import { HomeData, HomeList } from '../schema/HomeData.js';
+import { HomeData, HomeList, PrState } from '../schema/HomeData.js';
+import type { ListStatus } from '../schema/HomeData.js';
 import type { RepoHost } from '../schema/RepoRef.js';
 import { ciceroneHome } from '../storage/home.js';
 import { loadConfig } from '../storage/loadConfig.js';
 import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
-
-const NO_LOCAL = { fetchedAt: null, problem: null };
 
 const EMPTY: HomeData = {
   rows: [],
@@ -25,7 +26,7 @@ const EMPTY: HomeData = {
     'review-requested': { fetchedAt: null, problem: null },
     mine: { fetchedAt: null, problem: null },
     watched: { fetchedAt: null, problem: null },
-    local: NO_LOCAL
+    local: { fetchedAt: null, problem: null }
   },
   watchedRepos: []
 };
@@ -37,15 +38,68 @@ export async function run(argv: string[]): Promise<void> {
   const cachePath = join(home, 'cache', 'home.json');
   const cache = (await readJson(cachePath, HomeData).catch(() => null)) ?? EMPTY;
   const guides = await scanGuides(home);
-  const { rows, lists } = isCached ? cachedPrs(cache) : await listPrs(config, cache, guides);
-  const behind = await countBehind(rows, guides, cache, isCached);
+  const [{ rows, lists }, local] = await Promise.all([
+    isCached ? cachedPrs(cache) : listPrs(config, cache, guides),
+    listLocal(config.repos, guides)
+  ]);
+  // Local rows are listed afresh every time; a cached one would win the join with a stale head.
+  const hosted = rows.filter((row) => row.source.kind !== ChangeSourceKind.WORKTREE);
+  const behind = await countBehind(hosted, guides, cache, isCached);
   const data = HomeData.parse({
-    rows: joinRows(rows, guides, behind),
-    lists: { ...lists, [HomeList.LOCAL]: NO_LOCAL },
+    rows: joinRows([...hosted, ...local.rows], guides, behind),
+    lists: { ...lists, [HomeList.LOCAL]: local.status },
     watchedRepos: config.watchedRepos
   });
   await writeJson(cachePath, HomeData, data);
   process.stdout.write(`${JSON.stringify(data)}\n`);
+}
+
+async function listLocal(
+  repos: Record<string, string>,
+  guides: GuideOnDisk[]
+): Promise<{ rows: ListedPr[]; status: ListStatus }> {
+  const fetchedAt = new Date().toISOString();
+  const stacked: Record<string, string> = {};
+  for (const { id, source } of guides) {
+    if (
+      source.kind === ChangeSourceKind.WORKTREE &&
+      source.base.kind === WorktreeBaseKind.STACKED
+    ) {
+      stacked[id] = source.base.branch;
+    }
+  }
+  const { worktrees, problems } = await listWorktrees(repos, stacked);
+  const guideById = new Map(guides.map((guide) => [guide.id, guide]));
+  const rows = worktrees.map(({ id, source, headSha, local }): ListedPr => {
+    const guide = guideById.get(id);
+    return {
+      id,
+      source: guide?.source ?? source,
+      title: guide?.title ?? source.branch ?? local.path,
+      author: null,
+      updatedAt: null,
+      createdAt: null,
+      isDraft: false,
+      state: PrState.UNCHECKED,
+      headSha,
+      files: null,
+      additions: null,
+      deletions: null,
+      checks: null,
+      conflicts: null,
+      lists: [HomeList.LOCAL],
+      autoMerge: null,
+      closedAt: null,
+      local
+    };
+  });
+  return {
+    rows,
+    status: {
+      fetchedAt,
+      problem: joinProblems(problems)
+    }
+  };
 }
 
 async function countBehind(

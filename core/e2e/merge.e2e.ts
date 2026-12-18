@@ -4,12 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AutoMergeRecord } from '../src/schema/AutoMergeRecord.js';
+import { ChangeSourceKind, WorktreeBaseKind } from '../src/schema/ChangeSet.js';
 import { ErrorCode, EventKind, WarningCode } from '../src/schema/Event.js';
 import { MergeOptions } from '../src/schema/MergeOptions.js';
 import { MergeRecord } from '../src/schema/MergeRecord.js';
 import { buildFixture, HEAD_REF, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 import type { FakeCall } from './harness/runWithFakes.js';
+import { worktreeGuide } from './harness/worktreeGuide.js';
 
 const MERGE_SHA = '9f8e7d6c5b4a39281706f5e4d3c2b1a098f7e6d5';
 const NODE_ID = 'PR_kwDOCicerone7';
@@ -268,6 +270,22 @@ describe('cicerone merge', () => {
       fixture.vars.headSha
     );
     const run = await merge('merge', ['--method', 'merge'], branchDir);
+
+    expectExit(run, 2);
+    expect(lastError(run)).toMatch(/only a pull request can be merged/);
+    expect(new Set(run.calls.map((call) => call.tool))).toEqual(new Set());
+  });
+
+  it('a worktree guide cannot be merged', async () => {
+    await generateGuide();
+    const worktreeDir = await worktreeGuide(home, changeDir(), {
+      kind: ChangeSourceKind.WORKTREE,
+      repo: 'github:raininglemons/cicerone',
+      branch: HEAD_REF,
+      path: fixture.repoDir,
+      base: { kind: WorktreeBaseKind.MAIN, ref: 'origin/main' }
+    });
+    const run = await merge('merge', ['--method', 'merge'], worktreeDir);
 
     expectExit(run, 2);
     expect(lastError(run)).toMatch(/only a pull request can be merged/);

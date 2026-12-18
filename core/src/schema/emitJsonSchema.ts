@@ -17,6 +17,7 @@ import { ConfigLimits, ConfigProblem, ConfigReport } from './ConfigReport.js';
 import { DiffLine } from './DiffLine.js';
 import { DoctorReport, ToolReport } from './DoctorReport.js';
 import { ErrorCodeSchema, Event, StageSchema, WarningCodeSchema } from './Event.js';
+import { FeedbackRecord } from './FeedbackRecord.js';
 import { FeedbackReport } from './FeedbackReport.js';
 import { Fragment } from './Fragment.js';
 import { FragmentSet } from './FragmentSet.js';
@@ -110,7 +111,8 @@ const SHARED = {
   AutoMergeRecord,
   TidyRecord,
   TidyReport,
-  FeedbackReport
+  FeedbackReport,
+  FeedbackRecord
 };
 
 // Agent CLIs reject or ignore value constraints and defaults; Zod re-checks the reply.

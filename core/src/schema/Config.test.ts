@@ -54,6 +54,12 @@ describe('Config', () => {
     ).toEqual([{ key: 'readingOrders.1.name', message: 'that name is taken by a built-in order' }]);
   });
 
+  it('refuses the id of a built-in order, which --order would never reach', () => {
+    expect(problems({ readingOrders: [order('definitions-first', 'Risk')] })).toEqual([
+      { key: 'readingOrders.0.id', message: 'that id is taken by a built-in order' }
+    ]);
+  });
+
   it.each([
     ['Contoso', 'contoso'],
     ['https://dev.azure.com/Contoso/', 'contoso'],

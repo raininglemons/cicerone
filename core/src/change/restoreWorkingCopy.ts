@@ -14,6 +14,19 @@ import { ensureWorktree } from './ensureWorktree.js';
 import { locateRepo } from './locateRepo.js';
 import { tidyRecordPath } from './removeWorkingCopy.js';
 
+// Only a PR's head can be fetched again; a range's or a worktree's working copy goes only on request.
+export function canRestore(
+  source: ChangeSource
+): source is Extract<ChangeSource, { kind: ChangeSourceKind.PR }> {
+  switch (source.kind) {
+    case ChangeSourceKind.PR:
+      return true;
+    case ChangeSourceKind.BRANCH:
+    case ChangeSourceKind.WORKTREE:
+      return false;
+  }
+}
+
 export async function restoreWorkingCopy(
   guide: Guide,
   source: ChangeSource,
@@ -22,7 +35,7 @@ export async function restoreWorkingCopy(
 ): Promise<void> {
   const { worktree } = guide.session;
   if (
-    source.kind !== ChangeSourceKind.PR ||
+    !canRestore(source) ||
     worktree !== worktreeDir(source) ||
     existsSync(join(worktree, '.git')) ||
     !existsSync(tidyRecordPath(source))

@@ -7,6 +7,7 @@ import { HomeList } from '../schema/HomeData.js';
 import type { HomeData, HostList, HostStatus, ListStatus } from '../schema/HomeData.js';
 import { parseRepoRef } from '../schema/RepoRef.js';
 import type { RepoHost } from '../schema/RepoRef.js';
+import { joinProblems } from './joinProblems.js';
 import type { GuideOnDisk } from './scanGuides.js';
 
 type Lists = Listed['lists'];
@@ -71,16 +72,9 @@ function joinStatus(answers: Answer[], list: HostList): ListStatus {
   }
   const statuses = Object.values(hosts);
   const times = statuses.map(({ fetchedAt }) => fetchedAt);
-  const problems = statuses.flatMap(({ problem }) => (problem === null ? [] : [problem]));
-  const [first] = problems;
   return {
     fetchedAt: times.includes(null) ? null : (times.sort()[0] ?? null),
-    problem: first
-      ? {
-          code: first.code,
-          message: [...new Set(problems.map(({ message }) => message))].join('; ')
-        }
-      : null,
+    problem: joinProblems(statuses.flatMap(({ problem }) => (problem === null ? [] : [problem]))),
     hosts
   };
 }

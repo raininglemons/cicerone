@@ -5,6 +5,7 @@ import { AutoMergeRecord } from '../schema/AutoMergeRecord.js';
 import { ChangeSet } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import { DiffLineKind } from '../schema/DiffLine.js';
+import { FeedbackRecord } from '../schema/FeedbackRecord.js';
 import { Guide } from '../schema/Guide.js';
 import type { GuideSummary } from '../schema/HomeData.js';
 import { LatestGuide } from '../schema/LatestGuide.js';
@@ -57,13 +58,14 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
       return null;
     }
     const headDir = join(dir, latest.headSha);
-    const [change, guide, log, merge, autoMerge, tidy] = await Promise.all([
+    const [change, guide, log, merge, autoMerge, tidy, feedback] = await Promise.all([
       readJson(join(headDir, 'change.json'), ChangeSet),
       readJson(join(headDir, 'guide.json'), Guide),
       readRecord(join(headDir, 'reviews.json'), ReviewLog),
       readRecord(join(headDir, 'merge.json'), MergeRecord),
       readRecord(join(dir, 'auto-merge.json'), AutoMergeRecord),
-      readRecord(join(dir, 'tidy.json'), TidyRecord)
+      readRecord(join(dir, 'tidy.json'), TidyRecord),
+      readRecord(join(headDir, 'feedback.json'), FeedbackRecord)
     ]);
     if (!change || !guide) {
       throw new Error(
@@ -93,7 +95,8 @@ async function readChange(dir: string): Promise<GuideOnDisk | null> {
         review: review ? { verdict: review.verdict, at: review.at, url: review.url } : null,
         merged: merge && { at: merge.at, method: merge.method },
         workingCopy: tidy === null,
-        autoMerge
+        autoMerge,
+        feedback: feedback && { at: feedback.at }
       }
     };
   } catch (error) {

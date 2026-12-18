@@ -66,7 +66,8 @@ const guide = (id: string, generatedAt: string): GuideOnDisk => ({
     review: null,
     merged: null,
     workingCopy: true,
-    autoMerge: null
+    autoMerge: null,
+    feedback: null
   }
 });
 

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ChangeSourceKind, WorktreeBaseKind } from '../src/schema/ChangeSet.js';
 import { ErrorCode, EventKind, WarningCode } from '../src/schema/Event.js';
 import { HomeData } from '../src/schema/HomeData.js';
 import { Side } from '../src/schema/LineSpan.js';
@@ -10,6 +11,7 @@ import { ReviewLog } from '../src/schema/ReviewLog.js';
 import { buildFixture, HEAD_REF, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 import type { FakeCall } from './harness/runWithFakes.js';
+import { worktreeGuide } from './harness/worktreeGuide.js';
 
 const AUTH_CLIENT = 'src/auth/AuthClient.ts';
 const SYNC_WORKER = 'src/sync/SyncWorker.ts';
@@ -256,6 +258,27 @@ describe('cicerone submit', () => {
       'submit',
       ['--body-file', await bodyFile('A summary.')],
       branchDir
+    );
+
+    expectExit(run, 2);
+    expect(lastError(run)).toMatch(/only a pull request can be reviewed/);
+    expect(new Set(run.calls.map((call) => call.tool))).toEqual(new Set());
+  });
+
+  it('a worktree guide cannot be submitted', async () => {
+    await generateGuide();
+    const worktreeDir = await worktreeGuide(home, changeDir(), {
+      kind: ChangeSourceKind.WORKTREE,
+      repo: 'github:raininglemons/cicerone',
+      branch: HEAD_REF,
+      path: fixture.repoDir,
+      base: { kind: WorktreeBaseKind.MAIN, ref: 'origin/main' }
+    });
+    const run = await submit(
+      'comment',
+      'submit',
+      ['--body-file', await bodyFile('A summary.')],
+      worktreeDir
     );
 
     expectExit(run, 2);

@@ -23,7 +23,8 @@ const summary: GuideSummary = {
   review: null,
   merged: null,
   workingCopy: true,
-  autoMerge: null
+  autoMerge: null,
+  feedback: null
 };
 
 function row(extra: Partial<HomeRow>): HomeRow {
