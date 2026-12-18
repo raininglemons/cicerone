@@ -121,12 +121,12 @@ Each must be shown to fail, as docs/testing.md asks.
 
 ## 5. Tasks
 
-| Task | Scope                                                                                                                                                                        | Depends on |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| S1   | Core: `branches` on PR rows (GitHub detail and watched list; Azure list), `HomeData.stacks` with its default, the schema and Rust types                                      | —          |
-| S2   | Core: `findStacks`, the open-PR pull-in with its 4-minute window, protected branches, `prs` wiring, unit and e2e tests                                                       | S1         |
-| S3   | App: Home stack groups, the rail, layer rows and tags, the PR plus worktree Generate menu. A joined row with only `local.guide` takes its state and Continue from that guide | S2         |
-| S4   | App: the reader's stack line and the end card's next layer                                                                                                                   | S3         |
+| Task | Scope                                                                                                                                                                                                          | Depends on |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| S1   | Core: `branches` on PR rows (GitHub detail and watched list; Azure list), `HomeData.stacks` with its default, the schema and Rust types                                                                        | —          |
+| S2   | Core: `findStacks`, the open-PR pull-in with its 4-minute window, protected branches, `prs` wiring, unit and e2e tests                                                                                         | S1         |
+| S3   | App: Home stack groups, the rail, layer rows and tags, the PR plus worktree Generate menu. A joined row with only `local.guide` takes its state and Continue from that guide. **Done** (`feature/stacks-home`) | S2         |
+| S4   | App: the reader's stack line and the end card's next layer                                                                                                                                                     | S3         |
 
 ## 6. Spec amendments (with S2)
 
