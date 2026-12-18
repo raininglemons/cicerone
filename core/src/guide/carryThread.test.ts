@@ -11,7 +11,7 @@ import type { LineSpan } from '../schema/LineSpan.js';
 import type { Thread } from '../schema/Thread.js';
 import { ThreadRole } from '../schema/Thread.js';
 import { assignLineKeys } from './assignLineKeys.js';
-import { carryThread } from './carryThread.js';
+import { carryThread, reassignNote } from './carryThread.js';
 import type { CarryContext } from './carryThread.js';
 
 function change(head: string, body: string, previous: ChangeSet | null): ChangeSet {
@@ -116,5 +116,34 @@ describe('carryThread', () => {
     expect(carryThread(thread('gone', []), context)).toBeNull();
     expect(carryThread(thread('gone', [span(Side.NEW, 4, 4)]), context)).toBeNull();
     expect(carryThread(thread('gone', [span(Side.NEW, 5, 5)]), context)).toBeNull();
+  });
+});
+
+describe('reassignNote at an unchanged head with another base', () => {
+  const at = (base: string, body: string): ChangeSet => ({
+    ...change('h', body, null),
+    baseSha: base.repeat(40)
+  });
+  // Against main the parent's p1 and p2 are added; stacked on the parent they are outside the diff.
+  const main = at('m', '@@ -1,4 +1,6 @@\n c1\n+p1\n+p2\n c2\n-a2\n+b2\n c3\n');
+  const stacked = at('s', '@@ -4,3 +4,3 @@\n c2\n-a2\n+b2\n c3\n');
+  const reassign = (lines: LineSpan[], from: ChangeSet, to: ChangeSet) =>
+    reassignNote(thread('first', lines), {
+      oldChange: from,
+      newChange: to,
+      sectionIds: ['first'],
+      fragments: [fragment('first', ...(to.files[0]?.lineKeys ?? []))],
+      before: [fragment('first', ...(from.files[0]?.lineKeys ?? []))]
+    });
+
+  it('keeps new-side lines that are still in the diff, stacked to main', () => {
+    expect(reassign([span(Side.NEW, 4, 5)], stacked, main).lines).toEqual([span(Side.NEW, 4, 5)]);
+  });
+
+  it('clips new-side lines the new diff no longer has, main to stacked, and keeps where they were', () => {
+    expect(reassign([span(Side.NEW, 2, 5)], main, stacked).lines).toEqual([span(Side.NEW, 4, 5)]);
+    const gone = reassign([span(Side.NEW, 2, 3)], main, stacked);
+    expect(gone.lines).toEqual([]);
+    expect(gone.origin?.lines).toEqual([span(Side.NEW, 2, 3)]);
   });
 });

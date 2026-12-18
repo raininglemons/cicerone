@@ -40,14 +40,29 @@ function rebaseNote<T extends Note>(
   newChange: ChangeSet,
   isSameHead: boolean
 ): T {
-  const lines = note.lines.flatMap((span) =>
-    isSameHead && span.side === Side.NEW ? [span] : (rebaseSpan(span, oldChange, newChange) ?? [])
+  const lines = note.lines.flatMap(
+    (span) =>
+      (isSameHead && span.side === Side.NEW
+        ? clipToChange(span, newChange)
+        : rebaseSpan(span, oldChange, newChange)) ?? []
   );
   if (lines.length > 0 || note.lines.length === 0) {
     return { ...note, lines };
   }
   const origin = note.origin ?? { headSha: oldChange.headSha, lines: note.lines };
   return { ...note, lines, origin };
+}
+
+function clipToChange(span: LineSpan, change: ChangeSet): LineSpan | null {
+  const numbers = change.files
+    .filter(({ path }) => path === span.path)
+    .flatMap(({ hunks }) => hunks.flatMap((hunk) => hunk.lines))
+    .flatMap(({ newNo }) =>
+      newNo !== null && newNo >= span.start && newNo <= span.end ? [newNo] : []
+    );
+  return numbers.length === 0
+    ? null
+    : { ...span, start: Math.min(...numbers), end: Math.max(...numbers) };
 }
 
 export function carryNote<T extends Note>(note: T, context: CarryContext): T | null {
