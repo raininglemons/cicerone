@@ -93,7 +93,11 @@ describe('guidePaths', () => {
     expect(changeSegments(worktree(null, '/Users/ada/code/tools-wt/fix', MAIN))).toEqual([
       'local',
       'github-acme__tools',
-      'wt-at-ab7c039f03cc'
+      'wt@ab7c039f03cc'
     ]);
+    const lookalike = changeSegments(worktree('at-ab7c039f03cc', '/elsewhere', MAIN));
+    expect(lookalike[2]).not.toBe(
+      changeSegments(worktree(null, '/Users/ada/code/tools-wt/fix', MAIN))[2]
+    );
   });
 });

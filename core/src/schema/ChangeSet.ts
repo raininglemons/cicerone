@@ -15,7 +15,6 @@ export enum WorktreeBaseKind {
   MAIN = 'main'
 }
 
-// sha: the parent's tip when the change was last gathered
 export const WorktreeBase = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal(WorktreeBaseKind.STACKED),

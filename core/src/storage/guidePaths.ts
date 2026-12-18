@@ -52,12 +52,12 @@ export function changeSegments(source: ChangeSource): [string, string, string] {
   return [LOCAL, repoSegment(source.repo), worktreeSegment(source.branch, source.path)];
 }
 
-// The base is left out so a guide switched to main keeps its change; a detached one is known by path.
+// The base is left out so a guide switched to main keeps its change; `@` never survives encodeURIComponent, so no branch can clash with a path's hash.
 function worktreeSegment(branch: string | null, path: string): string {
   if (branch !== null) {
     return `wt-${encodeURIComponent(branch)}`;
   }
-  return `wt-at-${createHash('sha256').update(path).digest('hex').slice(0, 12)}`;
+  return `wt@${createHash('sha256').update(path).digest('hex').slice(0, 12)}`;
 }
 
 const LOCAL = 'local';

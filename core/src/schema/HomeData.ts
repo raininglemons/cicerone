@@ -68,7 +68,6 @@ export type GuideSummary = z.infer<typeof GuideSummary>;
 export const LocalWorktree = z.strictObject({
   path: z.string().min(1),
   uncommittedFiles: z.int().nonnegative(),
-  // mainCommits: the parent's commits not in main
   parent: z
     .strictObject({
       branch: z.string().min(1),
