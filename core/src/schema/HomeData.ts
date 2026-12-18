@@ -84,7 +84,8 @@ export const LocalWorktree = z.strictObject({
   defaultRef: z.string().min(1),
   stackMoved: z.boolean(),
   problem: z.string().nullable(),
-  guide: GuideSummary.nullable().default(null)
+  guide: GuideSummary.nullable().default(null),
+  headSha: sha.nullable().default(null) // on a PR row it is joined to: the worktree's own head, which the row's is not
 });
 export type LocalWorktree = z.infer<typeof LocalWorktree>;
 

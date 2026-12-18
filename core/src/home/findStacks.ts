@@ -8,7 +8,7 @@ import type { IsProtected } from './branchRules.js';
 
 export type Layerable = Pick<
   HomeRow,
-  'id' | 'source' | 'state' | 'lists' | 'branches' | 'local' | 'guide'
+  'id' | 'source' | 'state' | 'lists' | 'branches' | 'local' | 'guide' | 'headSha'
 >;
 
 type Forest = { stacks: Stack[]; inStack: Set<string> };
@@ -36,7 +36,11 @@ export function findStacks<R extends Layerable>(
     }
     const worktree = joinedTo.get(row.id);
     if (worktree) {
-      const local = worktree.local && { ...worktree.local, guide: worktree.guide };
+      const local = worktree.local && {
+        ...worktree.local,
+        guide: worktree.guide,
+        headSha: worktree.headSha
+      };
       out.push({ ...row, local, lists: union(row.lists, worktree.lists) });
     } else if (row.lists.length > 0 || row.guide !== null || forest.inStack.has(row.id)) {
       out.push(row);

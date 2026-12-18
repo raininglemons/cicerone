@@ -9,6 +9,7 @@ import type { Layerable } from './findStacks.js';
 
 const REPO = 'acme/tools';
 const SHA = 'a'.repeat(40);
+const SNAPSHOT = 'b'.repeat(40);
 
 const pr = (
   number: number,
@@ -26,6 +27,7 @@ const pr = (
     url: `https://github.com/${REPO}/pull/${number}`
   },
   state: PrState.OPEN,
+  headSha: SHA,
   lists,
   branches: { base, head, headRepo: REPO },
   local: null,
@@ -42,7 +44,8 @@ const local = (parent: string | null): LocalWorktree => ({
   defaultRef: 'origin/main',
   stackMoved: false,
   problem: null,
-  guide: null
+  guide: null,
+  headSha: null
 });
 
 const worktree = (branch: string, parent: string | null = null): Layerable => ({
@@ -55,6 +58,7 @@ const worktree = (branch: string, parent: string | null = null): Layerable => ({
     base: { kind: WorktreeBaseKind.MAIN, ref: 'origin/main' }
   },
   state: PrState.UNCHECKED,
+  headSha: SNAPSHOT,
   lists: [HomeList.LOCAL],
   branches: null,
   local: local(parent),
@@ -188,7 +192,7 @@ describe('findStacks', () => {
     expect(rows.map(id)).toEqual([guided.id, visible.id, pulled.id]);
   });
 
-  it("joins a worktree to its PR inside a stack, as the PR's row with the worktree's lists and guide", () => {
+  it("joins a worktree to its PR inside a stack, as the PR's row with the worktree's lists, guide and head", () => {
     const parent = pr(800, 'main', 'feature/a', [HomeList.REVIEW_REQUESTED]);
     const child = pr(801, 'feature/a', 'feature/b');
     const onChild = { ...worktree('feature/b'), guide: GUIDE };
@@ -207,8 +211,9 @@ describe('findStacks', () => {
     expect(rows.map(id)).toEqual([parent.id, child.id]);
     expect(rows[1]).toMatchObject({
       lists: [HomeList.LOCAL],
-      local: { ...onChild.local, guide: GUIDE },
-      guide: null
+      local: { ...onChild.local, guide: GUIDE, headSha: SNAPSHOT },
+      guide: null,
+      headSha: SHA
     });
   });
 
@@ -262,7 +267,7 @@ describe('findStacks', () => {
       }
     ]);
     expect(rows.map(id)).toEqual([pushed.id, ontop.id]);
-    expect(rows[0]?.local).toEqual(onPushed.local);
+    expect(rows[0]?.local).toEqual({ ...onPushed.local, headSha: SNAPSHOT });
   });
 
   it('never stacks on a protected branch: a gitflow develop is no layer, while a stack on it still is', () => {

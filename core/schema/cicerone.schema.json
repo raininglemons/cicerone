@@ -2319,6 +2319,18 @@
               "type": "null"
             }
           ]
+        },
+        "headSha": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

@@ -159,7 +159,8 @@ async function listClone(
             defaultRef,
             stackMoved: isMoved,
             problem: typeof entry.snapshot === 'string' ? entry.snapshot : null,
-            guide: null
+            guide: null,
+            headSha: null
           }
         };
       })
