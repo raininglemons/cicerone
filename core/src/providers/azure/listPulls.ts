@@ -338,7 +338,8 @@ function rowOf(
           method: (strategy && METHODS[strategy]) || MergeMethod.MERGE
         }
       : null,
-    closedAt: pull.closedDate ?? null
+    closedAt: pull.closedDate ?? null,
+    local: null
   };
 }
 
@@ -367,7 +368,8 @@ async function unlistedRow(
         conflicts: null,
         lists: [],
         autoMerge: null,
-        closedAt: null
+        closedAt: null,
+        local: null
       };
   const isFinal = old.state === PrState.MERGED || old.state === PrState.CLOSED;
   if ((isFinal && old.closedAt !== null) || source.kind !== ChangeSourceKind.PR) {

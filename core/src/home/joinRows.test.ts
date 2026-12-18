@@ -42,6 +42,7 @@ const listed = (
   lists,
   autoMerge: null,
   closedAt: null,
+  local: null,
   ...extra
 });
 

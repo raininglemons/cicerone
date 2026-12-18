@@ -34,7 +34,7 @@ pub fn name(host: RepoHost) -> &'static str {
 pub fn of(source: &ChangeSource) -> RepoHost {
     match source {
         ChangeSource::Pr { host, .. } => *host,
-        ChangeSource::Branch { .. } => RepoHost::Github,
+        ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => RepoHost::Github,
     }
 }
 
@@ -46,7 +46,7 @@ pub fn of_row(id: &RowId) -> RepoHost {
 pub fn repo_label(source: &ChangeSource) -> String {
     match source {
         ChangeSource::Pr { host, repo, .. } => label(*host, repo),
-        ChangeSource::Branch { repo, .. } => repo.to_string(),
+        ChangeSource::Branch { repo, .. } | ChangeSource::Worktree { repo, .. } => repo.to_string(),
     }
 }
 

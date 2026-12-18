@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CiceroneError } from '../errors/CiceroneError.js';
@@ -40,12 +41,23 @@ export async function resolveGuideDir(arg: string): Promise<string> {
   );
 }
 
-// A range is read from a local clone, never from a host, so it is keyed `local` beside the hosts.
+// A range or a worktree is read from a local clone, never from a host, so it is keyed `local` beside the hosts.
 export function changeSegments(source: ChangeSource): [string, string, string] {
   if (source.kind === ChangeSourceKind.PR) {
     return [source.host, repoSegment(source.repo), `pr-${source.number}`];
   }
-  return [LOCAL, repoSegment(source.repo), `range-${encodeURIComponent(source.head)}`];
+  if (source.kind === ChangeSourceKind.BRANCH) {
+    return [LOCAL, repoSegment(source.repo), `range-${encodeURIComponent(source.head)}`];
+  }
+  return [LOCAL, repoSegment(source.repo), worktreeSegment(source.branch, source.path)];
+}
+
+// The base is left out so a guide switched to main keeps its change; a detached one is known by path.
+function worktreeSegment(branch: string | null, path: string): string {
+  if (branch !== null) {
+    return `wt-${encodeURIComponent(branch)}`;
+  }
+  return `wt-at-${createHash('sha256').update(path).digest('hex').slice(0, 12)}`;
 }
 
 const LOCAL = 'local';

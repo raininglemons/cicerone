@@ -244,6 +244,9 @@ function rewordSessionGone(isGuideSession: boolean, source: ChangeSource) {
 }
 
 export function guideSessionGone(source: ChangeSource): CiceroneError {
+  if (source.kind === ChangeSourceKind.WORKTREE) {
+    return new CiceroneError(ErrorCode.USAGE, 'worktree guides cannot be rewritten yet');
+  }
   const target =
     source.kind === ChangeSourceKind.PR ? source.url : `${source.base}..${source.head}`;
   return new CiceroneError(

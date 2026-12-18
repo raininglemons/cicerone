@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { HomeData, HomeList } from '../src/schema/HomeData.js';
+import { HOST_LISTS, HomeData, HomeList } from '../src/schema/HomeData.js';
 import { AZURE } from './harness/buildFixture.js';
 import { buildFixture, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
@@ -70,7 +70,7 @@ describe('cicerone prs on Azure DevOps', () => {
       checks: 'failing',
       autoMerge: { by: 'Ada Lovelace', method: 'squash' }
     });
-    for (const list of Object.values(HomeList)) {
+    for (const list of HOST_LISTS) {
       expect(data.lists[list].hosts).toMatchObject({
         github: { problem: null },
         azure: { problem: null, fetchedAt: expect.any(String) }
@@ -121,7 +121,7 @@ describe('cicerone prs on Azure DevOps', () => {
     expect(data.rows.map((each) => each.id).sort()).toEqual(
       before.rows.map((each) => each.id).sort()
     );
-    for (const list of Object.values(HomeList)) {
+    for (const list of HOST_LISTS) {
       expect(data.lists[list].hosts?.azure?.problem).toEqual({
         code: 'signed-out',
         message: expect.stringContaining('az login')
@@ -136,7 +136,7 @@ describe('cicerone prs on Azure DevOps', () => {
   it('says az is not installed, and still exits 0', async () => {
     const data = homeData(await prs('azure-prs', ['az']));
 
-    for (const list of Object.values(HomeList)) {
+    for (const list of HOST_LISTS) {
       expect(data.lists[list].hosts?.azure?.problem).toEqual({
         code: 'failed',
         message: 'az is not installed'

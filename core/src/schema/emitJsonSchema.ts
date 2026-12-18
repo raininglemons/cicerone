@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { AgentSession } from './AgentSession.js';
 import { AskRequest } from './AskRequest.js';
 import { ChangedFile } from './ChangedFile.js';
-import { ChangeSet, ChangeSource } from './ChangeSet.js';
+import { ChangeSet, ChangeSource, WorktreeBase } from './ChangeSet.js';
 import { AutoMergeRecord } from './AutoMergeRecord.js';
 import {
   AgentChoice,
@@ -17,11 +17,19 @@ import { ConfigLimits, ConfigProblem, ConfigReport } from './ConfigReport.js';
 import { DiffLine } from './DiffLine.js';
 import { DoctorReport, ToolReport } from './DoctorReport.js';
 import { ErrorCodeSchema, Event, StageSchema, WarningCodeSchema } from './Event.js';
+import { FeedbackReport } from './FeedbackReport.js';
 import { Fragment } from './Fragment.js';
 import { FragmentSet } from './FragmentSet.js';
 import { Guide, GuideUpdate } from './Guide.js';
 import { GuideDraft } from './GuideDraft.js';
-import { ChecksStateSchema, HomeData, HomeRow, HostStatus, ListStatus } from './HomeData.js';
+import {
+  ChecksStateSchema,
+  HomeData,
+  HomeRow,
+  HostStatus,
+  ListStatus,
+  LocalWorktree
+} from './HomeData.js';
 import { Hunk } from './Hunk.js';
 import { LatestGuide } from './LatestGuide.js';
 import { LineRange } from './LineRange.js';
@@ -47,6 +55,7 @@ const SHARED = {
   DiffLine,
   Hunk,
   ChangedFile,
+  WorktreeBase,
   ChangeSource,
   ChangeSet,
   TicketField,
@@ -84,6 +93,7 @@ const SHARED = {
   ConfigReport,
   LatestGuide,
   ChecksState: ChecksStateSchema,
+  LocalWorktree,
   HomeRow,
   HostStatus,
   ListStatus,
@@ -99,7 +109,8 @@ const SHARED = {
   MergeRecord,
   AutoMergeRecord,
   TidyRecord,
-  TidyReport
+  TidyReport,
+  FeedbackReport
 };
 
 // Agent CLIs reject or ignore value constraints and defaults; Zod re-checks the reply.

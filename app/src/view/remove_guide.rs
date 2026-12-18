@@ -92,6 +92,7 @@ fn subject(review: &Review) -> String {
     match &review.guide.change.source {
         ChangeSource::Pr { number, .. } => format!("#{number}"),
         ChangeSource::Branch { base, head, .. } => format!("{}..{}", base.as_str(), head.as_str()),
+        ChangeSource::Worktree { branch, path, .. } => branch.as_deref().unwrap_or(path).to_owned(),
     }
 }
 

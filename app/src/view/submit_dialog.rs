@@ -622,7 +622,7 @@ fn cancel_from_posted(s: &mut State) {
 fn pr_url(review: &Review) -> Option<String> {
     match &review.guide.change.source {
         ChangeSource::Pr { url, .. } => Some(url.as_str().to_owned()),
-        ChangeSource::Branch { .. } => None,
+        ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => None,
     }
 }
 
@@ -728,7 +728,7 @@ fn merge_block(
     }
     let number = match &review.guide.change.source {
         ChangeSource::Pr { number, .. } => format!("#{number} "),
-        ChangeSource::Branch { .. } => String::new(),
+        ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => String::new(),
     };
     let head = short(review.guide.guide.change_head.as_str());
     let until = if auto {

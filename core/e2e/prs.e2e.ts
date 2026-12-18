@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ChangeSet } from '../src/schema/ChangeSet.js';
 import { EventKind } from '../src/schema/Event.js';
 import { Guide } from '../src/schema/Guide.js';
-import { HomeData, HomeList } from '../src/schema/HomeData.js';
+import { HOST_LISTS, HomeData, HomeList } from '../src/schema/HomeData.js';
 import { buildFixture, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
 
@@ -95,7 +95,7 @@ describe('cicerone prs', () => {
     const run = await prs();
     const data = homeData(run);
 
-    for (const list of Object.values(HomeList)) {
+    for (const list of HOST_LISTS) {
       expect(idsIn(data, list).sort(), list).toEqual([...LISTED[list]].sort());
       expect(data.lists[list]).toMatchObject({ problem: null, fetchedAt: expect.any(String) });
     }
@@ -244,7 +244,7 @@ describe('cicerone prs', () => {
     expect(run.calls.filter((call) => call.tool === 'gh')).toEqual([]);
     expect(row(data, FIXTURE_PR)?.guide?.dir).toBe(guideDir);
     expect(data.lists).toEqual(first.lists);
-    for (const list of Object.values(HomeList)) {
+    for (const list of HOST_LISTS) {
       expect(idsIn(data, list).sort(), list).toEqual([...LISTED[list]].sort());
     }
   });

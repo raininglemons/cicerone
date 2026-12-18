@@ -1,5 +1,7 @@
 import type { ChangeSet } from '../schema/ChangeSet.js';
+import { CiceroneError } from '../errors/CiceroneError.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
+import { ErrorCode } from '../schema/Event.js';
 import type { ReviewComment } from '../schema/ReviewComment.js';
 import type { Ticket } from '../schema/Ticket.js';
 import { quoteData, quoteGroup, Tag } from './quoteData.js';
@@ -10,6 +12,9 @@ const CLOSING = `Write the guide for this change. Cover every added and deleted 
 
 function changeTag(changeSet: ChangeSet): string {
   const { source, baseSha, headSha } = changeSet;
+  if (source.kind === ChangeSourceKind.WORKTREE) {
+    throw new CiceroneError(ErrorCode.USAGE, 'guides of a worktree cannot be generated yet');
+  }
   const where =
     source.kind === ChangeSourceKind.PR
       ? { repo: source.repo, number: source.number }

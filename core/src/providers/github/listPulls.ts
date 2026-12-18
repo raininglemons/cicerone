@@ -17,7 +17,7 @@ import { rowId } from '../../home/rowId.js';
 import type { GuideOnDisk } from '../../home/scanGuides.js';
 import type { Listed } from '../Provider.js';
 
-type Lists = HomeData['lists'];
+type Lists = Listed['lists'];
 type Problem = NonNullable<ListStatus['problem']>;
 type Listing = { ref: RepoRef; entry: GhListEntry };
 type PrSource = Extract<ChangeSource, { kind: ChangeSourceKind.PR }>;
@@ -206,7 +206,8 @@ async function freshRow(listing: Listing, cached: HomeRow | undefined): Promise<
     conflicts: cached?.conflicts ?? null,
     lists: [],
     autoMerge: null,
-    closedAt: null
+    closedAt: null,
+    local: null
   };
   if (cached && cached.updatedAt === entry.updatedAt && cached.headSha !== null) {
     const { headSha, state, files, additions, deletions, autoMerge, closedAt } = cached;
@@ -244,7 +245,8 @@ async function unlistedRow(
         conflicts: null,
         lists: [],
         autoMerge: null,
-        closedAt: null
+        closedAt: null,
+        local: null
       };
   // A merge is final, but a row cached before closedAt was asked for still needs it to become due.
   if (old.state === PrState.MERGED && old.closedAt !== null) {
@@ -258,7 +260,7 @@ async function unlistedRow(
     return old;
   }
   const { checks, conflicts, createdAt } = old;
-  return { id, source, checks, conflicts, createdAt, lists: [], ...detail };
+  return { id, source, checks, conflicts, createdAt, lists: [], local: null, ...detail };
 }
 
 const NOT_FOUND = Symbol('not found');

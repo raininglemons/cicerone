@@ -260,11 +260,21 @@ function targetOf(source: ChangeSource): Target {
     const { host, repo, number } = source;
     return { kind: ChangeSourceKind.PR, host, repo, number };
   }
+  if (source.kind === ChangeSourceKind.WORKTREE) {
+    throw worktreeNotYet();
+  }
   return { kind: ChangeSourceKind.BRANCH, base: source.base, head: source.head };
 }
 
 function targetText(source: ChangeSource): string {
+  if (source.kind === ChangeSourceKind.WORKTREE) {
+    throw worktreeNotYet();
+  }
   return source.kind === ChangeSourceKind.PR ? source.url : `${source.base}..${source.head}`;
+}
+
+function worktreeNotYet(): CiceroneError {
+  return new CiceroneError(ErrorCode.USAGE, 'refresh does not support worktree guides yet');
 }
 
 async function readRequired<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S>> {

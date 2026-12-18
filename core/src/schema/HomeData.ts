@@ -10,8 +10,13 @@ import { sha } from './Sha.js';
 export enum HomeList {
   REVIEW_REQUESTED = 'review-requested',
   MINE = 'mine',
-  WATCHED = 'watched'
+  WATCHED = 'watched',
+  LOCAL = 'local'
 }
+
+// The lists a host answers; local is read from the reviewer's own clones.
+export const HOST_LISTS = [HomeList.REVIEW_REQUESTED, HomeList.MINE, HomeList.WATCHED] as const;
+export type HostList = (typeof HOST_LISTS)[number];
 
 export enum PrState {
   OPEN = 'open',
@@ -60,6 +65,24 @@ export const GuideSummary = z.strictObject({
 });
 export type GuideSummary = z.infer<typeof GuideSummary>;
 
+export const LocalWorktree = z.strictObject({
+  path: z.string().min(1),
+  uncommittedFiles: z.int().nonnegative(),
+  // mainCommits: the parent's commits not in main
+  parent: z
+    .strictObject({
+      branch: z.string().min(1),
+      path: z.string().min(1),
+      sha,
+      mainCommits: z.int().nonnegative()
+    })
+    .nullable(),
+  defaultRef: z.string().min(1),
+  stackMoved: z.boolean(),
+  problem: z.string().nullable()
+});
+export type LocalWorktree = z.infer<typeof LocalWorktree>;
+
 export const HomeRow = z.strictObject({
   id: z.string().min(1),
   source: ChangeSource,
@@ -82,7 +105,8 @@ export const HomeRow = z.strictObject({
     .strictObject({ by: z.string().nullable(), method: MergeMethodSchema })
     .nullable()
     .default(null),
-  closedAt: z.iso.datetime().nullable().default(null)
+  closedAt: z.iso.datetime().nullable().default(null),
+  local: LocalWorktree.nullable().default(null)
 });
 export type HomeRow = z.infer<typeof HomeRow>;
 
@@ -103,7 +127,8 @@ export const HomeData = z.strictObject({
   lists: z.strictObject({
     [HomeList.REVIEW_REQUESTED]: ListStatus,
     [HomeList.MINE]: ListStatus,
-    [HomeList.WATCHED]: ListStatus
+    [HomeList.WATCHED]: ListStatus,
+    [HomeList.LOCAL]: ListStatus.default({ fetchedAt: null, problem: null })
   }),
   watchedRepos: z.array(z.string())
 });

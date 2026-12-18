@@ -4,12 +4,12 @@ import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { ChangeSource } from '../schema/ChangeSet.js';
 import type { Config } from '../schema/Config.js';
 import { HomeList } from '../schema/HomeData.js';
-import type { HomeData, HostStatus, ListStatus } from '../schema/HomeData.js';
+import type { HomeData, HostList, HostStatus, ListStatus } from '../schema/HomeData.js';
 import { parseRepoRef } from '../schema/RepoRef.js';
 import type { RepoHost } from '../schema/RepoRef.js';
 import type { GuideOnDisk } from './scanGuides.js';
 
-type Lists = HomeData['lists'];
+type Lists = Listed['lists'];
 type Answer = { host: RepoHost; listed: Listed };
 
 export function cachedPrs(cache: HomeData): Listed {
@@ -52,15 +52,18 @@ function cacheOf(cache: HomeData, host: RepoHost): HomeData {
   return {
     ...cache,
     rows: cache.rows.filter((row) => isOf(row.source, host)),
-    lists: byList((list) => {
-      const { fetchedAt, problem, hosts } = cache.lists[list];
-      return hosts?.[host] ?? { fetchedAt, problem };
-    })
+    lists: {
+      ...cache.lists,
+      ...byList((list) => {
+        const { fetchedAt, problem, hosts } = cache.lists[list];
+        return hosts?.[host] ?? { fetchedAt, problem };
+      })
+    }
   };
 }
 
 // The top level is what a banner shows: the oldest fetch, and every host's distinct problem.
-function joinStatus(answers: Answer[], list: HomeList): ListStatus {
+function joinStatus(answers: Answer[], list: HostList): ListStatus {
   const hosts: Partial<Record<RepoHost, HostStatus>> = {};
   for (const { host, listed } of answers) {
     const { fetchedAt, problem } = listed.lists[list];
@@ -82,7 +85,7 @@ function joinStatus(answers: Answer[], list: HomeList): ListStatus {
   };
 }
 
-function byList(status: (list: HomeList) => ListStatus): Lists {
+function byList(status: (list: HostList) => ListStatus): Lists {
   return {
     [HomeList.REVIEW_REQUESTED]: status(HomeList.REVIEW_REQUESTED),
     [HomeList.MINE]: status(HomeList.MINE),

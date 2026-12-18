@@ -212,6 +212,7 @@ fn title(review: &Review) -> String {
         ChangeSource::Branch { base, head, .. } => {
             format!("{}..{}", base.as_str(), head.as_str())
         }
+        ChangeSource::Worktree { branch, path, .. } => branch.as_deref().unwrap_or(path).to_owned(),
     };
     if change.title.is_empty() {
         return at;
@@ -222,7 +223,9 @@ fn title(review: &Review) -> String {
 fn subtitle(review: &Review, k: &Kit) -> El {
     let change = &review.guide.change;
     let repo = match &change.source {
-        ChangeSource::Pr { repo, .. } | ChangeSource::Branch { repo, .. } => repo.as_str(),
+        ChangeSource::Pr { repo, .. }
+        | ChangeSource::Branch { repo, .. }
+        | ChangeSource::Worktree { repo, .. } => repo.as_str(),
     };
     let lines = change
         .files

@@ -400,7 +400,7 @@ impl State {
         let guide_dir = row.guide.as_ref().map(|g| PathBuf::from(g.dir.as_str()));
         let url = match &row.source {
             ChangeSource::Pr { url, .. } => Some(url.as_str().to_owned()),
-            ChangeSource::Branch { .. } => None,
+            ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => None,
         };
         let title = row.title.clone();
         let act = action(&state);
@@ -1972,7 +1972,9 @@ impl Review {
     fn target(&self) -> String {
         match &self.guide.change.source {
             ChangeSource::Pr { url, .. } => url.as_str().to_owned(),
-            ChangeSource::Branch { .. } => self.guide_dir.to_string_lossy().into_owned(),
+            ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => {
+                self.guide_dir.to_string_lossy().into_owned()
+            }
         }
     }
 

@@ -6,8 +6,25 @@ import { sha } from './Sha.js';
 
 export enum ChangeSourceKind {
   PR = 'pr',
-  BRANCH = 'branch'
+  BRANCH = 'branch',
+  WORKTREE = 'worktree'
 }
+
+export enum WorktreeBaseKind {
+  STACKED = 'stacked',
+  MAIN = 'main'
+}
+
+// sha: the parent's tip when the change was last gathered
+export const WorktreeBase = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal(WorktreeBaseKind.STACKED),
+    branch: z.string().min(1),
+    sha
+  }),
+  z.strictObject({ kind: z.literal(WorktreeBaseKind.MAIN), ref: z.string().min(1) })
+]);
+export type WorktreeBase = z.infer<typeof WorktreeBase>;
 
 export const ChangeSource = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -21,6 +38,13 @@ export const ChangeSource = z.discriminatedUnion('kind', [
     repo: z.string().min(1),
     base: z.string().min(1),
     head: z.string().min(1)
+  }),
+  z.strictObject({
+    kind: z.literal(ChangeSourceKind.WORKTREE),
+    repo: z.string().min(1),
+    branch: z.string().min(1).nullable(),
+    path: z.string().min(1),
+    base: WorktreeBase
   })
 ]);
 export type ChangeSource = z.infer<typeof ChangeSource>;

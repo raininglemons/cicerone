@@ -369,6 +369,7 @@ cicerone tidy     --json --usage
 | 8    | `stale-guide`  | The guide is not for the current head: `ask` or `order` on a guide that is not the change's latest, `submit` or `merge` on a moved PR                           |
 | 9    | `cancelled`    | `generate`, `refresh`, `ask` or `order` with `--lifeline` saw its stdin close and stopped the agent CLI                                                         |
 | 10   | `busy`         | Another command holds the change's lock: `gather`, `generate`, `refresh`, `ask`, `submit`, `merge`, `order` or `tidy` (M5, M7; M4 had one per guide, for `ask`) |
+| 11   | `stack-moved`  | A stacked worktree guide's parent no longer qualifies; review against main instead (local-worktrees decision 10)                                                |
 
 ### Event protocol (`--events`)
 

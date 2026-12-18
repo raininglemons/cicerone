@@ -33,7 +33,8 @@ const row = (host: RepoHost, repo: string): HomeRow => ({
   lists: [HomeList.WATCHED],
   guide: null,
   autoMerge: null,
-  closedAt: null
+  closedAt: null,
+  local: null
 });
 
 const lists = (status: (list: HomeList) => HostStatus): Listed['lists'] => ({
@@ -78,14 +79,17 @@ describe('listPrs', () => {
     );
     const cache: HomeData = {
       rows: [githubRow, azureRow],
-      lists: lists(() => ({
-        fetchedAt: EARLIER,
-        problem: null,
-        hosts: {
-          [RepoHost.GITHUB]: { fetchedAt: LATER, problem: null },
-          [RepoHost.AZURE]: { fetchedAt: EARLIER, problem: null }
-        }
-      })),
+      lists: {
+        ...lists(() => ({
+          fetchedAt: EARLIER,
+          problem: null,
+          hosts: {
+            [RepoHost.GITHUB]: { fetchedAt: LATER, problem: null },
+            [RepoHost.AZURE]: { fetchedAt: EARLIER, problem: null }
+          }
+        })),
+        [HomeList.LOCAL]: { fetchedAt: null, problem: null }
+      },
       watchedRepos: []
     };
     const config = Config.parse({ watchedRepos: ['a/b', 'azure:o/p/r'] });

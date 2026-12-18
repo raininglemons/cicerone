@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { ConfigReport } from '../src/schema/ConfigReport.js';
 import { DoctorReport, ToolName } from '../src/schema/DoctorReport.js';
 import { ErrorCode, Event, EventKind, Stage } from '../src/schema/Event.js';
-import { HomeData, HomeList, ListProblemCode } from '../src/schema/HomeData.js';
+import { HOST_LISTS, HomeData, ListProblemCode } from '../src/schema/HomeData.js';
 import type { FakeCall } from './harness/runWithFakes.js';
 import { GENERATABLE_PRS, writeHomeFixture, type HomeFixture } from './writeHomeFixture.js';
 
@@ -113,7 +113,7 @@ describe('the home scenario', () => {
 
     const fetched = await json(await cicerone(fixture, ['prs', '--json']), HomeData);
     expect([...rowsOf(fetched).keys()].sort()).toEqual(ROW_IDS);
-    for (const list of Object.values(HomeList)) {
+    for (const list of HOST_LISTS) {
       expect(fetched.lists[list].problem, list).toBeNull();
     }
 
@@ -198,7 +198,7 @@ describe('the home scenario', () => {
     expect(rowsOf(data).get('github/raininglemons__cicerone/pr-7')?.guide?.dir).toBe(
       fixture.guideDir.replace(fixture.home, copy)
     );
-    for (const list of Object.values(HomeList)) {
+    for (const list of HOST_LISTS) {
       expect(data.lists[list].problem?.code, list).toBe(ListProblemCode.SIGNED_OUT);
     }
     await expectAllRecorded(log);

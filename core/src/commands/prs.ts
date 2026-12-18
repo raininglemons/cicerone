@@ -10,19 +10,22 @@ import { providerOf } from '../providers/index.js';
 import type { BehindAsk } from '../providers/Provider.js';
 import { ChangeSourceKind } from '../schema/ChangeSet.js';
 import { ErrorCode } from '../schema/Event.js';
-import { HomeData } from '../schema/HomeData.js';
+import { HomeData, HomeList } from '../schema/HomeData.js';
 import type { RepoHost } from '../schema/RepoRef.js';
 import { ciceroneHome } from '../storage/home.js';
 import { loadConfig } from '../storage/loadConfig.js';
 import { readJson } from '../storage/readJson.js';
 import { writeJson } from '../storage/writeJson.js';
 
+const NO_LOCAL = { fetchedAt: null, problem: null };
+
 const EMPTY: HomeData = {
   rows: [],
   lists: {
     'review-requested': { fetchedAt: null, problem: null },
     mine: { fetchedAt: null, problem: null },
-    watched: { fetchedAt: null, problem: null }
+    watched: { fetchedAt: null, problem: null },
+    local: NO_LOCAL
   },
   watchedRepos: []
 };
@@ -38,7 +41,7 @@ export async function run(argv: string[]): Promise<void> {
   const behind = await countBehind(rows, guides, cache, isCached);
   const data = HomeData.parse({
     rows: joinRows(rows, guides, behind),
-    lists,
+    lists: { ...lists, [HomeList.LOCAL]: NO_LOCAL },
     watchedRepos: config.watchedRepos
   });
   await writeJson(cachePath, HomeData, data);

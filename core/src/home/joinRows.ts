@@ -87,7 +87,8 @@ function fromDisk(guide: GuideOnDisk): ListedPr {
     conflicts: null,
     lists: [],
     autoMerge: null,
-    closedAt: null
+    closedAt: null,
+    local: null
   };
 }
 

@@ -38,6 +38,7 @@ fn read_at(data: &HomeData, row: &HomeRow) -> Option<DateTime<Utc>> {
         HomeRowListsItem::ReviewRequested => &lists.review_requested,
         HomeRowListsItem::Mine => &lists.mine,
         HomeRowListsItem::Watched => &lists.watched,
+        HomeRowListsItem::Local => &lists.local,
     };
     let every: [&ListStatus; 3] = [&lists.review_requested, &lists.mine, &lists.watched];
     let asked: Vec<&ListStatus> = if row.lists.is_empty() {
@@ -428,7 +429,7 @@ fn recorded(data: &HomeData) -> BTreeMap<String, DateTime<Utc>> {
 fn matches(row: &HomeRow, needle: &str) -> bool {
     let number = match &row.source {
         ChangeSource::Pr { number, .. } => format!("#{number}"),
-        ChangeSource::Branch { .. } => String::new(),
+        ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => String::new(),
     };
     let repo = host::repo_label(&row.source);
     let author = row.author.as_deref().unwrap_or_default();

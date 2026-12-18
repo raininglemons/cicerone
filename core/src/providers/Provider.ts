@@ -5,7 +5,7 @@ import type { ListedPr } from '../home/joinRows.js';
 import type { GuideOnDisk } from '../home/scanGuides.js';
 import type { ChangeSource as Source, ChangeSourceKind } from '../schema/ChangeSet.js';
 import type { Config } from '../schema/Config.js';
-import type { HomeData } from '../schema/HomeData.js';
+import type { HomeData, HostList } from '../schema/HomeData.js';
 import type { MergeMethod } from '../schema/MergeMethod.js';
 import type { MergeOptions } from '../schema/MergeOptions.js';
 import type { RepoHost, RepoRef } from '../schema/RepoRef.js';
@@ -15,7 +15,7 @@ import type { TicketSource } from '../tickets/TicketSource.js';
 export type PullRef = RepoRef & { number: number };
 export type PrSource = Extract<Source, { kind: ChangeSourceKind.PR }>;
 
-export type Listed = { rows: ListedPr[]; lists: HomeData['lists'] };
+export type Listed = { rows: ListedPr[]; lists: Pick<HomeData['lists'], HostList> };
 export type GuideAt = { dir: string; head: string; baseSha: string; source: PrSource };
 export type LineComment = DraftTarget & { body: string };
 export type ReviewPost = GuideAt & {

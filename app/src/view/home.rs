@@ -815,6 +815,7 @@ fn title(row: &HomeRow) -> String {
     let at = match &row.source {
         ChangeSource::Pr { number, .. } => format!("#{number}"),
         ChangeSource::Branch { base, head, .. } => format!("{}..{}", base.as_str(), head.as_str()),
+        ChangeSource::Worktree { branch, path, .. } => branch.as_deref().unwrap_or(path).to_owned(),
     };
     let ended = match row.state {
         HomeRowState::Merged => " · merged",

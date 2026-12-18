@@ -10,7 +10,8 @@ const EXIT_CODES: Record<ErrorCode, number> = {
   [ErrorCode.SESSION_GONE]: 7,
   [ErrorCode.STALE_GUIDE]: 8,
   [ErrorCode.CANCELLED]: 9,
-  [ErrorCode.BUSY]: 10
+  [ErrorCode.BUSY]: 10,
+  [ErrorCode.STACK_MOVED]: 11
 };
 
 export function exitCode(code: ErrorCode): number {

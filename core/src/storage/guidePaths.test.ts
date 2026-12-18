@@ -1,8 +1,19 @@
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ChangeSourceKind } from '../schema/ChangeSet.js';
+import { ChangeSourceKind, WorktreeBaseKind } from '../schema/ChangeSet.js';
+import type { WorktreeBase } from '../schema/ChangeSet.js';
 import { RepoHost } from '../schema/RepoRef.js';
 import { changeDir, changeSegments, cloneDir, worktreeDir } from './guidePaths.js';
+
+const STACKED: WorktreeBase = {
+  kind: WorktreeBaseKind.STACKED,
+  branch: 'feature/a',
+  sha: 'a'.repeat(40)
+};
+const MAIN: WorktreeBase = { kind: WorktreeBaseKind.MAIN, ref: 'origin/main' };
+
+const worktree = (branch: string | null, path: string, base: WorktreeBase) =>
+  ({ kind: ChangeSourceKind.WORKTREE, repo: 'github:acme/tools', branch, path, base }) as const;
 
 describe('guidePaths', () => {
   const saved = process.env.CICERONE_HOME;
@@ -68,5 +79,21 @@ describe('guidePaths', () => {
     const range = (head: string) =>
       changeDir({ kind: ChangeSourceKind.BRANCH, repo: 'o/r', base: 'main', head });
     expect(range('feature/x')).not.toBe(range('feature-x'));
+  });
+
+  it('keys a worktree by its branch alone, so a base switch or a moved directory keeps the change', () => {
+    const stacked = changeSegments(worktree('feature/b', '/Users/ada/wt/b', STACKED));
+    const moved = changeSegments(worktree('feature/b', '/Users/ada/elsewhere', MAIN));
+
+    expect(stacked).toEqual(['local', 'github-acme__tools', 'wt-feature%2Fb']);
+    expect(moved).toEqual(stacked);
+  });
+
+  it('keys a detached worktree by a hash of its path, apart from any branch', () => {
+    expect(changeSegments(worktree(null, '/Users/ada/code/tools-wt/fix', MAIN))).toEqual([
+      'local',
+      'github-acme__tools',
+      'wt-at-ab7c039f03cc'
+    ]);
   });
 });

@@ -162,6 +162,51 @@
       ],
       "additionalProperties": false
     },
+    "WorktreeBase": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stacked"
+            },
+            "branch": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          },
+          "required": [
+            "kind",
+            "branch",
+            "sha"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "main"
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "ChangeSource": {
       "oneOf": [
         {
@@ -222,6 +267,45 @@
             "repo",
             "base",
             "head"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "worktree"
+            },
+            "repo": {
+              "type": "string",
+              "minLength": 1
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "base": {
+              "$ref": "#/$defs/WorktreeBase"
+            }
+          },
+          "required": [
+            "kind",
+            "repo",
+            "branch",
+            "path",
+            "base"
           ],
           "additionalProperties": false
         }
@@ -1550,7 +1634,8 @@
         "session-gone",
         "stale-guide",
         "cancelled",
-        "busy"
+        "busy",
+        "stack-moved"
       ]
     },
     "Event": {
@@ -1976,6 +2061,78 @@
         "failing"
       ]
     },
+    "LocalWorktree": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "uncommittedFiles": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "branch": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sha": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}$"
+                },
+                "mainCommits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "branch",
+                "path",
+                "sha",
+                "mainCommits"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "defaultRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stackMoved": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "uncommittedFiles",
+        "parent",
+        "defaultRef",
+        "stackMoved",
+        "problem"
+      ],
+      "additionalProperties": false
+    },
     "HomeRow": {
       "type": "object",
       "properties": {
@@ -2109,7 +2266,8 @@
             "enum": [
               "review-requested",
               "mine",
-              "watched"
+              "watched",
+              "local"
             ]
           }
         },
@@ -2293,6 +2451,17 @@
               "type": "null"
             }
           ]
+        },
+        "local": {
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalWorktree"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2447,6 +2616,13 @@
               "$ref": "#/$defs/ListStatus"
             },
             "watched": {
+              "$ref": "#/$defs/ListStatus"
+            },
+            "local": {
+              "default": {
+                "fetchedAt": null,
+                "problem": null
+              },
               "$ref": "#/$defs/ListStatus"
             }
           },
@@ -2976,6 +3152,30 @@
         "removed",
         "skipped",
         "usage"
+      ],
+      "additionalProperties": false
+    },
+    "FeedbackReport": {
+      "type": "object",
+      "properties": {
+        "markdown": {
+          "type": "string"
+        },
+        "comments": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "markdown",
+        "comments",
+        "skipped"
       ],
       "additionalProperties": false
     }

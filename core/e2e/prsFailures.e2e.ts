@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ChangeSet, ChangeSourceKind } from '../src/schema/ChangeSet.js';
-import { HomeData, HomeList, ListProblemCode } from '../src/schema/HomeData.js';
+import { HOST_LISTS, HomeData, HomeList, ListProblemCode } from '../src/schema/HomeData.js';
 import { RepoHost } from '../src/schema/RepoRef.js';
 import { buildFixture, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
@@ -109,7 +109,7 @@ describe('cicerone prs when gh fails', () => {
     const before = homeData(await prs('prs-lists'));
     const after = homeData(await prs(scenario.scenario));
 
-    for (const list of Object.values(HomeList)) {
+    for (const list of HOST_LISTS) {
       expect(idsIn(after, list), list).toEqual(idsIn(before, list));
       if (scenario.failed.includes(list)) {
         expect(after.lists[list].problem?.code, list).toBe(scenario.code);
