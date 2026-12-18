@@ -654,6 +654,18 @@ Six more for the ticket check and the Jira setting's retirement (M2c), TQ1–TQ6
 
 Rows 207–211 are J6's breaks and row 212 J5's, each applied on its own with the named test run; their "Also fails" is read from the tests' assertions, since only the named test was recorded. Row 213 is J3's fix in `merge.rs`: `Merging::Running` now holds the warning (`Running(P, Option<String>)`, settings-merge-architecture §11.5) until `done` arrives. AM9 began failing in every full app run once gathers of the fixture branch also called `acli`, which spread the core's warning and its `done` over two drains; the unit test now sends them in two drains and failed before the fix.
 
+Five more for local worktrees (L5), in `tests/app/local.rs` against the worktrees fixture of `core/e2e/fixtures/worktrees`, named `acme/tools` in `config.repos`, with the `worktree` scenario's claude replies added to `home`'s: `local::local_worktrees_shows_only_once_a_clone_is_named`, `local::generate_reviews_a_stacked_branch_on_its_parent_and_the_menu_against_main`, `local::a_worktree_guide_says_its_base_and_copies_feedback_for_the_agent`, `local::a_moved_stack_offers_review_against_main`, and the unit `home::row_state::a_worktree_copies_feedback_where_a_pr_submits_and_its_stack_can_move`.
+
+| Row | Break                                                                | Fails                                                             | Also fails |
+| --- | -------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------- |
+| 214 | `Home::tabs` lists Local worktrees always                            | `local_worktrees_shows…`: `tab-local` shown with no clone         | —          |
+| 215 | `Target::Worktree` sends `main` for a stacked base                   | `generate_reviews…`: no `--base stacked:feature/a`                | —          |
+| 216 | `feedback` run without `--record`                                    | `a_worktree_guide…`: the argv differs                             | —          |
+| 217 | `--base main` never added to a refresh                               | `a_moved_stack…`: no `--base main`                                | —          |
+| 218 | the action column 100 wide                                           | `a_moved_stack…`: "Review against main" overlaps the state column | —          |
+| 219 | the base line's first word 40 times as long                          | `a_worktree_guide…`: `base-line` runs out of the header           | —          |
+| 220 | a copied worktree read as `Finish::Read`; `local.stackMoved` ignored | unit `a_worktree_copies…`, once each                              | —          |
+
 ### Reference PNGs
 
 Made by hand in T10 with rune's own flags, on a host with a Vulkan adapter (the sandbox: `export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json`), from the repo root after `cargo build --bin cicerone-app` in `app/`:

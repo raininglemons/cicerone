@@ -266,7 +266,11 @@ fn a_moved_stack_offers_review_against_main() {
     });
     assert_eq!(row_action(&rt, B), "Review against main");
     let action = format!("{}/action", row_key(B));
-    assert!(fits(&rt, &action, &row_key(B)), "the button fits its row");
+    let state = rect(&rt, &format!("{}/state", row_key(B)));
+    assert!(
+        rect(&rt, &action)[0] >= state[0] + state[2],
+        "the button stays clear of the state column"
+    );
     let b_dir = local.home.home.join("guides").join(B);
     let to_main = || {
         let runs = local.home.cicerone_runs("refresh").into_iter();
