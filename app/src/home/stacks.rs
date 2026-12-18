@@ -133,16 +133,19 @@ pub fn tags(tab: Tab, row: &HomeRow) -> Vec<&'static str> {
 }
 
 pub fn subject(row: &HomeRow) -> Cow<'_, HomeRow> {
-    followed(row, |_| false)
+    followed(row, |_| None)
 }
 
 /// Its PR while that has a guide or a run, else its worktree, so a run shows under the guide it makes.
-pub fn followed(row: &HomeRow, has_run: impl Fn(&RowId) -> bool) -> Cow<'_, HomeRow> {
-    if row.guide.is_some() || has_run(&RowId(row.id.to_string())) {
+/// `run` answers whether a row's run exists, and if so whether it is still queued or running.
+pub fn followed(row: &HomeRow, run: impl Fn(&RowId) -> Option<bool>) -> Cow<'_, HomeRow> {
+    let pr_run = run(&RowId(row.id.to_string()));
+    if row.guide.is_some() || pr_run == Some(true) {
         return Cow::Borrowed(row);
     }
     match worktree_half(row) {
-        Some(half) if half.guide.is_some() || has_run(&RowId(half.id.to_string())) => {
+        Some(half) if half.guide.is_some() => Cow::Owned(half),
+        Some(half) if pr_run.is_none() && run(&RowId(half.id.to_string())).is_some() => {
             Cow::Owned(half)
         }
         _ => Cow::Borrowed(row),
@@ -522,7 +525,10 @@ mod tests {
         );
 
         let pr_id = RowId("github/acme__tools/pr-4".into());
-        let live = |is_live: bool| move |id: &RowId| (*id == pr_id).then_some(is_live);
+        let live = |is_live: bool| {
+            let pr_id = pr_id.clone();
+            move |id: &RowId| (*id == pr_id).then_some(is_live)
+        };
         assert_eq!(followed(&row(&joined), live(true)).id.as_str(), pr_id.0);
         assert_eq!(
             followed(&row(&joined), live(false)).id.as_str(),

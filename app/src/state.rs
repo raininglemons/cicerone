@@ -399,7 +399,12 @@ impl State {
         let Some(row) = self.home.row(id) else {
             return;
         };
-        let row = followed(row, |id| self.runs.get(id).is_some()).into_owned();
+        let row = followed(row, |id| {
+            self.runs
+                .get(id)
+                .map(|r| matches!(r.status, RunStatus::Queued | RunStatus::Running(_)))
+        })
+        .into_owned();
         let (id, row) = (&RowId(row.id.to_string()), &row);
         let state = row_state(
             row,

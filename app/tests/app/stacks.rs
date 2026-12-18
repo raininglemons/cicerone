@@ -295,6 +295,10 @@ fn a_joined_row_keeps_both_guides_in_its_menu_and_a_worktree_problem_closes_only
     assert_eq!(open(&mut rt, "generate-worktree"), worktree);
     assert_eq!(open(&mut rt, "generate-pull"), pull);
     relist(&mut rt, both);
+    assert!(
+        !texts(&rt, &row_key(P20)).contains(&"The PR, or your worktree".to_owned()),
+        "no worktree to offer"
+    );
 
     tap(&mut rt, &format!("{}/base-chevron", row_key(P20)));
     wait_shown(&mut rt, "generate-worktree");

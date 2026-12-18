@@ -255,7 +255,12 @@ fn pull_menu(s: &State, row_data: &HomeRow, number: u64, k: &Kit, layer: &mut Ve
         own.push_str(" + uncommitted changes");
     }
     let half = worktree_half(row_data);
-    let follows = followed(row_data, |id| s.runs.get(id).is_some()).id == row_data.id;
+    let follows = followed(row_data, |id| {
+        s.runs
+            .get(id)
+            .map(|r| matches!(r.status, RunStatus::Queued | RunStatus::Running(_)))
+    })
+    .id == row_data.id;
     let pull_guide = row_data
         .guide
         .as_ref()
@@ -811,7 +816,11 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), layer: Option<&Layer>, k: 
     let Some(row_data) = s.home.row(id) else {
         return el();
     };
-    let shown = followed(row_data, |id| s.runs.get(id).is_some());
+    let shown = followed(row_data, |id| {
+        s.runs
+            .get(id)
+            .map(|r| matches!(r.status, RunStatus::Queued | RunStatus::Running(_)))
+    });
     let followed_id = RowId(shown.id.to_string());
     let state = row_state(
         &shown,
@@ -958,7 +967,9 @@ fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
             c.text_weak,
             match (&row.source, &row.local) {
                 (ChangeSource::Worktree { base, .. }, _) => format!("Reviews {}", base_words(base)),
-                (ChangeSource::Pr { .. }, Some(_)) => "The PR, or your worktree".to_owned(),
+                (ChangeSource::Pr { .. }, Some(local)) if local.problem.is_none() => {
+                    "The PR, or your worktree".to_owned()
+                }
                 (ChangeSource::Pr { .. } | ChangeSource::Branch { .. }, _) => String::new(),
             },
         ),
