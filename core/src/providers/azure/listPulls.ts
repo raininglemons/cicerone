@@ -189,7 +189,8 @@ export async function listPulls({
       [HomeList.WATCHED]: status(HomeList.WATCHED)
     },
     openPullsAt: pulled.openPullsAt,
-    branchRules: pulled.branchRules
+    branchRules: pulled.branchRules,
+    emptyLookups: pulled.emptyLookups
   };
 }
 

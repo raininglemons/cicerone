@@ -52,7 +52,8 @@ const CACHE: HomeData = {
   watchedRepos: [],
   stacks: [],
   openPullsAt: {},
-  branchRules: {}
+  branchRules: {},
+  emptyLookups: {}
 };
 
 const unprotected: AskRules = async (_ref, branches) => ({
@@ -248,6 +249,20 @@ describe('pullIn', () => {
     });
     expect(stderr.mock.calls.map(([line]) => line)).toEqual([
       `could not read the protected branches of ${REPO}: HTTP 403\n`
+    ]);
+  });
+
+  it('says so when a walk is cut short by its step bound', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const chain = Array.from({ length: 105 }, (_, i) =>
+      pr(1000 + i, i === 0 ? 'main' : `c${i - 1}`, `c${i}`)
+    );
+    const top = pr(2000, 'c104', 'top', [HomeList.MINE]);
+
+    await pull({ rows: [top], open: [top, ...chain] });
+
+    expect(stderr.mock.calls.map(([line]) => line)).toEqual([
+      `stopped looking for stack parents in ${REPO} after 100 steps\n`
     ]);
   });
 });

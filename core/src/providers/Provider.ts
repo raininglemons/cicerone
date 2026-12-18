@@ -20,6 +20,7 @@ export type Listed = {
   lists: Pick<HomeData['lists'], HostList>;
   openPullsAt: HomeData['openPullsAt'];
   branchRules: HomeData['branchRules'];
+  emptyLookups: HomeData['emptyLookups'];
 };
 export type GuideAt = { dir: string; head: string; baseSha: string; source: PrSource };
 export type LineComment = DraftTarget & { body: string };

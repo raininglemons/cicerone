@@ -15,8 +15,8 @@ type Lists = Listed['lists'];
 type Answer = { host: RepoHost; listed: Listed };
 
 export function cachedPrs(cache: HomeData): Listed {
-  const { rows, lists, openPullsAt, branchRules } = cache;
-  return { rows, lists, openPullsAt, branchRules };
+  const { rows, lists, openPullsAt, branchRules, emptyLookups } = cache;
+  return { rows, lists, openPullsAt, branchRules, emptyLookups };
 }
 
 export async function listPrs(
@@ -46,7 +46,8 @@ export async function listPrs(
       rows: [],
       lists: byList(() => ({ fetchedAt: null, problem: null })),
       openPullsAt: {},
-      branchRules: {}
+      branchRules: {},
+      emptyLookups: {}
     };
   }
   if (answers.length === 1) {
@@ -60,6 +61,9 @@ export async function listPrs(
     ),
     branchRules: Object.fromEntries(
       answers.flatMap(({ host, listed }) => ownedBy(listed.branchRules, host))
+    ),
+    emptyLookups: Object.fromEntries(
+      answers.flatMap(({ host, listed }) => ownedBy(listed.emptyLookups, host))
     )
   };
 }
@@ -69,6 +73,7 @@ function cacheOf(cache: HomeData, host: RepoHost): HomeData {
     ...cache,
     rows: cache.rows.filter((row) => isOf(row.source, host)),
     branchRules: Object.fromEntries(ownedBy(cache.branchRules, host)),
+    emptyLookups: Object.fromEntries(ownedBy(cache.emptyLookups, host)),
     lists: {
       ...cache.lists,
       ...byList((list) => {
@@ -104,7 +109,7 @@ function byList(status: (list: HostList) => ListStatus): Lists {
 }
 
 // Each host keeps its own repositories' rules, so one host's stale copy never overwrites another's.
-function ownedBy(rules: HomeData['branchRules'], host: RepoHost) {
+function ownedBy<T>(rules: Record<string, T>, host: RepoHost): [string, T][] {
   return Object.entries(rules).filter(([key]) => key.startsWith(`${host}:`));
 }
 

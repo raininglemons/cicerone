@@ -333,4 +333,23 @@ describe('cicerone prs, stacks in a gitflow repository', () => {
     ).toEqual([]);
     expect(apiPaths(run)).toContain('repos/acme/flow/pulls?state=open&head=acme:develop');
   });
+
+  it('remembers for an hour that no open PR heads a base, so the next poll makes no lookup', async () => {
+    const first = await prs([], home, 'prs-gitflow/alone');
+    const cachePath = join(home, 'cache', 'home.json');
+    const cache = HomeData.parse(JSON.parse(await readFile(cachePath, 'utf8')));
+    await writeFile(cachePath, JSON.stringify({ ...cache, openPullsAt: {} }));
+    const second = await prs([], home, 'prs-gitflow/alone');
+    const lookups = (run: CiceroneRun) =>
+      apiPaths(run).filter((path) => path?.includes('state=open&head='));
+
+    expect(lookups(first)).toEqual(['repos/acme/flow/pulls?state=open&head=acme:develop']);
+    expect(homeData(first).emptyLookups).toEqual({
+      'github:acme/flow': { develop: expect.any(String) }
+    });
+    expect(apiPaths(second)).toContain(
+      'repos/acme/flow/pulls?state=open&sort=updated&direction=desc&per_page=100&page=1'
+    );
+    expect(lookups(second)).toEqual([]);
+  });
 });

@@ -24,14 +24,19 @@ export const askRules: AskRules = async ({ repo }, branches, known) => {
       const answer = answers[i];
       return answer?.status === 'fulfilled' ? [{ branch, isProtected: answer.value }] : [];
     });
-    const problem = answers.find((answer) => answer.status === 'rejected')?.reason;
-    if (problem !== undefined && !(problem instanceof Unread)) {
-      throw problem;
+    const reasons = answers.flatMap((answer) =>
+      answer.status === 'rejected' ? [answer.reason as unknown] : []
+    );
+    const fatal = reasons.find((reason) => !(reason instanceof Unread));
+    if (fatal !== undefined) {
+      throw fatal;
     }
+    const problem = reasons[0];
     return {
       defaultBranch,
       protected: read.filter((each) => each.isProtected).map((each) => each.branch),
       checked: read.map((each) => each.branch),
+      failed: branches.filter((_, i) => answers[i]?.status === 'rejected'),
       ...(problem instanceof Unread ? { problem: problem.message } : {})
     };
   } catch (error) {

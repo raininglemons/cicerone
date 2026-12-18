@@ -15,13 +15,17 @@ export type PulledIn = {
   rows: ListedPr[];
   openPullsAt: Record<string, string>;
   branchRules: HomeData['branchRules'];
+  emptyLookups: HomeData['emptyLookups'];
 };
+type Empty = Map<string, string>;
 type LookUp = (ref: RepoRef, head: string) => Promise<OpenPulls>;
 
 // Under the app's 5-minute poll, so every poll past the first finds the window over.
 const EVERY_MS = 4 * 60 * 1000;
 const MAX_LOOKUPS = 10;
 const MAX_STEPS = 100;
+// A new parent is in the newest-first list; the lookup only finds old ones, so an hour hides none.
+const EMPTY_MS = 60 * 60 * 1000;
 
 export async function pullIn({
   rows,
@@ -47,6 +51,14 @@ export async function pullIn({
   const rules = branchRules(cache, now, askRules);
   const openPullsAt: Record<string, string> = {};
   const fetched = new Set<string>();
+  const empty = new Map(
+    Object.entries(cache.emptyLookups).map(([key, branches]) => [
+      key,
+      new Map(
+        Object.entries(branches).filter(([, at]) => Date.parse(now) - Date.parse(at) < EMPTY_MS)
+      )
+    ])
+  );
   const found = await Promise.all(
     visibleRepos(rows, watched).map(async (ref) => {
       const key = formatRepoRef(ref);
@@ -67,7 +79,14 @@ export async function pullIn({
       const parents =
         answer.rows.length === 0
           ? []
-          : await ancestors(ref, [...rows, ...answer.rows], lookUp, rules);
+          : await ancestors(
+              ref,
+              [...rows, ...answer.rows],
+              lookUp,
+              rules,
+              emptyIn(empty, key),
+              now
+            );
       const open = [...answer.rows, ...parents];
       for (const row of open) {
         fetched.add(row.id);
@@ -90,7 +109,12 @@ export async function pullIn({
         .map((row) => (fetched.has(row.id) ? detail(row) : row))
     ),
     openPullsAt,
-    branchRules: rules.all()
+    branchRules: rules.all(),
+    emptyLookups: Object.fromEntries(
+      [...empty]
+        .filter(([, branches]) => branches.size > 0)
+        .map(([key, branches]) => [key, Object.fromEntries(branches)])
+    )
   };
 }
 
@@ -99,7 +123,9 @@ async function ancestors(
   ref: RepoRef,
   pool: ListedPr[],
   lookUp: LookUp,
-  rules: Rules
+  rules: Rules,
+  empty: Empty,
+  now: string
 ): Promise<ListedPr[]> {
   const key = formatRepoRef(ref);
   const heads = new Map<string, ListedPr>();
@@ -110,6 +136,7 @@ async function ancestors(
   const visited = new Set<string>();
   let lookups = 0;
   let steps = 0;
+  let isCut = false;
   for (const start of pool.filter((row) => isIn(row, ref) && row.lists.length > 0)) {
     let base = start.branches?.base;
     while (base !== undefined && !visited.has(base) && steps < MAX_STEPS) {
@@ -119,6 +146,9 @@ async function ancestors(
         break;
       }
       let parent = heads.get(base);
+      if (!parent && empty.has(base)) {
+        break;
+      }
       if (!parent && lookups < MAX_LOOKUPS) {
         lookups += 1;
         const answer = await lookUp(ref, base);
@@ -132,6 +162,8 @@ async function ancestors(
         parent = heads.get(base);
         if (parent) {
           found.push(parent);
+        } else {
+          empty.set(base, now);
         }
       }
       if (!parent) {
@@ -143,8 +175,20 @@ async function ancestors(
       }
       base = parent.branches?.base;
     }
+    isCut ||= base !== undefined && !visited.has(base) && steps >= MAX_STEPS;
+  }
+  if (isCut) {
+    process.stderr.write(
+      `stopped looking for stack parents in ${ref.repo} after ${MAX_STEPS} steps\n`
+    );
   }
   return found;
+}
+
+function emptyIn(empty: Map<string, Empty>, key: string): Empty {
+  const branches = empty.get(key) ?? new Map<string, string>();
+  empty.set(key, branches);
+  return branches;
 }
 
 function remember(heads: Map<string, ListedPr>, ref: RepoRef, row: ListedPr): void {

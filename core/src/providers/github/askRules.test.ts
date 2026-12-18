@@ -16,7 +16,8 @@ describe('askRules on GitHub', () => {
       defaultBranch: 'main',
       protected: [],
       checked: [],
-      failedAt: null
+      failedAt: null,
+      failedBranches: {}
     };
 
     const answer = await askRules(
@@ -29,6 +30,7 @@ describe('askRules on GitHub', () => {
       defaultBranch: 'main',
       protected: ['develop'],
       checked: ['develop'],
+      failed: ['feature/broken'],
       problem: 'gh: Bad Gateway (HTTP 502)'
     });
   });

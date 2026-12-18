@@ -13,7 +13,14 @@ const EARLIER = '2026-12-03T09:00:00.000Z';
 const LATER = '2026-12-03T10:00:00.000Z';
 const NOW = '2026-12-03T11:00:00.000Z';
 const SIGNED_OUT = { code: ListProblemCode.SIGNED_OUT, message: 'az is not signed in' };
-const RULES = { fetchedAt: NOW, defaultBranch: 'main', protected: [], checked: [], failedAt: null };
+const RULES = {
+  fetchedAt: NOW,
+  defaultBranch: 'main',
+  protected: [],
+  checked: [],
+  failedAt: null,
+  failedBranches: {}
+};
 
 const row = (host: RepoHost, repo: string): HomeRow => ({
   id: `${host}/${repo}/pr-1`,
@@ -70,7 +77,8 @@ describe('listPrs', () => {
         rows: [githubRow],
         lists: lists(() => ({ fetchedAt: NOW, problem: null })),
         openPullsAt: { 'github:a/c': NOW },
-        branchRules: { 'github:a/c': RULES }
+        branchRules: { 'github:a/c': RULES },
+        emptyLookups: {}
       }),
       answering(RepoHost.AZURE, {
         rows: [azureRow],
@@ -80,7 +88,8 @@ describe('listPrs', () => {
             : { fetchedAt: EARLIER, problem: SIGNED_OUT }
         ),
         openPullsAt: { 'azure:o/p/s': LATER },
-        branchRules: { 'azure:o/p/s': { ...RULES, checked: null } }
+        branchRules: { 'azure:o/p/s': { ...RULES, checked: null } },
+        emptyLookups: {}
       })
     );
     const cache: HomeData = {
@@ -99,7 +108,8 @@ describe('listPrs', () => {
       watchedRepos: [],
       stacks: [],
       openPullsAt: {},
-      branchRules: {}
+      branchRules: {},
+      emptyLookups: {}
     };
     const config = Config.parse({ watchedRepos: ['a/b', 'azure:o/p/r'] });
 
@@ -139,7 +149,8 @@ describe('listPrs', () => {
           rows: [],
           lists: lists(() => ({ fetchedAt: NOW, problem: null })),
           openPullsAt: {},
-          branchRules: { ...cache.branchRules, ...own }
+          branchRules: { ...cache.branchRules, ...own },
+          emptyLookups: {}
         };
       }
     });

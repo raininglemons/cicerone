@@ -194,7 +194,8 @@ describe('cicerone prs on Azure DevOps', () => {
         defaultBranch: 'main',
         protected: ['main', 'release/*'],
         checked: null,
-        failedAt: null
+        failedAt: null,
+        failedBranches: {}
       }
     ]);
     const lookups = run.calls.filter((call) => call.argv.includes('--source-branch'));
@@ -238,5 +239,24 @@ describe('cicerone prs on Azure DevOps', () => {
     expect(run.calls.filter((call) => call.argv[0] === 'repos' && call.argv[1] !== 'pr')).toEqual(
       []
     );
+  });
+
+  it('remembers for an hour that no open pull request heads a base, so the next poll makes no lookup', async () => {
+    await writeFile(
+      join(home, 'config.json'),
+      JSON.stringify({ azure: { organization: 'contoso', projects: ['haystack (web)'] } })
+    );
+    const lookups = (run: CiceroneRun) =>
+      run.calls.filter((call) => call.argv.includes('--source-branch'));
+
+    const first = await prs('azure-prs-stacks/alone');
+    const cachePath = join(home, 'cache', 'home.json');
+    const cache = HomeData.parse(JSON.parse(await readFile(cachePath, 'utf8')));
+    await writeFile(cachePath, JSON.stringify({ ...cache, openPullsAt: {} }));
+    const second = await prs('azure-prs-stacks/alone');
+
+    expect(lookups(first)).toHaveLength(1);
+    expect(second.calls.some((call) => call.argv.includes('--repository'))).toBe(true);
+    expect(lookups(second)).toEqual([]);
   });
 });

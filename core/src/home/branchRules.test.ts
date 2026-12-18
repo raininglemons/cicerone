@@ -20,7 +20,8 @@ const cacheWith = (rules: BranchRules): HomeData => ({
   watchedRepos: [],
   stacks: [],
   openPullsAt: {},
-  branchRules: { [KEY]: rules }
+  branchRules: { [KEY]: rules },
+  emptyLookups: {}
 });
 
 const failedAt = (minutesAgo: number): BranchRules => ({
@@ -28,7 +29,8 @@ const failedAt = (minutesAgo: number): BranchRules => ({
   defaultBranch: 'main',
   protected: [],
   checked: [],
-  failedAt: new Date(Date.parse(NOW) - minutesAgo * 60 * 1000).toISOString()
+  failedAt: new Date(Date.parse(NOW) - minutesAgo * 60 * 1000).toISOString(),
+  failedBranches: {}
 });
 
 afterEach(() => {
@@ -50,15 +52,20 @@ describe('branchRules', () => {
 
     expect(ask).toHaveBeenCalledTimes(1);
     expect(recent.all()[KEY]?.failedAt).toBe(failedAt(30).failedAt);
-    expect(due.all()[KEY]).toMatchObject({ checked: ['develop'], failedAt: null });
+    expect(due.all()[KEY]).toMatchObject({
+      checked: ['develop'],
+      failedAt: null,
+      failedBranches: {}
+    });
   });
 
-  it('keeps the branches read alongside one that failed, and starts the wait', async () => {
+  it('keeps the branches read alongside one that failed, which alone waits the hour', async () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     const ask: AskRules = async () => ({
       defaultBranch: 'main',
       protected: ['develop'],
       checked: ['develop'],
+      failed: ['feature/a'],
       problem: 'HTTP 502'
     });
 
@@ -68,9 +75,30 @@ describe('branchRules', () => {
     expect(rules.all()[KEY]).toMatchObject({
       protected: ['develop'],
       checked: ['develop'],
-      failedAt: NOW
+      failedAt: null,
+      failedBranches: { 'feature/a': NOW }
     });
     expect(rules.isProtected(KEY, 'develop')).toBe(true);
     expect(stderr).toHaveBeenCalledTimes(1);
+  });
+
+  it('still asks a new branch while another branch of the repository waits out its failure', async () => {
+    const asked: string[][] = [];
+    const ask: AskRules = async (_ref, branches) => {
+      asked.push(branches);
+      return { defaultBranch: 'main', protected: [], checked: branches };
+    };
+    const thirtyAgo = new Date(Date.parse(NOW) - 30 * 60 * 1000).toISOString();
+    const cache = cacheWith({
+      ...failedAt(120),
+      failedAt: null,
+      failedBranches: { 'feature/a': thirtyAgo }
+    });
+
+    const rules = branchRules(cache, NOW, ask);
+    await rules.ensure(REF, ['feature/a', 'develop']);
+
+    expect(asked).toEqual([['develop']]);
+    expect(rules.all()[KEY]?.failedBranches).toEqual({ 'feature/a': thirtyAgo });
   });
 });

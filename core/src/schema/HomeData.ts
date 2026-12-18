@@ -156,7 +156,8 @@ export const BranchRules = z.strictObject({
   defaultBranch: z.string().min(1).nullable(),
   protected: z.array(z.string().min(1)),
   checked: z.array(z.string().min(1)).nullable(),
-  failedAt: z.iso.datetime().nullable().default(null)
+  failedAt: z.iso.datetime().nullable().default(null),
+  failedBranches: z.record(z.string(), z.iso.datetime()).default({})
 });
 export type BranchRules = z.infer<typeof BranchRules>;
 
@@ -171,6 +172,7 @@ export const HomeData = z.strictObject({
   watchedRepos: z.array(z.string()),
   stacks: z.array(Stack).default([]),
   openPullsAt: z.record(z.string(), z.iso.datetime()).default({}),
-  branchRules: z.record(z.string(), BranchRules).default({})
+  branchRules: z.record(z.string(), BranchRules).default({}),
+  emptyLookups: z.record(z.string(), z.record(z.string(), z.iso.datetime())).default({})
 });
 export type HomeData = z.infer<typeof HomeData>;

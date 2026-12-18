@@ -33,7 +33,8 @@ const EMPTY: HomeData = {
   watchedRepos: [],
   stacks: [],
   openPullsAt: {},
-  branchRules: {}
+  branchRules: {},
+  emptyLookups: {}
 };
 
 export async function run(argv: string[]): Promise<void> {
@@ -44,7 +45,7 @@ export async function run(argv: string[]): Promise<void> {
   const cache = (await readJson(cachePath, HomeData).catch(() => null)) ?? EMPTY;
   const guides = await scanGuides(home);
   const listing = listLocal(config.repos, guides);
-  const [{ rows, lists, openPullsAt, branchRules }, local] = await Promise.all([
+  const [{ rows, lists, openPullsAt, branchRules, emptyLookups }, local] = await Promise.all([
     isCached
       ? cachedPrs(cache)
       : listPrs(
@@ -74,7 +75,8 @@ export async function run(argv: string[]): Promise<void> {
     watchedRepos: config.watchedRepos,
     stacks: stacked.stacks,
     openPullsAt,
-    branchRules
+    branchRules,
+    emptyLookups
   });
   await writeJson(cachePath, HomeData, data);
   process.stdout.write(`${JSON.stringify(data)}\n`);

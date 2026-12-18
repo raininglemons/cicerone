@@ -52,11 +52,10 @@ export const askRules: AskRules = async ({ repo }) => {
         return [];
       }
       const branch = refName.slice(HEADS.length);
-      if (matchKind?.toLowerCase() !== 'prefix') {
-        return branch === '' ? [] : [branch];
+      if (branch === '') {
+        return [];
       }
-      // A prefix of every branch guards no branch in particular, as GitHub's all-branch rulesets.
-      return branch === '' ? [] : [`${branch}*`];
+      return matchKind?.toLowerCase() === 'prefix' ? [`${branch}*`] : [branch];
     });
     return {
       defaultBranch: shown.defaultBranch ? branchOf(shown.defaultBranch) : null,

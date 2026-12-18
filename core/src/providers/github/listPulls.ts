@@ -161,7 +161,8 @@ export async function listPulls({
     rows: await fetchChecks([...rows, ...pulled.rows]),
     lists,
     openPullsAt: pulled.openPullsAt,
-    branchRules: pulled.branchRules
+    branchRules: pulled.branchRules,
+    emptyLookups: pulled.emptyLookups
   };
 }
 

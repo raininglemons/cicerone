@@ -2,13 +2,13 @@ import type { BranchRules, HomeData } from '../schema/HomeData.js';
 import { formatRepoRef } from '../schema/RepoRef.js';
 import type { RepoRef } from '../schema/RepoRef.js';
 
-export type AskedRules = Omit<BranchRules, 'fetchedAt' | 'failedAt'>;
+export type AskedRules = Omit<BranchRules, 'fetchedAt' | 'failedAt' | 'failedBranches'>;
 // A partial answer keeps what was read; a problem alongside it still starts the back-off.
 export type AskRules = (
   ref: RepoRef,
   branches: string[],
   known: BranchRules | null
-) => Promise<(AskedRules & { problem?: string }) | { problem: string }>;
+) => Promise<(AskedRules & { problem?: string; failed?: string[] }) | { problem: string }>;
 export type IsProtected = (repo: string, branch: string) => boolean;
 
 export type Rules = {
@@ -37,8 +37,13 @@ export function branchRules(cache: HomeData, now: string, ask: AskRules): Rules 
     if (rules.checked === null || (rules.failedAt !== null && age(rules.failedAt) < RETRY_MS)) {
       return null;
     }
+    const waiting = (branch: string) => {
+      const at = rules.failedBranches[branch];
+      return at !== undefined && age(at) < RETRY_MS;
+    };
     const missing = branches.filter(
-      (branch) => branch !== rules.defaultBranch && !rules.checked?.includes(branch)
+      (branch) =>
+        branch !== rules.defaultBranch && !rules.checked?.includes(branch) && !waiting(branch)
     );
     return missing.length > 0 || rules.defaultBranch === null ? missing : null;
   };
@@ -65,7 +70,13 @@ export function branchRules(cache: HomeData, now: string, ask: AskRules): Rules 
         read?.checked === null
           ? null
           : [...new Set([...(before?.checked ?? []), ...(read?.checked ?? [])])],
-      failedAt: answer.problem === undefined ? null : now
+      failedAt: answer.problem !== undefined && read === null ? now : null,
+      failedBranches: {
+        ...Object.fromEntries(
+          Object.entries(before?.failedBranches ?? {}).filter(([, at]) => age(at) < RETRY_MS)
+        ),
+        ...Object.fromEntries((read?.failed ?? []).map((branch) => [branch, now]))
+      }
     });
   };
 
@@ -83,7 +94,14 @@ export function branchRules(cache: HomeData, now: string, ask: AskRules): Rules 
         key,
         rules
           ? { ...rules, defaultBranch: branch }
-          : { fetchedAt: at, defaultBranch: branch, protected: [], checked: [], failedAt: null }
+          : {
+              fetchedAt: at,
+              defaultBranch: branch,
+              protected: [],
+              checked: [],
+              failedAt: null,
+              failedBranches: {}
+            }
       );
     },
     defaultOf: (ref) => known.get(formatRepoRef(ref))?.defaultBranch ?? null,
