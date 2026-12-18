@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AutoMergeRecord } from './AutoMergeRecord.js';
 import { ChangeSource } from './ChangeSet.js';
+import { FeedbackRecord } from './FeedbackRecord.js';
 import { AgentProviderSchema } from './Config.js';
 import { MergeMethodSchema } from './MergeMethod.js';
 import { RepoHostSchema } from './RepoRef.js';
@@ -62,7 +63,7 @@ export const GuideSummary = z.strictObject({
     .default(null),
   workingCopy: z.boolean().default(true),
   autoMerge: AutoMergeRecord.nullable().default(null),
-  feedback: z.strictObject({ at: z.iso.datetime() }).nullable().default(null)
+  feedback: FeedbackRecord.pick({ at: true }).nullable().default(null)
 });
 export type GuideSummary = z.infer<typeof GuideSummary>;
 

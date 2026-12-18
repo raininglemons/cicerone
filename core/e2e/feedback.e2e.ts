@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ChangeSet, ChangeSourceKind, WorktreeBaseKind } from '../src/schema/ChangeSet.js';
 import { FeedbackRecord } from '../src/schema/FeedbackRecord.js';
 import { FeedbackReport } from '../src/schema/FeedbackReport.js';
+import { Guide } from '../src/schema/Guide.js';
 import { HomeData } from '../src/schema/HomeData.js';
 import { buildFixture, HEAD_REF, PR_URL, type Fixture } from './harness/buildFixture.js';
 import { runCicerone, type CiceroneRun } from './harness/runCicerone.js';
@@ -65,8 +66,16 @@ const DRAFTS = {
       'one-line',
       'token-refresh-call-site',
       [{ path: 'src/auth/tokenRefresh.ts', side: 'new', start: 4, end: 4 }],
-      'Await the token first.\nThen set it.'
-    )
+      '```ts\nclient.setToken(await fetchToken());\n```\nThen drop the request.'
+    ),
+    {
+      ...draft('quoted', 'sync-worker-call-site', [], 'Already quoted in the summary.'),
+      origin: {
+        headSha: PARENT_SHA,
+        lines: [{ path: 'src/sync/SyncWorker.ts', side: 'new', start: 7, end: 7 }]
+      },
+      quoted: true
+    }
   ]
 };
 
@@ -130,7 +139,7 @@ function report(run: CiceroneRun): FeedbackReport {
 }
 
 describe('cicerone feedback', () => {
-  it('writes the summary and each draft in reading order, a draft across hunks and files as several places', async () => {
+  it('writes the summary and each draft in reading order, a draft across hunks and files as several places, and skips only an unquoted draft whose lines are gone', async () => {
     const drafts = await readFile(join(guideDir, 'drafts.json'), 'utf8');
 
     const run = await cicerone(['feedback', guideDir, '--json']);
@@ -139,8 +148,11 @@ describe('cicerone feedback', () => {
       markdown: [
         `Review feedback on ${HEAD_REF} (stacked on feature/a), at ${fixture.vars.headSha.slice(0, 12)}`,
         '',
-        '- `src/auth/tokenRefresh.ts:4`: Await the token first.',
-        '  Then set it.',
+        '- `src/auth/tokenRefresh.ts:4`:',
+        '  ```ts',
+        '  client.setToken(await fetchToken());',
+        '  ```',
+        '  Then drop the request.',
         '- `src/auth/AuthClient.ts:10-11`, `src/auth/AuthClient.ts:24-30 (removed)`: Who reconnects now that this is gone?',
         '- `src/index.ts:4-5`, `src/sync/SyncWorker.ts:1`: Export the manager from one place.',
         '',
@@ -152,6 +164,43 @@ describe('cicerone feedback', () => {
     expect(run.calls).toEqual([]);
     expect(existsSync(join(guideDir, 'feedback.json'))).toBe(false);
     expect(await readFile(join(guideDir, 'drafts.json'), 'utf8')).toBe(drafts);
+  });
+
+  it("--order sorts by the reader's order, a strategy or a custom one, and refuses one the guide lacks", async () => {
+    const guidePath = join(guideDir, 'guide.json');
+    const guide = Guide.parse(JSON.parse(await readFile(guidePath, 'utf8')));
+    const risk = ['exports', 'token-refresh-call-site', 'auth-client-call-site'];
+    await writeFile(
+      guidePath,
+      JSON.stringify({
+        ...guide,
+        order: { ...guide.order, custom: [{ id: 'o-risk', sections: risk }] }
+      })
+    );
+    const places = async (order: string[]) =>
+      report(await cicerone(['feedback', guideDir, '--json', ...order]))
+        .markdown.split('\n')
+        .filter((line) => line.startsWith('- '))
+        .map((line) => line.slice(2, line.indexOf(':')));
+
+    expect(await places([])).toEqual([
+      '`src/auth/tokenRefresh.ts',
+      '`src/auth/AuthClient.ts',
+      '`src/index.ts'
+    ]);
+    expect(await places(['--order', 'definitions-first'])).toEqual([
+      '`src/index.ts',
+      '`src/auth/AuthClient.ts',
+      '`src/auth/tokenRefresh.ts'
+    ]);
+    expect(await places(['--order', 'o-risk'])).toEqual([
+      '`src/index.ts',
+      '`src/auth/tokenRefresh.ts',
+      '`src/auth/AuthClient.ts'
+    ]);
+    const unknown = await cicerone(['feedback', guideDir, '--json', '--order', 'o-none']);
+    expect(unknown.exitCode).toBe(2);
+    expect(unknown.stderr).toContain('this guide has no reading order o-none');
   });
 
   it('--record writes feedback.json, and the Home row then says when', async () => {

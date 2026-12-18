@@ -25,10 +25,7 @@ export async function run(argv: string[]): Promise<void> {
   const changeSet = await readRequired(join(dir, 'change.json'), ChangeSet);
   const draft = await readJson(join(dir, 'drafts.json'), ReviewDraft);
   const drafts = draft?.comments ?? [];
-  const order =
-    guide.ordering.strategy === Strategy.CONSUMERS_FIRST
-      ? guide.order.consumersFirst
-      : guide.order.definitionsFirst;
+  const order = sectionOrder(guide, args.order);
   const position = (id: string) => {
     const index = order.indexOf(id);
     return index === -1 ? order.length : index;
@@ -43,7 +40,7 @@ export async function run(argv: string[]): Promise<void> {
   const report: FeedbackReport = {
     markdown: markdown(changeSet.source, guide.changeHead, placed, draft?.body ?? ''),
     comments: placed.length,
-    skipped: drafts.length - placed.length
+    skipped: drafts.filter((comment) => !comment.quoted).length - placed.length
   };
   if (args.isRecord) {
     await writeJson(join(dir, 'feedback.json'), FeedbackRecord, {
@@ -60,8 +57,12 @@ function markdown(source: ChangeSource, head: string, placed: Placed[], summary:
     blocks.push(
       placed
         .map(({ labels, body }) => {
-          const places = labels.map((label) => `\`${label}\``).join(', ');
-          return `- ${places}: ${body.trim().replaceAll('\n', '\n  ')}`;
+          const places = labels.map(codeSpan).join(', ');
+          const text = body.trim();
+          // A body of several lines starts on its own line, so a code fence in it stays a block.
+          return text.includes('\n')
+            ? `- ${places}:\n  ${text.replaceAll('\n', '\n  ')}`
+            : `- ${places}: ${text}`;
         })
         .join('\n')
     );
@@ -70,6 +71,30 @@ function markdown(source: ChangeSource, head: string, placed: Placed[], summary:
     blocks.push(summary.trim());
   }
   return blocks.join('\n\n');
+}
+
+export function codeSpan(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+function sectionOrder(guide: Guide, id: string | null): string[] {
+  switch (id ?? guide.ordering.strategy) {
+    case Strategy.CONSUMERS_FIRST:
+      return guide.order.consumersFirst;
+    case Strategy.DEFINITIONS_FIRST:
+      return guide.order.definitionsFirst;
+  }
+  const custom = guide.order.custom.find((order) => order.id === id);
+  if (custom === undefined) {
+    throw new CiceroneError(
+      ErrorCode.USAGE,
+      `this guide has no reading order ${String(id)}; pass ${Object.values(Strategy).join(', ')} or an order cicerone order has worked out for it`
+    );
+  }
+  return custom.sections;
 }
 
 function describe(source: ChangeSource): string {
@@ -89,15 +114,23 @@ function describe(source: ChangeSource): string {
   }
 }
 
-function parseFeedbackArgs(argv: string[]): { guide: string; isRecord: boolean } {
-  let parsed: { values: { json: boolean; record: boolean }; positionals: string[] };
+function parseFeedbackArgs(argv: string[]): {
+  guide: string;
+  isRecord: boolean;
+  order: string | null;
+} {
+  let parsed: {
+    values: { json: boolean; record: boolean; order?: string | undefined };
+    positionals: string[];
+  };
   try {
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
       options: {
         json: { type: 'boolean', default: false },
-        record: { type: 'boolean', default: false }
+        record: { type: 'boolean', default: false },
+        order: { type: 'string' }
       }
     });
   } catch (error) {
@@ -112,5 +145,5 @@ function parseFeedbackArgs(argv: string[]): { guide: string; isRecord: boolean }
   if (!values.json) {
     throw new CiceroneError(ErrorCode.USAGE, 'cicerone feedback prints JSON only; pass --json');
   }
-  return { guide, isRecord: values.record };
+  return { guide, isRecord: values.record, order: values.order ?? null };
 }

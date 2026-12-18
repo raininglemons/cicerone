@@ -223,12 +223,14 @@ describe('cicerone tidy', () => {
     expect(existsSync(toolsClone())).toBe(true);
   });
 
-  it("a worktree guide's working copy goes only with the guide", async () => {
+  it("a worktree guide's working copy goes only with the guide, and the reviewer's worktree stays", async () => {
+    const reviewers = join(await realpath(await mkdtemp(join(tmpdir(), 'cicerone-own-'))), 'b');
+    await git(fixture.repoDir, ['worktree', 'add', '--quiet', reviewers, HEAD_REF]);
     const wtGuide = await worktreeGuide(fixture.home, changeDir(PR7), {
       kind: ChangeSourceKind.WORKTREE,
       repo: 'github:raininglemons/cicerone',
       branch: HEAD_REF,
-      path: fixture.repoDir,
+      path: reviewers,
       base: { kind: WorktreeBaseKind.MAIN, ref: 'origin/main' }
     });
     const id = `local/github-raininglemons__cicerone/wt-${encodeURIComponent(HEAD_REF)}`;
@@ -254,6 +256,9 @@ describe('cicerone tidy', () => {
     expect(existsSync(copy)).toBe(false);
     expect(existsSync(wtGuide)).toBe(false);
     expect(await worktreesOf(fixture.repoDir)).not.toContain(copy);
+    expect(await worktreesOf(fixture.repoDir)).toContain(reviewers);
+    expect(existsSync(join(reviewers, '.git'))).toBe(true);
+    expect(existsSync(join(reviewers, 'src', 'net', 'ConnectionManager.ts'))).toBe(true);
   });
 
   it("a clone in use, or the user's own, is not removed", async () => {
