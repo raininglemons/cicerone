@@ -80,6 +80,10 @@ fn a_stack_sits_whole_at_the_top_of_each_tab_that_holds_a_layer() {
     let rows = row_ids(&rt);
     assert_eq!(rows[..3], [P20, P21, P26], "bottom first: {rows:?}");
     assert_eq!(rows.iter().filter(|id| *id == P21).count(), 1, "{rows:?}");
+    assert!(
+        !is_shown(&rt, "group-open"),
+        "#21, the tab's only row, is in the stack"
+    );
     assert!(rect(&rt, STACK)[1] < rect(&rt, &row_key(P20))[1]);
     assert_eq!(text(&rt, &format!("{STACK}/chain")), "#20 → #21 → #26");
     assert_eq!(text(&rt, &format!("{STACK}/repo")), "Stack · acme/tools");
