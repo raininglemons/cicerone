@@ -30,12 +30,12 @@ Not in this design:
 | 6   | **A stack is found by ancestry**, over the other listed worktrees with a branch. A qualifies as B's parent when:<br>• A's tip is an ancestor of B's `HEAD`;<br>• A has at least one commit that is neither in `origin/<default>` nor in the local default branch.<br>The nearest such A wins: the one whose tip descends from all the others. When tips are equal, B's branch reflog decides: its first entry, `branch: Created from <A>`, makes A the parent. Without that entry, equal tips are not a stack | Owner: ancestry. It needs no setup and works however the agent cut the branch. The commit rule keeps a branch that sits on a newer main commit than the stale `origin/main` from becoming everyone's parent. The reflog settles equal tips whether or not either worktree is dirty                                                                  |
 | 7   | **"Main" is `origin`'s default branch, fetched.** The default is `refs/remotes/origin/HEAD`, else `git ls-remote --symref origin HEAD`. Generate, refresh and `refresh --plan` fetch it with `git fetch --no-tags origin +refs/heads/<d>:refs/remotes/origin/<d>`. They do so under a per-clone fetch lock in `~/.cicerone/locks/`, and skip the fetch when one finished in the last 60 s. A failure stops the run with git's message. The Home listing never fetches                                         | Owner: fetched, and kept fresh during plans. The spec allows `git` fetching the change's own repository, and a failed call is reported, never worked around. The lock stops parallel plans fighting over the ref's lock; the 60 s window stops a burst of plans each fetching                                                                       |
 | 8   | **`WorktreeBase` is `{ kind: 'stacked', branch, sha } \| { kind: 'main', ref }`**, kept in the source. `sha` is the parent's tip when the change was last gathered. The guide's `baseSha` is `merge-base(base, head)`, as for a range                                                                                                                                                                                                                                                                         | The choice belongs to the change and is carried through refresh. Owner: the choice sticks                                                                                                                                                                                                                                                           |
-| 9   | **The row id ignores the base**: `local/<repo>/wt-<branch>`, or `wt-at-<first 12 hex of sha256(path)>` when no branch is checked out. During a rebase, the branch comes from the rebase's `head-name`, so the row keeps its id                                                                                                                                                                                                                                                                                | Read state and threads carry across a base switch through the line keys. Keying by branch keeps the guide when the worktree directory moves                                                                                                                                                                                                         |
+| 9   | **The row id ignores the base**: `local/<repo>/wt-<branch>`, the branch percent-encoded as a range's head is (`wt-feature%2Fb`), or `wt-at-<first 12 hex of sha256(path)>` when no branch is checked out. During a rebase, the branch comes from the rebase's `head-name`, so the row keeps its id                                                                                                                                                                                                            | Read state and threads carry across a base switch through the line keys. Keying by branch keeps the guide when the worktree directory moves                                                                                                                                                                                                         |
 | 10  | **A change of base is checked in the listing and in refresh.** The listing compares a guide's stacked base with what it detects now. When the recorded parent no longer qualifies (gone, rebased away, now in main), the row carries `stackMoved` and offers "Review against main". Refresh and generate check the same thing after their fetch, and stop with the new error code `stack-moved` without writing. A nearer parent that appears later is not switched to                                        | Owner: re-detect and ask. An idle worktree never gets a new head, so a check in refresh alone would never run. Re-basing a guide silently would change what the reviewer thinks they are reading                                                                                                                                                    |
 | 11  | **`refresh --base main` writes in place when the head is unchanged.** When the head is the guide's, it regenerates into the same guide directory by resuming the session, as generate does in place. Notes are reassigned with generate's `reassignNotes`, and read state keeps every line key that is still there. At a new head it is an ordinary refresh with the new base                                                                                                                                 | The guide directory is keyed by head alone. Without this, the switch hits refresh's early return for an unchanged head and does nothing                                                                                                                                                                                                             |
 | 12  | **`prs` lists local rows too**, as a new list `local`, built afresh on every call including `--cached`. Cached local rows are dropped before the join                                                                                                                                                                                                                                                                                                                                                         | One Home fetch, one row type and one join. The cached copy would otherwise win the join and show stale heads                                                                                                                                                                                                                                        |
 | 13  | **`submit` and `merge` keep refusing every non-PR source.** The app hides Merge and replaces Submit with "Copy feedback"                                                                                                                                                                                                                                                                                                                                                                                      | They already do (`submit.ts`, `merge.ts`). M8 decision 18: the core holds the rules, the app holds the words                                                                                                                                                                                                                                        |
-| 14  | **`cicerone feedback <guide> --json`** prints `{ markdown, comments, skipped }`, from `drafts.json`. It has its own line mapper over `selectLines`: a draft may span hunks and files, which is GitHub's limit and not one for a clipboard. The app copies `markdown` with rune's `Tx::copy`                                                                                                                                                                                                                   | The app runs only `cicerone`, and `draft_panel.rs` already copies with `Tx::copy`. Reusing `draftTarget` would refuse drafts across hunks                                                                                                                                                                                                           |
+| 14  | **`cicerone feedback <guide> --json [--record]`** prints `{ markdown, comments, skipped }`, built from `drafts.json`: its summary and its line comments. It has its own line mapper over `selectLines`, so a draft may span hunks and files (that's GitHub's limit, not one a clipboard has). `--record` also writes `feedback.json` (`{ at, comments }`) beside the drafts, and `GuideSummary` gains `feedback: { at } \| null` from it. Drafts are kept after copying                                       | The app runs only `cicerone`, and `draft_panel.rs` already copies with `Tx::copy`. Reusing `draftTarget` would refuse drafts across hunks. The record lets the Home row say when feedback was last copied, the way a posted review shows on a PR row                                                                                                |
 | 15  | **The prompt's change tag gains a worktree form**: the kind, branch, base kind, parent branch and whether it holds uncommitted changes. PR and range tags render byte for byte as before, so `PROMPT_VERSION` is not bumped                                                                                                                                                                                                                                                                                   | `generationPrompt.ts` reads `source.base`/`source.head` for every non-PR source; the new kind needs its own arm. Existing guides keep their cache                                                                                                                                                                                                   |
 | 16  | **The ticket is looked for as for a range**: the same sources as `gather.ts` gives a range today, found from the branch name                                                                                                                                                                                                                                                                                                                                                                                  | One rule for local changes                                                                                                                                                                                                                                                                                                                          |
 
@@ -117,7 +117,8 @@ Notes on these shapes:
 - **Base:** a local row's `source.base` is the default choice (stacked when `parent` is set). When a guide exists, the row's source is the guide's, so a row reviewed against main says so.
 - **Head:** `headSha` is the snapshot or `HEAD`, so `RowState::NewCommits` and the `refresh --plan` trigger apply unchanged.
 - **Host fields:** `state` is `unchecked`; `checks`, `conflicts` and `author` are null.
-- **Schemas:** `HomeData.lists` and `byList` gain `local`.
+- **Schemas:** `HomeData.lists` gains `local`, defaulted so an older `home.json` still parses. The lists are split: `HOST_LISTS` (review requested, mine, watched) are the ones providers answer, and their per-host `hosts` statuses stay theirs. `local` is filled in `prs.ts` from the clones, never by a provider.
+- **Exit code:** `stack-moved` exits 11 (architecture.md's table).
 - **Paths:** `changeSegments` gains the worktree case (decision 9). `rowId`, `foldSource` and `scanGuides` follow from it.
 
 ### 2.6 Feedback markdown
@@ -147,17 +148,31 @@ Comments are in reading order (the guide's current order, then line order). A co
 - A row with a guide shows its base.
 - A row with `stackMoved` reads "feature/a is no longer under this branch", and its action is **Review against main**.
 - A row with `local.problem` shows the problem and no action.
+- An all-read row with drafts has the action **Copy feedback**, which opens the feedback dialog (§3.3). Once feedback has been copied, the row says "Feedback copied 21:40" and its action is Continue.
+- Generate stays one button with a menu (ML-1), because the row's action column is too narrow for "Review on feature/a (stacked)". The row's second status line says what Generate will do ("Reviews on feature/a"), and the menu gives both choices in full, with the stacked one ticked.
 
 ### 3.2 Reader header (mockup ML-2)
 
-A base line under the title, always shown for a worktree guide:
+A full-width base line under the header's row, always shown for a worktree guide, with the worktree path at its right end:
 
 - "Reviewing feature/b on feature/a · 3 commits + uncommitted changes", or
 - "Reviewing feature/b against origin/main · 5 commits".
 
-Merge is hidden. Submit becomes **Copy feedback · N**, which runs `cicerone feedback` and copies its `markdown`. A toast then says "Copied N comments", adding "M left out, their lines changed" when there are any. Drafting comments is unchanged. Rewrite guide and the old-voice button are enabled for worktree guides.
+Merge is hidden. Submit becomes **Copy feedback · N**, which opens the feedback dialog (§3.3). With nothing drafted, the button is disabled, and its tooltip says to draft a comment on a line first. Drafting comments is unchanged. Rewrite guide and the old-voice button are enabled for worktree guides.
 
-### 3.3 Settings
+### 3.3 The feedback dialog (mockup ML-3)
+
+This is a modal, opened from the Home row or from the reader's header. It reuses the submit dialog's parts (MR-3) without the verdict:
+
+- **Title:** "Copy feedback for your agent", over one line naming the branch, its base, the snapshot and the worktree path.
+- **Summary:** a text area, saved to `drafts.json` as the submit dialog saves it.
+- **Line comments:** each one, with its `path:line` (or `old N`).
+- **Comments whose lines changed:** "Add to the summary" and "Delete", as in the submit dialog.
+- **Buttons:** Cancel, and **Copy feedback**. With no summary and no line comment, Copy feedback is disabled and the dialog says "Write a summary or a line comment".
+
+Copy feedback runs `cicerone feedback <guide> --json --record`, copies its `markdown`, closes the dialog and shows the toast "Copied N comments and the summary", adding "M left out, their lines changed" when there are any. The drafts stay, so the reviewer can copy again after the agent's next round.
+
+### 3.4 Settings
 
 The Local clones card's help adds one sentence: the worktrees of these clones are listed under Local worktrees.
 
@@ -213,7 +228,10 @@ Core e2e, on the scripted git repo of `core/e2e/harness`. A failing git call is 
   - after A is merged, refresh fails `stack-moved` and writes nothing;
   - `--base main` at the same head then rewrites the guide in place, with `change.json`'s base kind `main` and A's files present, while ticks on B's lines survive;
   - the agent switches the worktree to another branch, and refresh of the old guide fails `prerequisite`.
-- **`feedback.e2e.ts`:** the exact markdown for three drafts: one line, one across two hunks, one across two files. A fourth draft whose lines are gone is counted in `skipped`.
+- **`feedback.e2e.ts`:**
+  - the exact markdown for a summary and three drafts: one on a single line, one across two hunks, one across two files;
+  - a fourth draft, whose lines are gone, is counted in `skipped`;
+  - `--record` writes `feedback.json`, and the guide's Home row then carries `feedback.at`.
 - **`submit.e2e.ts` and `merge.e2e.ts`** gain a worktree guide as a regression guard on the existing refusal.
 
 App, headless (`tests/app/local.rs`):
@@ -221,7 +239,8 @@ App, headless (`tests/app/local.rs`):
 - the tab is hidden with `repos` empty;
 - the split Generate starts `generate --worktree … --base stacked:feature/a` by default;
 - the header's base line, in both variants;
-- Copy feedback calls `cicerone feedback` and copies its output. If the harness cannot observe `Tx::copy` yet, L5 adds that first;
+- Copy feedback opens the dialog from the header and from an all-read row. Its Copy calls `cicerone feedback … --record` and copies the output (if the harness cannot observe `Tx::copy` yet, L5 adds that first);
+- the dialog's Copy is disabled with no summary and no line comment;
 - Merge is absent, and Rewrite guide is enabled;
 - the `stackMoved` row's action runs `refresh --base main`.
 
@@ -234,7 +253,7 @@ Style contract for every task: comment budget about 1 per 100 lines, one line ea
 | L1  | Shapes: the `worktree` source, `WorktreeBase`, `HomeRow.local`, `HomeList.LOCAL`, `FeedbackReport`, `ErrorCode.STACK_MOVED`; the schema re-emitted; `changeSegments` | `core/src/schema/*`, `core/src/storage/guidePaths.ts`, `core/src/home/rowId.ts`                                                                                                                                                         | —                                         |
 | L2  | Snapshot, listing, fetch lock                                                                                                                                        | `core/src/change/snapshotWorktree.ts`, `listWorktrees.ts`, `fetchDefault.ts`, e2e `snapshot`, `localList`                                                                                                                               | L1                                        |
 | L3  | Source, generate, refresh (including decision 11), the prompt's change tag, tickets; spec amendments                                                                 | `core/src/change/worktreeChangeSource.ts`, `locateRepo.ts`, `commands/gather.ts`, `generate.ts`, `refresh.ts`, `ask.ts` (its rewrite message), `prompts/generationPrompt.ts`, `docs/spec.md`, e2e `generateWorktree`, `refreshWorktree` | L2                                        |
-| L4  | `prs` local list, `feedback`, tidy                                                                                                                                   | `core/src/commands/prs.ts`, `feedback.ts`, `tidy.ts`, `core/src/change/removeWorkingCopy.ts`, `restoreWorkingCopy.ts`, `core/src/home/*`, e2e `feedback`, `prs`, `submit`, `merge`                                                      | L2 (feedback: L1)                         |
+| L4  | `prs` local list, `feedback` with `--record`, `feedback.json` and `GuideSummary.feedback`, tidy                                                                      | `core/src/commands/prs.ts`, `feedback.ts`, `tidy.ts`, `core/src/change/removeWorkingCopy.ts`, `restoreWorkingCopy.ts`, `core/src/home/*`, e2e `feedback`, `prs`, `submit`, `merge`                                                      | L2 (feedback: L1)                         |
 | L5  | App: every kind test and label (below), Home tab and rows, header base line, Copy feedback, the `stackMoved` action                                                  | `app/src/home/*`, `app/src/view/*`, `app/src/state.rs`, `host.rs`, `tests/app/local.rs`                                                                                                                                                 | L1 schema, mockups ML-1 and ML-2 approved |
 
 L3 and L4 touch different files and can run in parallel once L2 is merged.
@@ -257,7 +276,7 @@ Sites that test the source kind and do not break when one is added, as of `caca5
 
 L3, L4 and L5 each grep for `ChangeSourceKind.BRANCH`, `kind ===`, `ChangeSource::Pr` and `ChangeSource::Branch` before starting, in case more have been added since.
 
-## 7. Mockups to approve before building
+## 7. Mockups
 
 - **ML-1, Home Local worktrees tab:**
   - one stacked row with its split Generate open;
@@ -271,12 +290,20 @@ L3, L4 and L5 each grep for `ChangeSourceKind.BRANCH`, `kind ===`, `ChangeSource
   - the stacked and main base lines;
   - Copy feedback with a count;
   - the toast after copying, with and without left-out comments.
+- **ML-3, the feedback dialog:**
+  - the full dialog;
+  - the Home row and the header button that open it;
+  - the empty state;
+  - the toast, and the row after copying.
+
+The owner approved ML-1 and ML-2 on 2026-12-18, asked for the feedback to be a dialog opened from either place, and approved ML-3, which draws it, the same day. The boards are in the "Cicerone app mockups" canvas, under "Local worktrees: states to approve".
 
 ## 8. Settled with the owner (2026-12-18)
 
 1. **A separate `worktree` source kind** (decision 1), not an extension of `branch`.
 2. **Snapshots have no size limit.** Untracked files are hashed into the clone's object store as they are. Worktrees an agent works in rarely hold leftover junk the way a main checkout can.
 3. **`refresh --plan` fetches too** (decision 7), so the counts on the row stay fresh. The fetch lock and the 60 s window keep a burst of plans to one fetch.
+4. **Feedback is a dialog** (§3.3), opened from the Home row or in place of Submit review in the guide.
 
 ## 9. Design review (2026-12-18)
 
