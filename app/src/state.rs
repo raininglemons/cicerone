@@ -13,6 +13,7 @@ use rune_kit::diff::{Annotation, DiffState, FileDiff, LineRef, LineStyle, Side, 
 use crate::Launch;
 use crate::asks::{Ask, AskDrain, AskStatus, Asks, MAX_REQUEST, ThreadKey, request_line};
 use crate::drafts::{Drafts, load_drafts};
+use crate::feedback::Copying;
 use crate::guide::context::{Expansion, FileContext, Step};
 use crate::guide::selection::{anchor, one_hunk, picked, range};
 use crate::guide::threads::{is_saved, load_thread, load_threads};
@@ -25,7 +26,7 @@ use crate::orders::{self, OrderChoice, Orders};
 use crate::plans::{PlanState, Plans, check_interval};
 use crate::process::{Cicerone, Job};
 use crate::read::{Marks, Writer, read_marks};
-use crate::runs::{Finished, Outcome, Run, RunKind, RunStatus, Runs};
+use crate::runs::{Finished, Outcome, Run, RunKind, RunStatus, Runs, Target};
 use crate::schema::{
     AgentChoice, AgentProvider, AgentSessionProvider, Appearance, ChangeSource, Config,
     ConfigReport, DraftComment, ErrorCode, Fragment, HomeRow, HomeRowState, LineSpan, LineSpanSide,
@@ -36,7 +37,7 @@ use crate::settings::{Group, Patch, Settings, peek_appearance};
 use crate::setup::Setup;
 use crate::submit::{Posting, last_review};
 use crate::tidy::{Tidy, TidyJob};
-use crate::toasts::Toasts;
+use crate::toasts::{Copied, Toasts};
 use crate::view::settings::settle_fields;
 
 pub const NOTES: &str = "section-notes";
@@ -139,6 +140,7 @@ pub struct Review {
     pub drafts: Drafts,
     pub draft_text: TextEdit,
     pub dialog: Option<SubmitDialog>,
+    pub feedback: Option<FeedbackDialog>,
     pub is_latest: bool,
     pub next_check: Option<f64>,
     pub updated: Option<PathBuf>,
@@ -158,6 +160,11 @@ pub struct SubmitDialog {
     pub merging: Merging,
     pub merge_warnings: Vec<String>,
     pub cancel_auto: Merging,
+}
+
+pub struct FeedbackDialog {
+    pub summary: TextEdit,
+    pub copying: Copying,
 }
 
 impl SubmitDialog {
@@ -293,6 +300,7 @@ impl State {
             self.home.planned(&self.waker);
         }
         changed |= self.drain_posting();
+        changed |= self.drain_feedback(tx);
         changed |= self.drain_merge();
         changed |= self.drain_orders();
         self.check_for_commits(now, tx);
@@ -398,13 +406,11 @@ impl State {
             Instant::now(),
         );
         let guide_dir = row.guide.as_ref().map(|g| PathBuf::from(g.dir.as_str()));
-        let url = match &row.source {
-            ChangeSource::Pr { url, .. } => Some(url.as_str().to_owned()),
-            ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => None,
-        };
+        let target = row_target(row);
         let title = row.title.clone();
         let act = action(&state);
         let kind = match act {
+            Action::Nothing => return,
             Action::ViewProgress => {
                 self.phase = Phase::Progress(id.clone());
                 return;
@@ -413,21 +419,24 @@ impl State {
                 self.runs.cancel(id);
                 return;
             }
-            Action::Continue | Action::SubmitReview => {
+            Action::Continue | Action::SubmitReview | Action::CopyFeedback => {
                 if let Some(dir) = guide_dir {
                     self.open_guide(&dir, tx);
                 }
-                if act == Action::SubmitReview {
-                    self.open_submit();
+                match act {
+                    Action::SubmitReview => self.open_submit(),
+                    Action::CopyFeedback => self.open_feedback(),
+                    _ => {}
                 }
                 return;
             }
             Action::Generate => RunKind::Generate { force: false },
             Action::WriteNewGuide => RunKind::Generate { force: true },
-            Action::UpdateGuide => match guide_dir {
+            Action::UpdateGuide | Action::ReviewAgainstMain => match guide_dir {
                 Some(guide_dir) => RunKind::Refresh {
                     guide_dir,
                     agent: true,
+                    to_main: act == Action::ReviewAgainstMain,
                 },
                 None => return,
             },
@@ -436,9 +445,22 @@ impl State {
                 None => RunKind::Generate { force: false },
             },
         };
-        if let Some(url) = url {
-            self.generate(id.clone(), url, title, kind);
+        if let Some(target) = target {
+            self.generate(id.clone(), target, title, kind);
         }
+    }
+
+    pub fn generate_on(&mut self, id: &RowId, base: String) {
+        self.home.base_menu = None;
+        let Some(row) = self.home.row(id) else {
+            return;
+        };
+        let Some(Target::Worktree { path, .. }) = row_target(row) else {
+            return;
+        };
+        let title = row.title.clone();
+        let kind = RunKind::Generate { force: false };
+        self.generate(id.clone(), Target::Worktree { path, base }, title, kind);
     }
 
     pub fn open_pasted(&mut self, tx: &mut Tx) {
@@ -454,7 +476,8 @@ impl State {
             return;
         }
         let title = row.map_or_else(|| url.clone(), |r| r.title.clone());
-        self.generate(id.clone(), url, title, RunKind::Generate { force: false });
+        let kind = RunKind::Generate { force: false };
+        self.generate(id.clone(), Target::Url(url), title, kind);
         self.phase = Phase::Progress(id);
     }
 
@@ -615,18 +638,22 @@ impl State {
     }
 
     pub fn update_guide(&mut self, _tx: &mut Tx) {
-        self.refresh(true);
+        self.refresh(true, false);
     }
 
     pub fn update_without_agent(&mut self, _tx: &mut Tx) {
-        self.refresh(false);
+        self.refresh(false, false);
+    }
+
+    pub fn review_against_main(&mut self, _tx: &mut Tx) {
+        self.refresh(true, true);
     }
 
     pub fn write_new_guide(&mut self, _tx: &mut Tx) {
         let Phase::Ready(review) = &self.phase else {
             return;
         };
-        if !matches!(review.guide.change.source, ChangeSource::Pr { .. }) {
+        if Target::of(&review.guide.change.source).is_none() {
             return;
         }
         let session = &review.guide.guide.session;
@@ -831,6 +858,74 @@ impl State {
         review.dialog = None;
     }
 
+    /// A worktree's drafts go to its coding agent, not to a host, so it has this in place of Submit.
+    pub fn can_copy_feedback(&self) -> bool {
+        let Phase::Ready(review) = &self.phase else {
+            return false;
+        };
+        let local = match review.guide.change.source {
+            ChangeSource::Worktree { .. } => true,
+            ChangeSource::Pr { .. } | ChangeSource::Branch { .. } => false,
+        };
+        local && review.is_latest && !self.is_updating()
+    }
+
+    pub fn open_feedback(&mut self) {
+        if !self.can_copy_feedback() {
+            return;
+        }
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        if review.feedback.is_some() {
+            return;
+        }
+        let mut summary = TextEdit::default();
+        summary.replace_text(review.drafts.quote_unquoted());
+        review.feedback = Some(FeedbackDialog {
+            summary,
+            copying: Copying::Idle,
+        });
+    }
+
+    pub fn close_feedback(&mut self) {
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let Some(dialog) = &review.feedback else {
+            return;
+        };
+        if dialog.copying.is_live() {
+            return;
+        }
+        let text = dialog.summary.text.clone();
+        review.drafts.set_review(None, &text);
+        review.feedback = None;
+    }
+
+    pub fn copy_feedback(&mut self) {
+        if !self.can_copy_feedback() {
+            return;
+        }
+        let Phase::Ready(review) = &mut self.phase else {
+            return;
+        };
+        let Review {
+            feedback: Some(dialog),
+            drafts,
+            ..
+        } = &mut **review
+        else {
+            return;
+        };
+        let empty = dialog.summary.text.trim().is_empty() && drafts.with_lines().next().is_none();
+        if dialog.copying.is_live() || empty {
+            return;
+        }
+        drafts.set_review(None, &dialog.summary.text);
+        dialog.copying = Copying::Saving;
+    }
+
     pub fn post(&mut self) {
         if !self.can_submit() || self.head_moved() {
             return;
@@ -990,11 +1085,14 @@ impl State {
         let Phase::Ready(review) = &self.phase else {
             return false;
         };
-        let is_pr = matches!(review.guide.change.source, ChangeSource::Pr { .. });
-        is_pr && review.is_latest && !self.is_updating()
+        let posts = match review.guide.change.source {
+            ChangeSource::Pr { .. } => true,
+            ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => false,
+        };
+        posts && review.is_latest && !self.is_updating()
     }
 
-    fn refresh(&mut self, agent: bool) {
+    fn refresh(&mut self, agent: bool, to_main: bool) {
         let Phase::Ready(review) = &self.phase else {
             return;
         };
@@ -1002,7 +1100,12 @@ impl State {
             return;
         }
         let guide_dir = review.guide_dir.clone();
-        self.start_update(None, RunKind::Refresh { guide_dir, agent });
+        let kind = RunKind::Refresh {
+            guide_dir,
+            agent,
+            to_main,
+        };
+        self.start_update(None, kind);
     }
 
     /// The core carries the drafts it finds on disk, so they are written before the run starts.
@@ -1013,11 +1116,11 @@ impl State {
         if let Err(why) = review.drafts.flush(FLUSH_WAIT) {
             review.notice = Some(format!("Draft comments not saved: {why}"));
         }
-        let (id, url) = (review.row(), review.target());
+        let (id, target) = (review.row(), review.target());
         let title = review.guide.change.title.clone();
         self.runs.start(
             id,
-            url,
+            target,
             title,
             agent.as_ref(),
             kind,
@@ -1120,11 +1223,11 @@ impl State {
     }
 
     /// Home's agent pick is for a new session; a refresh resumes the guide's own.
-    fn generate(&mut self, id: RowId, url: String, title: String, kind: RunKind) {
+    fn generate(&mut self, id: RowId, target: Target, title: String, kind: RunKind) {
         let new_session = matches!(kind, RunKind::Generate { .. });
         let agent = self.home.agent_choice().filter(|_| new_session);
         self.runs
-            .start(id, url, title, agent, kind, &self.cicerone, &self.waker);
+            .start(id, target, title, agent, kind, &self.cicerone, &self.waker);
     }
 
     /// A run of the open guide's change says what it did in the banner, not in a toast.
@@ -1241,6 +1344,53 @@ impl State {
                     review.annotate();
                     self.home.rejoin(&self.cicerone, &self.waker);
                 }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The feedback reads `drafts.json`, so it starts once the summary is written; its answer is copied.
+    fn drain_feedback(&mut self, tx: &mut Tx) -> bool {
+        let Phase::Ready(review) = &mut self.phase else {
+            return false;
+        };
+        let order = orders::id(&review.guide, &review.order);
+        let Review {
+            feedback: Some(dialog),
+            drafts,
+            guide_dir,
+            change_dir,
+            guide,
+            ..
+        } = &mut **review
+        else {
+            return false;
+        };
+        match &dialog.copying {
+            Copying::Saving if drafts.is_idle() => {
+                dialog.copying = match drafts.flush(FLUSH_WAIT) {
+                    Ok(()) => Copying::start(guide_dir, &order, &self.cicerone, &self.waker),
+                    Err(why) => Copying::Failed(format!("Draft comments not saved: {why}")),
+                };
+                true
+            }
+            Copying::Running(..) => {
+                let Some(report) = dialog.copying.drain() else {
+                    return matches!(dialog.copying, Copying::Failed(_));
+                };
+                tx.copy(report.markdown);
+                let summary = !dialog.summary.text.trim().is_empty();
+                let copied = Copied {
+                    comments: usize::try_from(report.comments).unwrap_or_default(),
+                    summary,
+                    skipped: usize::try_from(report.skipped).unwrap_or_default(),
+                };
+                let title = guide.change.title.clone();
+                self.toasts
+                    .feedback_copied(&row_of(change_dir), &title, copied);
+                review.feedback = None;
+                self.home.rejoin(&self.cicerone, &self.waker);
                 true
             }
             _ => false,
@@ -1716,6 +1866,17 @@ fn moved_auto_merges<P>(
     moved
 }
 
+/// A worktree is generated where the listing found it, which may not be where its guide was written.
+fn row_target(row: &HomeRow) -> Option<Target> {
+    match (Target::of(&row.source)?, &row.local) {
+        (Target::Worktree { base, .. }, Some(local)) => Some(Target::Worktree {
+            path: local.path.to_string(),
+            base,
+        }),
+        (target, _) => Some(target),
+    }
+}
+
 /// The change's Home row and run id: the core keys both by the change directory's last three names.
 fn row_of(change_dir: &Path) -> RowId {
     let names: Vec<_> = change_dir
@@ -1806,6 +1967,7 @@ impl Review {
             drafts,
             draft_text: TextEdit::default(),
             dialog: None,
+            feedback: None,
             is_latest,
             next_check: checks.then_some(OPENING),
             updated: None,
@@ -1969,13 +2131,10 @@ impl Review {
         row_of(&self.change_dir)
     }
 
-    fn target(&self) -> String {
-        match &self.guide.change.source {
-            ChangeSource::Pr { url, .. } => url.as_str().to_owned(),
-            ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => {
-                self.guide_dir.to_string_lossy().into_owned()
-            }
-        }
+    /// A range's run only refreshes, so its directory stands in for the target it lacks.
+    fn target(&self) -> Target {
+        Target::of(&self.guide.change.source)
+            .unwrap_or_else(|| Target::Url(self.guide_dir.to_string_lossy().into_owned()))
     }
 
     pub fn has_session(&self) -> bool {

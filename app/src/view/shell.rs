@@ -2,6 +2,7 @@ use rune::{Cx, El, col, row};
 use rune_kit::Kit;
 
 use super::draft_panel::draft_panel;
+use super::feedback_dialog::feedback_dialog;
 use super::header::header;
 use super::home::home;
 use super::new_head::new_head;
@@ -64,6 +65,7 @@ fn review_screen(s: &State, review: &Review, k: &Kit, cx: &mut Cx<State>) -> El 
         _ => body.child(sidebar(s, review, k, &mut layer)).child(main),
     };
     submit_dialog(s, review, k, &mut layer);
+    feedback_dialog(s, review, k, &mut layer);
     remove_guide(s, review, k, &mut layer);
     let screen = col()
         .w_full()

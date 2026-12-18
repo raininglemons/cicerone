@@ -6,6 +6,7 @@ mod generation;
 mod header;
 mod home;
 mod keys;
+mod local;
 mod merge;
 mod orders;
 mod overview;

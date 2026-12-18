@@ -44,9 +44,14 @@ fn editor(
     waiting: Option<&'static str>,
     k: &Kit,
 ) -> El {
-    let to = host::name(host::of(&review.guide.change.source));
-    let subtitle =
-        text(format!("Draft · posted to {to} when you submit the review")).color(k.c.text_muted);
+    let when = match host::of(&review.guide.change.source) {
+        Some(to) => format!(
+            "Draft · posted to {} when you submit the review",
+            host::name(to)
+        ),
+        None => "Draft · copied with your feedback for the agent".to_owned(),
+    };
+    let subtitle = text(when).color(k.c.text_muted);
     let field = TextArea::new(&review.draft_text)
         .rows(8)
         .width(None)
@@ -121,8 +126,11 @@ fn lost(
         .on_edit(|s: &mut State| &mut s.review_mut().draft_text)
         .build(&theme::controls(k))
         .key(DRAFT_TEXT);
-    let note =
-        waiting.unwrap_or("Not a line comment any more: its text goes into the review’s summary.");
+    let into = match host::of(&review.guide.change.source) {
+        Some(_) => "Not a line comment any more: its text goes into the review’s summary.",
+        None => "Not a line comment any more: its text goes into the feedback’s summary.",
+    };
+    let note = waiting.unwrap_or(into);
     let body = draft.body.to_string();
     let copy = button(
         "Copy",

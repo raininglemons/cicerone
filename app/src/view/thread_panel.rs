@@ -6,7 +6,8 @@ use super::reader::numbered;
 use super::setup::Press;
 use crate::asks::{Ask, AskStatus, MAX_REQUEST, request_line};
 use crate::guide::threads::{Reply, exchanges, is_saved};
-use crate::schema::{ChangeSource, ErrorCode, LineSpan, LineSpanSide, Thread};
+use crate::runs::Target;
+use crate::schema::{ErrorCode, LineSpan, LineSpanSide, Thread};
 use crate::state::{COMPOSER, Panel, Review, State};
 use crate::theme;
 
@@ -300,7 +301,7 @@ fn failed(
     });
     let guide_session = review.guide.guide.session.session_id.as_str();
     let on_guide_session = thread.is_none_or(|t| t.session_id.as_str() == guide_session);
-    let is_pr = matches!(review.guide.change.source, ChangeSource::Pr { .. });
+    let rewritable = Target::of(&review.guide.change.source).is_some();
     let danger = k.c.danger;
     let mut note = note(
         "Couldn’t answer",
@@ -312,7 +313,7 @@ fn failed(
     .child(prose(message.to_owned(), k.c.text_weak, k).key("thread-error"));
     let mut actions = row().gap(8.0);
     match code {
-        Some(ErrorCode::SessionGone) if on_guide_session && is_pr => {
+        Some(ErrorCode::SessionGone) if on_guide_session && rewritable => {
             let regenerate =
                 button("Rewrite guide", Look::Plain, true, k, press(write_new)).key("regenerate");
             actions = actions.child(regenerate);

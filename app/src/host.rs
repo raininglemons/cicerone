@@ -30,11 +30,19 @@ pub fn name(host: RepoHost) -> &'static str {
     words(host).name
 }
 
-/// A branch range has no host of its own; it reads as GitHub's, as every guide did before Azure.
-pub fn of(source: &ChangeSource) -> RepoHost {
+/// A branch range reads as GitHub's, as every guide did before Azure; a worktree is on no host.
+pub fn of(source: &ChangeSource) -> Option<RepoHost> {
     match source {
-        ChangeSource::Pr { host, .. } => *host,
-        ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => RepoHost::Github,
+        ChangeSource::Pr { host, .. } => Some(*host),
+        ChangeSource::Branch { .. } => Some(RepoHost::Github),
+        ChangeSource::Worktree { .. } => None,
+    }
+}
+
+pub fn place(source: &ChangeSource) -> String {
+    match of(source) {
+        Some(host) => format!("on {}", name(host)),
+        None => "in your worktree".to_owned(),
     }
 }
 

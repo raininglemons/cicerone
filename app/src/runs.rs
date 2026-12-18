@@ -9,7 +9,7 @@ use rune::Waker;
 
 use crate::home::RowId;
 use crate::process::{Cicerone, Job, Line, Process};
-use crate::schema::{AgentChoice, ErrorCode, Event, Stage};
+use crate::schema::{AgentChoice, ChangeSource, ErrorCode, Event, Stage, WorktreeBase};
 
 pub const STEP_LABELS: [&str; 6] = [
     "Gathering the PR",
@@ -34,12 +34,72 @@ pub const NOTHING_TO_REWRITE: &str = "nothing to rewrite";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunKind {
-    Generate { force: bool },
-    Refresh { guide_dir: PathBuf, agent: bool },
+    Generate {
+        force: bool,
+    },
+    Refresh {
+        guide_dir: PathBuf,
+        agent: bool,
+        to_main: bool,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    Url(String),
+    Worktree { path: String, base: String },
+}
+
+impl Target {
+    /// What generates `source` again; a range has none, so its guide is never rewritten.
+    pub fn of(source: &ChangeSource) -> Option<Target> {
+        match source {
+            ChangeSource::Pr { url, .. } => Some(Target::Url(url.to_string())),
+            ChangeSource::Branch { .. } => None,
+            ChangeSource::Worktree { path, base, .. } => Some(Target::Worktree {
+                path: path.to_string(),
+                base: base_arg(base),
+            }),
+        }
+    }
+
+    pub fn url(&self) -> Option<&str> {
+        match self {
+            Target::Url(url) => Some(url),
+            Target::Worktree { .. } => None,
+        }
+    }
+
+    fn args(&self) -> Vec<String> {
+        match self {
+            Target::Url(url) => vec![url.clone()],
+            Target::Worktree { path, base } => {
+                vec![
+                    "--worktree".into(),
+                    path.clone(),
+                    "--base".into(),
+                    base.clone(),
+                ]
+            }
+        }
+    }
+}
+
+pub fn base_arg(base: &WorktreeBase) -> String {
+    match base {
+        WorktreeBase::Stacked { branch, .. } => format!("stacked:{}", branch.as_str()),
+        WorktreeBase::Main { .. } => "main".to_owned(),
+    }
+}
+
+impl From<String> for Target {
+    fn from(url: String) -> Target {
+        Target::Url(url)
+    }
 }
 
 pub struct Run<P = Job> {
-    pub url: String,
+    pub target: Target,
     pub title: String,
     pub agent: Option<AgentChoice>,
     pub kind: RunKind,
@@ -102,9 +162,9 @@ enum Ending {
 }
 
 impl<P> Run<P> {
-    pub fn new(url: String, title: String) -> Run<P> {
+    pub fn new(target: impl Into<Target>, title: String) -> Run<P> {
         Run {
-            url,
+            target: target.into(),
             title,
             agent: None,
             kind: RunKind::Generate { force: false },
@@ -306,7 +366,7 @@ impl<P: Process> Runs<P> {
     pub fn start(
         &mut self,
         id: RowId,
-        url: String,
+        target: impl Into<Target>,
         title: String,
         agent: Option<&AgentChoice>,
         kind: RunKind,
@@ -320,8 +380,9 @@ impl<P: Process> Runs<P> {
         {
             return;
         }
+        let target = target.into();
         let mut args: Vec<String> = match &kind {
-            RunKind::Generate { .. } => vec!["generate".into(), url.clone()],
+            RunKind::Generate { .. } => [vec!["generate".into()], target.args()].concat(),
             RunKind::Refresh { guide_dir, .. } => {
                 vec!["refresh".into(), guide_dir.to_string_lossy().into_owned()]
             }
@@ -332,13 +393,16 @@ impl<P: Process> Runs<P> {
             RunKind::Refresh { agent: false, .. } => args.push("--no-agent".into()),
             _ => {}
         }
+        if matches!(kind, RunKind::Refresh { to_main: true, .. }) {
+            args.extend(["--base".into(), "main".into()]);
+        }
         if let (RunKind::Generate { .. }, Some(agent)) = (&kind, agent) {
             args.extend(["--provider".into(), agent.provider.to_string()]);
             if let Some(model) = &agent.model {
                 args.extend(["--model".into(), model.as_str().to_owned()]);
             }
         }
-        let mut run = Run::new(url, title);
+        let mut run = Run::new(target, title);
         run.agent = agent
             .filter(|_| matches!(kind, RunKind::Generate { .. }))
             .cloned();
@@ -636,7 +700,11 @@ mod tests {
         let waker: Waker = Arc::new(|| {});
         let guide_dir = PathBuf::from(format!("/g/{name}"));
         let url = format!("https://github.com/o/r/pull/{name}");
-        let kind = RunKind::Refresh { guide_dir, agent };
+        let kind = RunKind::Refresh {
+            guide_dir,
+            agent,
+            to_main: false,
+        };
         runs.start(
             id(name),
             url,
@@ -653,6 +721,7 @@ mod tests {
         run.kind = RunKind::Refresh {
             guide_dir: PathBuf::from("/g/7"),
             agent: true,
+            to_main: false,
         };
         run
     }

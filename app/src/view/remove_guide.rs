@@ -21,7 +21,7 @@ pub fn remove_guide(_s: &State, review: &Review, k: &Kit, layer: &mut Vec<El>) {
         what(
             dialog,
             &subject(review),
-            host::name(host::of(&review.guide.change.source)),
+            &host::place(&review.guide.change.source),
         )
         .into_iter()
         .map(|p| text(p).font(prose).color(k.c.text_weak).wrap().w_full()),
@@ -96,7 +96,7 @@ fn subject(review: &Review) -> String {
     }
 }
 
-fn what(dialog: &RemoveDialog, subject: &str, host: &str) -> Vec<String> {
+fn what(dialog: &RemoveDialog, subject: &str, place: &str) -> Vec<String> {
     let mut goes = vec!["its sections".to_owned(), "your ticks".to_owned()];
     match dialog.questions {
         0 => {}
@@ -117,7 +117,7 @@ fn what(dialog: &RemoveDialog, subject: &str, host: &str) -> Vec<String> {
         _ => format!("{}, and {last}", goes.join(", ")),
     };
     let mut what = vec![format!(
-        "This removes the guide for {subject} from this Mac: {list}. Nothing on {host} changes."
+        "This removes the guide for {subject} from this Mac: {list}. Nothing {place} changes."
     )];
     if dialog.open_pr {
         what.push(
@@ -146,26 +146,26 @@ mod tests {
     #[test]
     fn the_confirmation_names_what_goes_and_leaves_out_a_clause_counted_zero() {
         assert_eq!(
-            what(&dialog(3, 2, true, true), "#42", "GitHub"),
+            what(&dialog(3, 2, true, true), "#42", "on GitHub"),
             [
                 "This removes the guide for #42 from this Mac: its sections, your ticks, 3 questions, 2 draft comments that were not posted, and its working copy. Nothing on GitHub changes.",
                 "The pull request is still open; you can generate a guide for it again from Home.",
             ]
         );
         assert_eq!(
-            what(&dialog(3, 0, false, false), "#42", "GitHub"),
+            what(&dialog(3, 0, false, false), "#42", "on GitHub"),
             [
                 "This removes the guide for #42 from this Mac: its sections, your ticks, and 3 questions. Nothing on GitHub changes."
             ]
         );
         assert_eq!(
-            what(&dialog(0, 1, false, false), "main..feature", "GitHub"),
+            what(&dialog(0, 1, false, false), "main..feature", "on GitHub"),
             [
                 "This removes the guide for main..feature from this Mac: its sections, your ticks, and 1 draft comment that was not posted. Nothing on GitHub changes."
             ]
         );
         assert_eq!(
-            what(&dialog(0, 0, false, false), "#42", "Azure DevOps")[0],
+            what(&dialog(0, 0, false, false), "#42", "on Azure DevOps")[0],
             "This removes the guide for #42 from this Mac: its sections and your ticks. Nothing on Azure DevOps changes."
         );
     }

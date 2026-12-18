@@ -26,6 +26,14 @@ pub enum ToastKind {
     Removed,
     AutoCancelled { failure: Option<String> },
     AutoLeftOn { why: String },
+    FeedbackCopied(Copied),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Copied {
+    pub comments: usize,
+    pub summary: bool,
+    pub skipped: usize,
 }
 
 impl ToastKind {
@@ -82,6 +90,11 @@ impl Toasts {
         let kind = ToastKind::AutoLeftOn {
             why: why.to_owned(),
         };
+        self.add(id.clone(), title.to_owned(), kind, false);
+    }
+
+    pub fn feedback_copied(&mut self, id: &RowId, title: &str, copied: Copied) {
+        let kind = ToastKind::FeedbackCopied(copied);
         self.add(id.clone(), title.to_owned(), kind, false);
     }
 

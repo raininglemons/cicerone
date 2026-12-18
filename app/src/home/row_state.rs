@@ -6,7 +6,9 @@ use chrono::{DateTime, Utc};
 use super::ReadProgress;
 use crate::host;
 use crate::runs::{Run, RunStatus, StepState, WAITING};
-use crate::schema::{ChangeSource, ErrorCode, HomeRow, HomeRowState, RepoHost, ReviewVerdict};
+use crate::schema::{
+    ChangeSource, ErrorCode, HomeRow, HomeRowState, RepoHost, ReviewVerdict, WorktreeBase,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowState {
@@ -28,6 +30,14 @@ pub enum RowState {
         gone: bool,
     },
     NotOnHost(RepoHost),
+    Unreviewable {
+        problem: String,
+    },
+    StackMoved {
+        parent: String,
+        progress: Option<ReadProgress>,
+        failed: Option<String>,
+    },
     Reviewed {
         total: usize,
         verdict: ReviewVerdict,
@@ -36,7 +46,7 @@ pub enum RowState {
     AllRead {
         total: usize,
         drafts: usize,
-        submit: bool,
+        finish: Finish,
     },
     Ready {
         progress: Option<ReadProgress>,
@@ -45,7 +55,16 @@ pub enum RowState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    Submit,
+    CopyFeedback,
+    Copied(DateTime<Utc>),
+    Read,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Nothing,
     Generate,
     TryAgain,
     ViewProgress,
@@ -53,6 +72,8 @@ pub enum Action {
     UpdateGuide,
     WriteNewGuide,
     SubmitReview,
+    CopyFeedback,
+    ReviewAgainstMain,
     Continue,
 }
 
@@ -62,7 +83,7 @@ pub fn row_state(
     run: Option<&Run>,
     now: Instant,
 ) -> RowState {
-    let (failed, gone) = match run {
+    let (failed, gone, moved) = match run {
         Some(run) if matches!(run.status, RunStatus::Queued | RunStatus::Running(_)) => {
             return generating(run, now);
         }
@@ -74,12 +95,35 @@ pub fn row_state(
         ) => (
             Some(message.clone()),
             run.is_update() && *code == ErrorCode::SessionGone,
+            *code == ErrorCode::StackMoved,
         ),
-        _ => (None, false),
+        _ => (None, false, false),
     };
+    let local = row.local.as_ref();
     let Some(guide) = &row.guide else {
+        if let Some(problem) = local.and_then(|l| l.problem.clone()) {
+            return RowState::Unreviewable { problem };
+        }
         return RowState::NoGuide { failed };
     };
+    let parent = match &row.source {
+        ChangeSource::Worktree {
+            base: WorktreeBase::Stacked { branch, .. },
+            ..
+        } => Some(branch),
+        ChangeSource::Pr { .. } | ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => {
+            None
+        }
+    };
+    if let Some(parent) = parent
+        && (moved || local.is_some_and(|l| l.stack_moved))
+    {
+        return RowState::StackMoved {
+            parent: parent.to_string(),
+            progress: progress.copied(),
+            failed: failed.filter(|_| !moved),
+        };
+    }
     if row
         .head_sha
         .as_ref()
@@ -92,8 +136,8 @@ pub fn row_state(
             gone,
         };
     }
-    if row.state == HomeRowState::Unknown {
-        return RowState::NotOnHost(host::of(&row.source));
+    if let (HomeRowState::Unknown, Some(on)) = (row.state, host::of(&row.source)) {
+        return RowState::NotOnHost(on);
     }
     let review = guide.review.as_ref();
     match (progress, review) {
@@ -105,7 +149,12 @@ pub fn row_state(
         (Some(p), None) if p.read == p.total => RowState::AllRead {
             total: p.total,
             drafts: p.drafts,
-            submit: matches!(row.source, ChangeSource::Pr { .. }),
+            finish: match (&row.source, guide.feedback.as_ref()) {
+                (ChangeSource::Pr { .. }, _) => Finish::Submit,
+                (ChangeSource::Worktree { .. }, Some(feedback)) => Finish::Copied(feedback.at),
+                (ChangeSource::Worktree { .. }, None) if p.drafts > 0 => Finish::CopyFeedback,
+                (ChangeSource::Worktree { .. } | ChangeSource::Branch { .. }, _) => Finish::Read,
+            },
         },
         (progress, review) => RowState::Ready {
             progress: progress.copied(),
@@ -157,6 +206,8 @@ pub fn ending(row: &HomeRow) -> Option<Ending> {
 
 pub fn action(state: &RowState) -> Action {
     match state {
+        RowState::Unreviewable { .. } => Action::Nothing,
+        RowState::StackMoved { .. } => Action::ReviewAgainstMain,
         RowState::NoGuide { failed: None } => Action::Generate,
         RowState::NewCommits { gone: true, .. } => Action::WriteNewGuide,
         RowState::NoGuide { failed: Some(_) }
@@ -166,7 +217,14 @@ pub fn action(state: &RowState) -> Action {
         RowState::Generating { queued: true, .. } => Action::Cancel,
         RowState::Generating { .. } => Action::ViewProgress,
         RowState::NewCommits { .. } => Action::UpdateGuide,
-        RowState::AllRead { submit: true, .. } => Action::SubmitReview,
+        RowState::AllRead {
+            finish: Finish::Submit,
+            ..
+        } => Action::SubmitReview,
+        RowState::AllRead {
+            finish: Finish::CopyFeedback,
+            ..
+        } => Action::CopyFeedback,
         RowState::NotOnHost(_)
         | RowState::Reviewed { .. }
         | RowState::AllRead { .. }
@@ -182,7 +240,9 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use super::{Action, Ending, ReadProgress, RepoHost, RowState, action, ending, row_state};
+    use super::{
+        Action, Ending, Finish, ReadProgress, RepoHost, RowState, action, ending, row_state,
+    };
     use crate::runs::{Run, RunKind, RunStatus, StepState, WAITING};
     use crate::schema::{ErrorCode, HomeRow, ReviewVerdict};
 
@@ -241,7 +301,7 @@ mod tests {
 
     fn run(status: RunStatus, started: Instant) -> Run {
         let mut run = Run::new(
-            "https://github.com/acme/widgets/pull/7".into(),
+            "https://github.com/acme/widgets/pull/7".to_owned(),
             "Share one connection through ConnectionManager".into(),
         );
         for step in &mut run.steps[..3] {
@@ -258,6 +318,7 @@ mod tests {
         run.kind = RunKind::Refresh {
             guide_dir: PathBuf::from("/guides/github/acme__widgets/pr-7").join(GUIDE_HEAD),
             agent: true,
+            to_main: false,
         };
         run
     }
@@ -480,7 +541,7 @@ mod tests {
             RowState::AllRead {
                 total: 22,
                 drafts: 3,
-                submit: true
+                finish: Finish::Submit
             }
         );
         assert_eq!(action(&pr), Action::SubmitReview);
@@ -489,7 +550,7 @@ mod tests {
             RowState::AllRead {
                 total: 22,
                 drafts: 3,
-                submit: false
+                finish: Finish::Read
             }
         );
         assert_eq!(action(&range), Action::Continue);
@@ -498,6 +559,75 @@ mod tests {
             RowState::Ready {
                 progress: Some(HALF),
                 reviewed: false,
+            }
+        );
+    }
+
+    fn worktree(base: Value, local: Value) -> HomeRow {
+        row(json!({
+            "id": "local/github-acme__tools/wt-feature%2Fb",
+            "source": {
+                "kind": "worktree",
+                "repo": "github:acme/tools",
+                "branch": "feature/b",
+                "path": "/wt/b",
+                "base": base
+            },
+            "state": "unchecked",
+            "lists": ["local"],
+            "local": {
+                "path": "/wt/b",
+                "uncommittedFiles": 0,
+                "parent": null,
+                "defaultRef": "origin/main",
+                "stackMoved": local["stackMoved"],
+                "problem": local["problem"]
+            }
+        }))
+    }
+
+    #[test]
+    fn a_worktree_copies_feedback_where_a_pr_submits_and_its_stack_can_move() {
+        let stacked = json!({ "kind": "stacked", "branch": "feature/a", "sha": GUIDE_HEAD });
+        let still = json!({ "stackMoved": false, "problem": null });
+        let read = worktree(stacked.clone(), still.clone());
+        let mut copied = read.clone();
+        let mut guide = serde_json::to_value(copied.guide.take().unwrap()).unwrap();
+        guide["feedback"] = json!({ "at": "2026-12-01T21:40:00Z" });
+        copied.guide = Some(serde_json::from_value(guide).unwrap());
+        let moved = worktree(stacked, json!({ "stackMoved": true, "problem": null }));
+        let mut unborn = worktree(
+            json!({ "kind": "main", "ref": "origin/main" }),
+            json!({
+                "stackMoved": false,
+                "problem": "feature/b has no commit yet"
+            }),
+        );
+        unborn.guide = None;
+        let now = Instant::now();
+
+        let drafted = row_state(&read, Some(&ALL), None, now);
+        let after = row_state(&copied, Some(&ALL), None, now);
+        let stack = row_state(&moved, Some(&HALF), None, now);
+        let nothing = row_state(&unborn, None, None, now);
+
+        assert_eq!(action(&drafted), Action::CopyFeedback);
+        let at = "2026-12-01T21:40:00Z".parse().unwrap();
+        let finished = RowState::AllRead {
+            total: 22,
+            drafts: 3,
+            finish: Finish::Copied(at),
+        };
+        assert_eq!(after, finished);
+        assert_eq!(action(&after), Action::Continue);
+        assert!(matches!(stack, RowState::StackMoved { .. }), "{stack:?}");
+        assert_eq!(action(&stack), Action::ReviewAgainstMain);
+        assert_eq!(action(&nothing), Action::Nothing);
+        assert_eq!(
+            row_state(&read, Some(&HALF), None, now),
+            RowState::Ready {
+                progress: Some(HALF),
+                reviewed: false
             }
         );
     }

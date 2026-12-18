@@ -221,6 +221,14 @@ pub fn sections<'a>(guide: &'a Loaded, order: &OrderChoice) -> &'a [SectionRef] 
     }
 }
 
+pub fn id(guide: &Loaded, order: &OrderChoice) -> String {
+    match order {
+        OrderChoice::Custom(id) if has(guide, id) => id.clone(),
+        OrderChoice::Strategy(strategy) => strategy.to_string(),
+        OrderChoice::Custom(_) => guide.guide.ordering.strategy.to_string(),
+    }
+}
+
 /// A configured order removed since keeps its id as its name.
 pub fn name(choice: &OrderChoice, configured: &[ConfigReadingOrdersItem]) -> String {
     match choice {

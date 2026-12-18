@@ -8,7 +8,7 @@ use rune_kit::Kit;
 use super::setup::{Press, button, note, screen, title_font};
 use crate::home::{RowId, parse_pull};
 use crate::host;
-use crate::runs::{Run, RunKind, RunStatus, StepState, WAITING};
+use crate::runs::{Run, RunKind, RunStatus, StepState, Target, WAITING};
 use crate::schema::{AgentChoice, ChangeSource, ErrorCode};
 use crate::state::State;
 use crate::theme::{self, c};
@@ -79,13 +79,17 @@ struct Pr {
 
 impl Pr {
     fn of(s: &State, id: &RowId, run: Option<&Run>) -> Pr {
-        let url = run.map(|r| r.url.clone()).unwrap_or_default();
+        let url = run
+            .and_then(|r| r.target.url())
+            .unwrap_or_default()
+            .to_owned();
         let row = s.home.row(id);
         let (number, repo) = match row.map(|r| &r.source) {
             Some(source @ ChangeSource::Pr { number, .. }) => {
                 (Some(number.to_string()), Some(host::repo_label(source)))
             }
-            _ => parse_pull(&url)
+            Some(source @ ChangeSource::Worktree { .. }) => (None, Some(host::repo_label(source))),
+            Some(ChangeSource::Branch { .. }) | None => parse_pull(&url)
                 .map(|p| (p.number.to_string(), host::label(p.host, &p.repo)))
                 .unzip(),
         };
@@ -178,8 +182,11 @@ fn body(s: &State, id: &RowId, run: &Run, pr: &Pr, k: &Kit) -> El {
         RunStatus::Failed { code, message } => {
             let mut actions = row().gap(10.0);
             actions = match (&run.kind, code) {
+                (RunKind::Refresh { guide_dir, .. }, ErrorCode::StackMoved) => {
+                    actions.child(against_main(id, run, guide_dir.clone(), k))
+                }
                 (RunKind::Refresh { guide_dir, .. }, ErrorCode::SessionGone) => actions
-                    .children(pr.number.is_some().then(|| new_guide(s, id, run, k)))
+                    .children(rewritable(pr, run).then(|| new_guide(s, id, run, k)))
                     .child(no_agent(id, run, guide_dir.clone(), pr.number.is_none(), k)),
                 _ => actions.child(try_again(id, pr, run, k)),
             };
@@ -241,7 +248,7 @@ fn open_setup(s: &mut State, _: &mut Tx) {
 }
 
 fn try_again(id: &RowId, pr: &Pr, run: &Run, k: &Kit) -> El {
-    let (id, url, kind) = (id.clone(), run.url.clone(), run.kind.clone());
+    let (id, url, kind) = (id.clone(), run.target.clone(), run.kind.clone());
     let title = pr.title.clone().unwrap_or_else(|| run.title.clone());
     let again: Press = Box::new(move |s: &mut State, _: &mut Tx| {
         let agent = s.home.agent_choice();
@@ -259,7 +266,7 @@ fn try_again(id: &RowId, pr: &Pr, run: &Run, k: &Kit) -> El {
 }
 
 fn new_guide(s: &State, id: &RowId, run: &Run, k: &Kit) -> El {
-    let (id, url, title) = (id.clone(), run.url.clone(), run.title.clone());
+    let (id, url, title) = (id.clone(), run.target.clone(), run.title.clone());
     let agent = guide_agent(s, &id);
     let write: Press = Box::new(move |s: &mut State, _: &mut Tx| {
         let kind = RunKind::Generate { force: true };
@@ -271,12 +278,32 @@ fn new_guide(s: &State, id: &RowId, run: &Run, k: &Kit) -> El {
     button("Rewrite guide", true, k, Some(write)).key("new-guide")
 }
 
+fn rewritable(pr: &Pr, run: &Run) -> bool {
+    pr.number.is_some() || matches!(run.target, Target::Worktree { .. })
+}
+
+fn against_main(id: &RowId, run: &Run, guide_dir: PathBuf, k: &Kit) -> El {
+    let (id, target, title) = (id.clone(), run.target.clone(), run.title.clone());
+    let review: Press = Box::new(move |s: &mut State, _: &mut Tx| {
+        let kind = RunKind::Refresh {
+            guide_dir: guide_dir.clone(),
+            agent: true,
+            to_main: true,
+        };
+        let (target, title) = (target.clone(), title.clone());
+        s.runs
+            .start(id.clone(), target, title, None, kind, &s.cicerone, &s.waker);
+    });
+    button("Review against main", true, k, Some(review)).key("against-main")
+}
+
 fn no_agent(id: &RowId, run: &Run, guide_dir: PathBuf, primary: bool, k: &Kit) -> El {
-    let (id, url, title) = (id.clone(), run.url.clone(), run.title.clone());
+    let (id, url, title) = (id.clone(), run.target.clone(), run.title.clone());
     let update: Press = Box::new(move |s: &mut State, _: &mut Tx| {
         let kind = RunKind::Refresh {
             guide_dir: guide_dir.clone(),
             agent: false,
+            to_main: false,
         };
         let (url, title) = (url.clone(), title.clone());
         s.runs

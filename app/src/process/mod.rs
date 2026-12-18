@@ -43,7 +43,7 @@ impl Process for Job {
 }
 
 /// The single JSON line a `prs`, `doctor` or `config` job prints, settled when the job exits.
-pub(crate) struct Answer<T>(Option<Result<T, String>>);
+pub struct Answer<T>(Option<Result<T, String>>);
 
 impl<T> Default for Answer<T> {
     fn default() -> Answer<T> {

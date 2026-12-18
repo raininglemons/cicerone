@@ -1,4 +1,5 @@
 pub mod draft_panel;
+pub mod feedback_dialog;
 pub mod header;
 pub mod home;
 pub mod new_head;

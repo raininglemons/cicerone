@@ -1,10 +1,14 @@
+use std::path::Path;
+
 use chrono::Local;
 use rune::{El, HelpKey, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress, StateColors};
 
 use crate::components::{back_link, link, pill, title_bar};
 use crate::host;
-use crate::schema::{ChangeSource, DiffLineKind, HomeRow, HomeRowState, ReviewVerdict};
+use crate::schema::{
+    ChangeSet, ChangeSource, DiffLineKind, HomeRow, HomeRowState, ReviewVerdict, WorktreeBase,
+};
 use crate::state::{Review, Screen, State};
 
 pub const WAITS: &str = "Waits for the updated guide";
@@ -70,12 +74,126 @@ pub fn header(s: &State, review: &Review, inset: f32, k: &Kit) -> El {
         .children(merge_state(s, review, row_data, k))
         .child(submit(s, review, k));
     let content = row()
+        .w_full()
         .gap(20.0)
         .center_y()
         .child(about)
         .child(progress(review, k))
         .child(actions);
+    let content = match base_line(review, k) {
+        Some(base) => col().gap(10.0).child(content).child(base),
+        None => content,
+    };
     title_bar("header", inset, Some(back), content, k)
+}
+
+fn base_line(review: &Review, k: &Kit) -> Option<El> {
+    let change = &review.guide.change;
+    let ChangeSource::Worktree {
+        branch, path, base, ..
+    } = &change.source
+    else {
+        return None;
+    };
+    let name = branch
+        .as_deref()
+        .map_or("the detached worktree", |b| b.as_str());
+    let uncommitted = is_snapshot(change);
+    let commits = change.commits.len() - usize::from(uncommitted);
+    let mut what = match commits {
+        1 => "1 commit".to_owned(),
+        n => format!("{n} commits"),
+    };
+    if uncommitted {
+        what = if commits == 0 {
+            "uncommitted changes".to_owned()
+        } else {
+            format!("{what} + uncommitted changes")
+        };
+    }
+    let bold = TextStyle {
+        weight: 600.0,
+        ..k.ty.text_xsmall
+    };
+    let word = |w: String| {
+        text(w)
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_weak)
+            .single_line()
+    };
+    let (on, onto, tint) = match base {
+        WorktreeBase::Stacked { branch, .. } => ("on", branch.as_str(), k.c.text_accent),
+        WorktreeBase::Main { ref_ } => ("against", ref_.as_str(), k.c.text_base),
+    };
+    let line = row()
+        .key("base-line")
+        .w_full()
+        .min_w(0.0)
+        .gap(8.0)
+        .pt(9.0)
+        .center_y()
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
+        .child(local_chip(k))
+        .child(
+            row()
+                .key("base")
+                .gap(4.0)
+                .center_y()
+                .shrink()
+                .min_w(0.0)
+                .child(word("Reviewing".to_owned()))
+                .child(text(name).font(bold).color(k.c.text_base).single_line())
+                .child(word(on.to_owned()))
+                .child(text(onto).font(bold).color(tint).single_line())
+                .child(word(format!("· {what}")))
+                .role("text")
+                .label(format!("Reviewing {name} {on} {onto} · {what}")),
+        )
+        .child(el().grow(1.0))
+        .child(
+            text(tilde(path))
+                .key("base-path")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
+        );
+    Some(line)
+}
+
+/// The core's snapshot of uncommitted work is known by the message it always gives it.
+fn is_snapshot(change: &ChangeSet) -> bool {
+    let ChangeSource::Worktree { branch, path, .. } = &change.source else {
+        return false;
+    };
+    let message = format!(
+        "Uncommitted changes in {}",
+        branch.as_deref().unwrap_or(path)
+    );
+    change.commits.last().is_some_and(|c| c.message == message)
+}
+
+pub fn local_chip(k: &Kit) -> El {
+    row()
+        .key("host")
+        .px(5.0)
+        .radius(4.0)
+        .border(1.0, k.c.border_strong)
+        .child(
+            text("Local")
+                .font(k.ty.text_xsmall_medium)
+                .color(k.c.text_weak)
+                .single_line(),
+        )
+}
+
+pub fn tilde(path: &str) -> String {
+    let home = rune::dirs::home().filter(|h| !h.as_os_str().is_empty());
+    match home.and_then(|h| Path::new(path).strip_prefix(h).ok().map(Path::to_owned)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.to_owned(),
+    }
 }
 
 /// Ask opens the panel while an update runs; the panel's send is what waits.
@@ -109,16 +227,12 @@ fn ask(s: &State, review: &Review, k: &Kit) -> El {
 }
 
 fn submit(s: &State, review: &Review, k: &Kit) -> El {
-    let source = &review.guide.change.source;
-    let is_pr = matches!(source, ChangeSource::Pr { .. });
     let waits = s.is_updating() || (review.updated.is_some() && !review.is_latest);
-    let why = match (is_pr, waits) {
-        (false, _) => Some(format!(
-            "Only a pull request can be reviewed on {}",
-            host::name(host::of(source))
-        )),
-        (true, true) => Some(WAITS.to_owned()),
-        (true, false) => None,
+    let why = match (&review.guide.change.source, waits) {
+        (ChangeSource::Worktree { .. }, _) => return copy_feedback(s, review, waits, k),
+        (ChangeSource::Branch { .. }, _) => Some("Only a pull request can be reviewed on GitHub"),
+        (ChangeSource::Pr { .. }, true) => Some(WAITS),
+        (ChangeSource::Pr { .. }, false) => None,
     };
     let drafts = review.drafts.with_lines().count();
     let label = match drafts {
@@ -134,6 +248,30 @@ fn submit(s: &State, review: &Review, k: &Kit) -> El {
         submit = submit.help(why);
     }
     submit.build(k).key("submit")
+}
+
+/// A worktree's drafts are copied for its coding agent; nothing is posted, so Submit and Merge never show.
+fn copy_feedback(s: &State, review: &Review, waits: bool, k: &Kit) -> El {
+    let drafts = &review.drafts.draft;
+    let nothing = drafts.comments.is_empty() && drafts.body.trim().is_empty();
+    let label = match review.drafts.with_lines().count() {
+        0 => "Copy feedback".to_owned(),
+        n => format!("Copy feedback · {n}"),
+    };
+    let why = match (waits, nothing) {
+        (true, _) => Some(WAITS),
+        (false, true) => Some("Draft a comment on a line first"),
+        (false, false) => None,
+    };
+    let mut copy = Button::new(label)
+        .variant(ButtonVariant::Submit)
+        .control_size(ControlSize::Large)
+        .disabled(nothing || !s.can_copy_feedback())
+        .on_press(|s: &mut State| s.open_feedback());
+    if let Some(why) = why {
+        copy = copy.help(why);
+    }
+    copy.build(k).key("copy-feedback")
 }
 
 fn reviewed(review: &Review, k: &Kit) -> Option<El> {
@@ -189,13 +327,14 @@ fn merge_state(s: &State, review: &Review, row: Option<&HomeRow>, k: &Kit) -> Op
             .single_line();
         return Some(line);
     }
+    let on = host::of(&review.guide.change.source)?;
     let row = row?;
     row.guide.as_ref()?.auto_merge.as_ref()?;
     let off = row.auto_merge.is_none() && s.home.asked_since_record(row);
     if off || matches!(row.state, HomeRowState::Merged | HomeRowState::Closed) {
         return None;
     }
-    let words = host::words(host::of(&review.guide.change.source));
+    let words = host::words(on);
     let on = link(words.auto_on, k, |s: &mut State, _: &mut Tx| {
         s.open_submit()
     })
@@ -212,7 +351,11 @@ fn title(review: &Review) -> String {
         ChangeSource::Branch { base, head, .. } => {
             format!("{}..{}", base.as_str(), head.as_str())
         }
-        ChangeSource::Worktree { branch, path, .. } => branch.as_deref().unwrap_or(path).to_owned(),
+        ChangeSource::Worktree { branch, path, .. } => {
+            return branch
+                .as_deref()
+                .map_or_else(|| tilde(path), |b| b.to_string());
+        }
     };
     if change.title.is_empty() {
         return at;
@@ -240,7 +383,12 @@ fn subtitle(review: &Review, k: &Kit) -> El {
     let files = change.files.len();
     let noun = if files == 1 { "file" } else { "files" };
     let head = &change.head_sha.as_str()[..7];
-    let mut facts = format!("{repo} · head {head} · {files} {noun} +{added} −{deleted}");
+    let at = if is_snapshot(change) {
+        "snapshot"
+    } else {
+        "head"
+    };
+    let mut facts = format!("{repo} · {at} {head} · {files} {noun} +{added} −{deleted}");
     let ticket = review.guide.ticket.as_ref();
     let key = ticket
         .map(|t| t.key.as_str())

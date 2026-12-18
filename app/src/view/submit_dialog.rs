@@ -235,7 +235,7 @@ fn summary_edit(s: &mut State) -> &mut TextEdit {
     &mut dialog.expect("the submit dialog is open").summary
 }
 
-fn labelled(label: &str, k: &Kit) -> El {
+pub(super) fn labelled(label: &str, k: &Kit) -> El {
     col().w_full().gap(6.0).child(caption(label, k))
 }
 
@@ -354,7 +354,7 @@ fn verdicts(s: &State, review: &Review, dialog: &SubmitDialog, live: bool, k: &K
     section
 }
 
-fn line_comment(draft: &DraftComment, live: bool, k: &Kit) -> El {
+pub(super) fn line_comment(draft: &DraftComment, live: bool, k: &Kit) -> El {
     let id = draft.id.to_string();
     let at = location(&draft.lines);
     let words: Vec<&str> = draft.body.lines().take(2).collect();
@@ -393,8 +393,9 @@ fn line_comment(draft: &DraftComment, live: bool, k: &Kit) -> El {
 
 fn open_comment(s: &mut State, id: &str, tx: &mut Tx) {
     s.close_submit();
+    s.close_feedback();
     let review = s.review_mut();
-    if review.dialog.is_some() {
+    if review.dialog.is_some() || review.feedback.is_some() {
         return;
     }
     let at = review
@@ -423,7 +424,13 @@ fn location(lines: &[LineSpan]) -> String {
     }
 }
 
-fn lost_row(review: &Review, draft: &DraftComment, quoted: bool, live: bool, k: &Kit) -> El {
+pub(super) fn lost_row(
+    review: &Review,
+    draft: &DraftComment,
+    quoted: bool,
+    live: bool,
+    k: &Kit,
+) -> El {
     let id = draft.id.to_string();
     let section = draft.section_id.as_str();
     let at = draft
@@ -478,9 +485,11 @@ fn add_to_summary(s: &mut State, id: &str) {
     let Some(draft) = review.drafts.get(id) else {
         return;
     };
-    if let Some(dialog) = review.dialog.as_mut() {
-        let text = with_block(&dialog.summary.text, draft);
-        dialog.summary.replace_text(text);
+    let submit = review.dialog.as_mut().map(|d| &mut d.summary);
+    let summary = submit.or(review.feedback.as_mut().map(|d| &mut d.summary));
+    if let Some(summary) = summary {
+        let text = with_block(&summary.text, draft);
+        summary.replace_text(text);
     }
 }
 

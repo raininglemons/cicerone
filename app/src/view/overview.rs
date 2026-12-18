@@ -4,7 +4,8 @@ use rune_kit::{Button, Card, ControlSize, Kit, Markdown, ScrollBar};
 use super::reader::numbered;
 use crate::components::{link, markdown_text, pill};
 use crate::orders::{self, OrderChoice};
-use crate::schema::{ChangeSource, LineSpan, Strategy, TicketCheck, TicketCheckVerdict};
+use crate::runs::Target;
+use crate::schema::{LineSpan, Strategy, TicketCheck, TicketCheckVerdict};
 use crate::state::{Review, State};
 use crate::theme;
 
@@ -37,10 +38,10 @@ fn old_voice(s: &State, review: &Review, k: &Kit) -> Option<El> {
     if !s.old_voice() {
         return None;
     }
-    let is_pr = matches!(review.guide.change.source, ChangeSource::Pr { .. });
+    let rewritable = Target::of(&review.guide.change.source).is_some();
     let rewrite = Button::new("Rewrite guide")
         .control_size(ControlSize::Large)
-        .disabled(!is_pr || s.is_updating())
+        .disabled(!rewritable || s.is_updating())
         .on_press_tx(|s: &mut State, tx: &mut Tx| s.write_new_guide(tx))
         .build(k)
         .key("new-guide");

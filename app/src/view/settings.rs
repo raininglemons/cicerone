@@ -1387,7 +1387,7 @@ fn clones(at: &At) -> El {
                 .child(add_row(vec![repo, path], add, clone_error)),
         )
         .child(helper(
-            "Use a clone you already have instead of one Cicerone keeps.",
+            "Use a clone you already have instead of one Cicerone keeps. Its worktrees are listed under Local worktrees on Home.",
             k,
         ))
 }

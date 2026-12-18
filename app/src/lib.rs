@@ -1,6 +1,7 @@
 pub mod asks;
 pub mod components;
 pub mod drafts;
+pub mod feedback;
 pub mod guide;
 pub mod home;
 pub mod host;

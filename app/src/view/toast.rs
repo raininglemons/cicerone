@@ -9,7 +9,7 @@ use crate::host;
 use crate::settings::Group;
 use crate::state::{Phase, State};
 use crate::theme;
-use crate::toasts::{Toast, ToastKind};
+use crate::toasts::{Copied, Toast, ToastKind};
 
 /// Laid over the screen, so it must place itself (bottom right).
 pub fn toasts(s: &State, k: &Kit, _cx: &mut Cx<State>) -> Option<El> {
@@ -90,6 +90,13 @@ fn toast(s: &State, toast: &Toast, k: &Kit) -> El {
             "Auto-merge is still on".to_owned(),
             headline,
             Some(still_on(s, &toast.id, why, k)),
+        ),
+        (ToastKind::FeedbackCopied(copied), _) => (
+            Look::Tone(k.c.success),
+            copied_heading(copied),
+            left_out(copied.skipped)
+                .unwrap_or_else(|| "Paste them into your coding agent".to_owned()),
+            None,
         ),
         (ToastKind::AutoLeftOn { why }, _) => (
             Look::Tone(k.c.warning),
@@ -200,13 +207,36 @@ fn open(s: &mut State, id: &RowId, tx: &mut Tx) {
             s.phase = Phase::Progress(toast.id);
         }
         ToastKind::Tidied { .. } => s.open_settings(Some(Group::Storage)),
-        ToastKind::Removed => {}
+        ToastKind::Removed | ToastKind::FeedbackCopied(_) => {}
         ToastKind::AutoCancelled { .. } | ToastKind::AutoLeftOn { .. } => {
             let guide = s.home.row(&toast.id).and_then(|r| r.guide.as_ref());
             if let Some(dir) = guide.map(|g| PathBuf::from(g.dir.as_str())) {
                 s.open_guide(&dir, tx);
             }
         }
+    }
+}
+
+fn copied_heading(copied: &Copied) -> String {
+    let comments = match copied.comments {
+        0 => None,
+        1 => Some("1 comment".to_owned()),
+        n => Some(format!("{n} comments")),
+    };
+    match (comments, copied.summary) {
+        (Some(comments), true) => format!("Copied {comments} and the summary"),
+        (Some(comments), false) => format!("Copied {comments}"),
+        (None, _) => "Copied the summary".to_owned(),
+    }
+}
+
+fn left_out(skipped: usize) -> Option<String> {
+    match skipped {
+        0 => None,
+        1 => Some("1 left out of line comments: its lines changed since you wrote it".to_owned()),
+        n => Some(format!(
+            "{n} left out of line comments: their lines changed since you wrote them"
+        )),
     }
 }
 

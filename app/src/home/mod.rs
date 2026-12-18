@@ -11,7 +11,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use rune::{TextEdit, Tx, Waker};
 
-pub use row_state::{Action, Ending, RowState, action, ending, row_state};
+pub use row_state::{Action, Ending, Finish, RowState, action, ending, row_state};
 pub use target::{Pull, parse_pull, parse_target};
 
 use crate::host;
@@ -46,7 +46,10 @@ fn read_at(data: &HomeData, row: &HomeRow) -> Option<DateTime<Utc>> {
     } else {
         row.lists.iter().map(status).collect()
     };
-    let at = |s: &&ListStatus| s.hosts.get(&host).map_or(s.fetched_at, |h| h.fetched_at);
+    let at = |s: &&ListStatus| {
+        let own = host.and_then(|host| s.hosts.get(&host));
+        own.map_or(s.fetched_at, |h| h.fetched_at)
+    };
     asked.iter().filter_map(at).max()
 }
 
@@ -61,6 +64,7 @@ pub enum Tab {
     ReviewRequested,
     Mine,
     Watched,
+    Local,
     Guides,
 }
 
@@ -70,6 +74,7 @@ impl Tab {
             Tab::ReviewRequested => HomeRowListsItem::ReviewRequested,
             Tab::Mine => HomeRowListsItem::Mine,
             Tab::Watched => HomeRowListsItem::Watched,
+            Tab::Local => HomeRowListsItem::Local,
             Tab::Guides => return row.guide.is_some(),
         };
         row.lists.contains(&list)
@@ -159,6 +164,7 @@ pub struct Home {
     pub paste_error: bool,
     pub config: Option<ConfigReport>,
     pub show_completed: bool,
+    pub base_menu: Option<RowId>,
     answer: Answer<HomeData>,
     config_job: Option<Job>,
     config_answer: Answer<ConfigReport>,
@@ -180,8 +186,24 @@ impl Home {
         let needle = self.filter.text.trim().to_lowercase();
         let mut rows = self.unfiltered();
         rows.retain(|row| matches(row, &needle));
-        rows.sort_by_key(|row| Group::of(row));
+        match self.tab {
+            Tab::Local => rows.sort_by_key(|row| host::repo_label(&row.source)),
+            _ => rows.sort_by_key(|row| Group::of(row)),
+        }
         rows
+    }
+
+    /// Local worktrees shows only once a clone is named, since only `config.repos` fills it.
+    pub fn tabs(&self) -> Vec<Tab> {
+        let local = self.has_clones().then_some(Tab::Local);
+        let tabs = [Tab::ReviewRequested, Tab::Mine, Tab::Watched];
+        tabs.into_iter().chain(local).chain([Tab::Guides]).collect()
+    }
+
+    pub fn has_clones(&self) -> bool {
+        self.config
+            .as_ref()
+            .is_some_and(|c| !c.config.repos.is_empty())
     }
 
     pub fn unfiltered(&self) -> Vec<&HomeRow> {
@@ -294,6 +316,9 @@ impl Home {
             });
         self.agent = kept.unwrap_or_else(|| preselect(&report.config));
         self.config = Some(report);
+        if self.tab == Tab::Local && !self.has_clones() {
+            self.tab = Tab::default();
+        }
     }
 
     pub fn take_config(&mut self) -> Option<ConfigReport> {
@@ -429,7 +454,11 @@ fn recorded(data: &HomeData) -> BTreeMap<String, DateTime<Utc>> {
 fn matches(row: &HomeRow, needle: &str) -> bool {
     let number = match &row.source {
         ChangeSource::Pr { number, .. } => format!("#{number}"),
-        ChangeSource::Branch { .. } | ChangeSource::Worktree { .. } => String::new(),
+        ChangeSource::Branch { .. } => String::new(),
+        ChangeSource::Worktree { branch, path, .. } => {
+            let branch = branch.as_deref().map_or("", |b| b.as_str());
+            format!("{branch} {}", path.as_str())
+        }
     };
     let repo = host::repo_label(&row.source);
     let author = row.author.as_deref().unwrap_or_default();

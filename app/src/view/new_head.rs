@@ -184,7 +184,17 @@ fn done(review: &Review, run: Option<&Run>, plan: Option<&RefreshPlan>, dir: &Pa
 
 fn failed(run: &Run, code: ErrorCode, message: &str, k: &Kit) -> El {
     let tone = k.c.danger;
-    let (message, actions) = if code == ErrorCode::SessionGone {
+    let (message, actions) = if code == ErrorCode::StackMoved {
+        let against = primary(
+            "Review against main",
+            false,
+            k,
+            |s: &mut State, tx: &mut Tx| s.review_against_main(tx),
+        )
+        .key("against-main");
+        let message = format!("Its stack moved: {message}");
+        (message, vec![against, view_progress(k)])
+    } else if code == ErrorCode::SessionGone {
         let new_guide = primary("Rewrite guide", false, k, |s: &mut State, tx: &mut Tx| {
             s.write_new_guide(tx)
         })
@@ -204,6 +214,7 @@ fn failed(run: &Run, code: ErrorCode, message: &str, k: &Kit) -> El {
             false,
             k,
             move |s: &mut State, tx: &mut Tx| match kind {
+                RunKind::Refresh { to_main: true, .. } => s.review_against_main(tx),
                 RunKind::Refresh { agent: true, .. } => s.update_guide(tx),
                 RunKind::Refresh { agent: false, .. } => s.update_without_agent(tx),
                 RunKind::Generate { .. } => s.write_new_guide(tx),
