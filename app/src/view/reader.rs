@@ -11,6 +11,7 @@ use crate::guide::threads::Reply;
 use crate::schema::{LineSpan, LineSpanSide, Section, SectionRole, ToolSection};
 use crate::state::{COMPOSER, NOTES, Panel, Review, State};
 use crate::theme;
+use crate::view::end_card::end_card;
 
 /// Takes the whole state: `DiffView` reads and writes `reader.diff` through it.
 pub fn reader(s: &State, k: &Kit) -> El {
@@ -68,6 +69,7 @@ pub fn reader(s: &State, k: &Kit) -> El {
                 .clip_rounded(10.0)
                 .child(diff),
         )
+        .children(end_card(s, review, k))
         .children(strip)
 }
 

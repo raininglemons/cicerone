@@ -2,15 +2,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use cicerone_app::guide::Source;
-use cicerone_app::home::{Fetch, RowId};
+use cicerone_app::home::{Fetch, RowId, key_id};
 use cicerone_app::schema::HomeRow;
+use cicerone_app::state::Phase;
+use rune::Key;
 use serde_json::Value;
 
 use crate::local::{Local, local_home_with};
 use crate::support::{
-    HomeFixture, Rt, derived_scenario, element_in, every_text, holds, home_fixture, is_disabled,
-    is_shown, rect, row_action, row_detail, row_ids, row_key, row_state_is, settle, tap,
-    tap_action, text, texts, wait_for, wait_shown, with_state,
+    HomeFixture, Rt, derived_scenario, element, element_in, every_text, holds, home_fixture,
+    is_disabled, is_shown, press_cmd, rect, row_action, row_detail, row_ids, row_key, row_state_is,
+    settle, tap, tap_action, text, texts, wait_for, wait_shown, with_state,
 };
 
 const P20: &str = "github/acme__tools/pr-20";
@@ -230,7 +232,7 @@ fn wait_idle(rt: &mut Rt) {
 /// Home's rows as the listing gave them, then `edit`, as if the core had listed that.
 fn relist(rt: &mut Rt, edit: impl Fn(&mut [HomeRow])) {
     wait_idle(rt);
-    with_state(rt, |s| {
+    rt.update(|s, _| {
         let mut data = s.home.data.take().unwrap();
         edit(&mut data.rows);
         s.home.set_data(data);
@@ -383,5 +385,222 @@ fn a_joined_worktree_that_moved_shows_new_changes_and_updates_as_one_change_from
     wait_for_stack(&mut rt);
     wait_for(&mut rt, "Home to say so", |rt| {
         row_state_is(rt, P21, "Updating")
+    });
+}
+
+/// Home's stacks with `from`'s layer given to the row `to`, as if the core had listed that.
+fn restack(rt: &mut Rt, from: &str, to: &str) {
+    wait_idle(rt);
+    rt.update(|s, _| {
+        let mut data = s.home.data.take().unwrap();
+        let stacks = serde_json::to_string(&data.stacks).unwrap();
+        let stacks = stacks.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+        data.stacks = serde_json::from_str(&stacks).unwrap();
+        s.home.set_data(data);
+    });
+    settle(rt);
+}
+
+fn guide_of(rt: &mut Rt, id: &str) -> PathBuf {
+    with_state(rt, |s| {
+        let row = s.home.row(&RowId(id.into())).unwrap();
+        PathBuf::from(row.guide.as_ref().unwrap().dir.as_str())
+    })
+}
+
+fn open_row(rt: &mut Rt) -> Option<String> {
+    with_state(rt, |s| s.open_row().map(|id| id.0))
+}
+
+fn wait_open(rt: &mut Rt, id: &str) {
+    wait_for(rt, id, |rt| open_row(rt).as_deref() == Some(id));
+    settle(rt);
+}
+
+fn on_home_at(rt: &mut Rt) -> Option<String> {
+    with_state(rt, |s| match s.phase {
+        Phase::Home => s.home.selected.as_ref().map(|id| id.0.clone()),
+        _ => None,
+    })
+}
+
+/// #21's worktree guide, generated and opened from its joined row as the reviewer would.
+fn open_b_guide(rt: &mut Rt) {
+    tap(rt, &format!("{}/base-chevron", row_key(P21)));
+    wait_shown(rt, "generate-worktree");
+    tap(rt, "generate-worktree");
+    wait_for(rt, "#21's worktree guide", |rt| {
+        row_state_is(rt, P21, "Guide ready · 0 / ")
+    });
+    tap_action(rt, P21);
+    wait_open(rt, B);
+}
+
+#[test]
+fn a_pr_layer_names_its_place_and_its_edges_and_a_guide_in_no_stack_shows_nothing_new() {
+    let (_local, mut rt) = launched("a_pr_layer_names_its_place_and_its_edges");
+    wait_idle(&mut rt);
+    let seven = guide_of(&mut rt, PR7);
+    rt.update(|s, tx| s.open_guide(&seven, tx));
+    wait_open(&mut rt, PR7);
+    for key in ["stack-line", "stack", "base-line", "end"] {
+        assert!(!is_shown(&rt, key), "{key} on a guide in no stack");
+    }
+
+    restack(&mut rt, P26, PR7);
+    wait_shown(&mut rt, "header/stack-line");
+    assert_eq!(
+        text(&rt, "stack-line/stack-place"),
+        "Layer 3 of 4 in acme/tools · on #21’s branch"
+    );
+    assert_eq!(text(&rt, "stack-line/stack"), "Stack");
+    assert_eq!(
+        text(&rt, "stack-links/stack-prev"),
+        "← #21 Expire sessions on logout"
+    );
+    assert_eq!(text(&rt, "stack-links/stack-top"), "top of the stack");
+    assert!(!is_shown(&rt, "stack-next"), "the top has no →");
+    let place = rect(&rt, "stack-line/stack-place");
+    assert!(place[0] < rect(&rt, "stack-links/stack-prev")[0]);
+    assert!(
+        rect(&rt, "header/progress")[1] < place[1],
+        "under the header's row"
+    );
+
+    restack(&mut rt, PR7, "github/acme__tools/pr-404");
+    assert!(!is_shown(&rt, "stack-line"), "a layer Home no longer lists");
+
+    restack(&mut rt, "github/acme__tools/pr-404", P26);
+    restack(&mut rt, P20, PR7);
+    wait_shown(&mut rt, "header/stack-line");
+    assert!(
+        text(&rt, "stack-line/stack-place").starts_with("Layer 1 of 4 in "),
+        "{}",
+        text(&rt, "stack-line/stack-place")
+    );
+    assert!(!is_shown(&rt, "stack-prev"), "the bottom has no ←");
+    assert_eq!(
+        texts(&rt, "stack-line/stack-links"),
+        ["next:", "#21,", "feature/c"],
+        "a tree's children, in Home's order"
+    );
+
+    tap(&mut rt, &format!("stack-links/stack-next-{}", key_id(C)));
+    wait_for(&mut rt, "C's Home row", |rt| {
+        on_home_at(rt).as_deref() == Some(C)
+    });
+    settle(&mut rt);
+    assert!(is_shown(&rt, &row_key(C)));
+    assert_eq!(row_action(&rt, C), "Generate", "a layer with no guide");
+}
+
+#[test]
+fn a_worktree_layer_joins_its_base_line_and_opens_its_neighbours_as_home_does() {
+    let (local, mut rt) = launched("a_worktree_layer_joins_its_base_line");
+    open_b_guide(&mut rt);
+
+    let base = texts(&rt, "base-line/base");
+    let said = "reviewing feature/b on #20’s branch · 1 commit + uncommitted changes".to_owned();
+    assert!(base.contains(&said), "{base:?}");
+    assert_eq!(text(&rt, "base/stack-place"), "Layer 2 of 4 ·");
+    assert!(is_shown(&rt, "base-line/stack") && is_shown(&rt, "base-line/host"));
+    assert!(!is_shown(&rt, "stack-line"), "one line, not two");
+    assert_eq!(
+        text(&rt, "stack-links/stack-prev"),
+        "← #20 Add the session cache"
+    );
+    assert_eq!(
+        text(&rt, "stack-links/stack-next"),
+        "#26 Audit session expiry →"
+    );
+    assert!(is_shown(&rt, "base-line/stack-links"));
+
+    tap(&mut rt, "stack-links/stack-prev");
+    wait_for(&mut rt, "#20's Home row", |rt| {
+        on_home_at(rt).as_deref() == Some(P20)
+    });
+    assert!(
+        local.home.cicerone_runs("generate").len() == 1,
+        "a link generates nothing"
+    );
+
+    restack(&mut rt, P20, PR7);
+    tap_action(&mut rt, P21);
+    wait_open(&mut rt, B);
+    let seven = text(&rt, "stack-links/stack-prev");
+    assert!(seven.starts_with("← #7 "), "{seven}");
+    tap(&mut rt, "stack-links/stack-prev");
+    wait_open(&mut rt, PR7);
+    tap(&mut rt, &format!("stack-links/stack-next-{}", key_id(P21)));
+    wait_open(&mut rt, B);
+    press_cmd(&mut rt, Key::Command('['));
+    wait_for(&mut rt, "Home", |rt| {
+        with_state(rt, |s| matches!(s.phase, Phase::Home))
+    });
+}
+
+#[test]
+fn the_end_of_a_layer_offers_its_next_child_not_reviewed() {
+    let (local, mut rt) = launched("the_end_of_a_layer_offers_its_next_child");
+    open_b_guide(&mut rt);
+    assert!(!is_shown(&rt, "end"), "lines left to read");
+
+    rt.update(|s, tx| {
+        let sections = s.review().sections().to_vec();
+        for section in sections {
+            s.review_mut().set_section_read(section, true, tx);
+        }
+    });
+    wait_shown(&mut rt, "reader/end");
+    assert_eq!(
+        text(&rt, "end/end-title"),
+        "You’ve read every line of feature/b"
+    );
+    assert!(
+        texts(&rt, "end-next/end-next-name")
+            .contains(&"Next in the stack: #26 Audit session expiry".to_owned())
+    );
+    assert_eq!(
+        text(&rt, "end-next/end-next-about"),
+        "Layer 3 of 4 · by grace · no guide yet"
+    );
+    let open = element(&rt, "end-next/end-next-open").and_then(|e| e.label);
+    assert_eq!(open.as_deref(), Some("Generate its guide"));
+    assert!(rect(&rt, "diff")[1] < rect(&rt, "end")[1]);
+
+    let review_26 = |done: bool| {
+        move |rows: &mut [HomeRow]| {
+            let seven = rows.iter().find(|r| r.id.as_str() == PR7).unwrap();
+            let mut guide = serde_json::to_value(seven.guide.as_ref()).unwrap();
+            let top = rows.iter_mut().find(|r| r.id.as_str() == P26).unwrap();
+            guide["headSha"] = serde_json::to_value(&top.head_sha).unwrap();
+            guide["review"] = serde_json::json!({
+                "verdict": "approve", "at": "2026-12-18T09:00:00Z",
+                "url": "https://github.com/acme/tools/pull/26"
+            });
+            top.guide = done.then(|| serde_json::from_value(guide).unwrap());
+        }
+    };
+    relist(&mut rt, review_26(true));
+    assert!(
+        !is_shown(&rt, "end"),
+        "#26, the only layer above, is reviewed"
+    );
+    relist(&mut rt, review_26(false));
+    wait_shown(&mut rt, "reader/end");
+    // B's "guide ready" toast lies over the card's corner.
+    rt.update(|s, _| {
+        s.toasts.take(&RowId(B.into()));
+    });
+    settle(&mut rt);
+
+    tap(&mut rt, "end-next/end-next-open");
+    wait_for(&mut rt, "#26's Home row", |rt| {
+        on_home_at(rt).as_deref() == Some(P26)
+    });
+    wait_for(&mut rt, "#26's generation", |_| {
+        let runs = local.home.cicerone_runs("generate");
+        runs.iter()
+            .any(|r| r.get(1).is_some_and(|a| a.ends_with("/pull/26")))
     });
 }

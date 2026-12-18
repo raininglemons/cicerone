@@ -38,6 +38,7 @@ use crate::setup::Setup;
 use crate::submit::{Posting, last_review};
 use crate::tidy::{Tidy, TidyJob};
 use crate::toasts::{Copied, Toasts};
+use crate::view::home::row_key;
 use crate::view::settings::settle_fields;
 
 pub const NOTES: &str = "section-notes";
@@ -395,16 +396,45 @@ impl State {
         self.open_row().as_ref() != Some(&row) && self.home.row(&row).is_some_and(ended)
     }
 
-    pub fn act(&mut self, id: &RowId, tx: &mut Tx) {
-        let Some(row) = self.home.row(id) else {
-            return;
-        };
-        let row = followed(row, |id| {
+    pub fn followed_row(&self, id: &RowId) -> Option<HomeRow> {
+        let row = self.home.row(id)?;
+        let live = |id: &RowId| {
             self.runs
                 .get(id)
                 .map(|r| matches!(r.status, RunStatus::Queued | RunStatus::Running(_)))
-        })
-        .into_owned();
+        };
+        Some(followed(row, live).into_owned())
+    }
+
+    /// Opens a stack layer's guide, else its Home row; `act` then presses the row's action there.
+    pub fn open_layer(&mut self, id: &RowId, act: bool, tx: &mut Tx) {
+        if !self.can_leave() {
+            return;
+        }
+        let Some(row) = self.followed_row(id) else {
+            return;
+        };
+        if let Some(guide) = &row.guide {
+            self.open_guide(&PathBuf::from(guide.dir.as_str()), tx);
+            return;
+        }
+        self.go_home(tx);
+        self.home.show_row(id);
+        tx.scroll_into_view(row_key(&id.0));
+        if act {
+            self.act(id, tx);
+        }
+    }
+
+    /// Only the open Review drops what a post or copy sent from drafts.json, so it stays until that ends.
+    pub fn can_leave(&self) -> bool {
+        !self.is_posting() && !self.is_merging() && !self.is_copying()
+    }
+
+    pub fn act(&mut self, id: &RowId, tx: &mut Tx) {
+        let Some(row) = self.followed_row(id) else {
+            return;
+        };
         let (id, row) = (&RowId(row.id.to_string()), &row);
         let state = row_state(
             row,

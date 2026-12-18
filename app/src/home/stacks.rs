@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use serde_json::{Value, json};
 
 use super::{Home, ReadProgress, RowId, Tab, matches};
-use crate::host::repo_segment;
+use crate::host::{repo_label, repo_segment};
 use crate::schema::{ChangeSource, HomeRow, HomeRowListsItem, Stack};
 
 pub const NOT_LISTED: &str = "Not in your lists";
@@ -16,6 +16,25 @@ pub struct Layer {
     pub last: bool,
     pub next: bool,
     pub tags: Vec<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub at: usize,
+    pub of: usize,
+    pub repo: String,
+    pub short: String,
+    pub parent: Option<Neighbour>,
+    pub children: Vec<Neighbour>,
+    pub next: Option<Neighbour>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Neighbour {
+    pub id: RowId,
+    pub at: usize,
+    pub short: String,
+    pub long: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +77,48 @@ impl Home {
         rows
     }
 
+    /// The layer whose guide `open` is: a PR's, a worktree's, or a joined row's worktree's by its own id.
+    pub fn place(&self, open: &RowId) -> Option<Place> {
+        let data = self.data.as_ref()?;
+        data.stacks.iter().find_map(|stack| {
+            let rows = self.layer_rows(stack);
+            if rows.len() != stack.layers.len() {
+                return None;
+            }
+            let at = rows.iter().position(|row| {
+                row.id.as_str() == open.0 || half_id(row).is_some_and(|id| id == open.0)
+            })?;
+            let names = names(&rows);
+            let neighbour = |i: usize| Neighbour {
+                id: RowId(rows[i].id.to_string()),
+                at: i + 1,
+                short: names[i].clone(),
+                long: long_name(rows[i]),
+            };
+            let parent_of = |i: usize| stack.layers[i].parent_row_id.as_deref().map(|p| p.as_str());
+            let parent = parent_of(at)
+                .and_then(|p| rows.iter().position(|row| row.id.as_str() == p))
+                .map(neighbour);
+            let own = Some(rows[at].id.as_str());
+            let children: Vec<usize> = (0..rows.len()).filter(|&i| parent_of(i) == own).collect();
+            let next = children.iter().find(|&&i| !self.is_reviewed(rows[i]));
+            Some(Place {
+                at: at + 1,
+                of: rows.len(),
+                repo: repo_label(&rows[0].source),
+                short: names[at].clone(),
+                parent,
+                next: next.map(|&i| neighbour(i)),
+                children: children.into_iter().map(neighbour).collect(),
+            })
+        })
+    }
+
+    fn is_reviewed(&self, row: &HomeRow) -> bool {
+        let read = subject(row);
+        reviewed(&read, self.progress.get(&RowId(read.id.to_string())))
+    }
+
     fn layer_rows(&self, stack: &Stack) -> Vec<&HomeRow> {
         let ids = stack.layers.iter().map(|l| RowId(l.row_id.to_string()));
         ids.filter_map(|id| self.row(&id)).collect()
@@ -69,13 +130,7 @@ impl Home {
             let at = rows.iter().position(|row| row.id.as_str() == id);
             at.map(|i| names[i].clone())
         };
-        let reviewed: Vec<bool> = rows
-            .iter()
-            .map(|row| {
-                let read = subject(row);
-                reviewed(&read, self.progress.get(&RowId(read.id.to_string())))
-            })
-            .collect();
+        let reviewed: Vec<bool> = rows.iter().map(|row| self.is_reviewed(row)).collect();
         let next = reviewed.iter().position(|done| !done);
         let last = rows.len() - 1;
         let layers = stack
@@ -95,7 +150,7 @@ impl Home {
         Shown {
             id: stack.id.to_string(),
             chain: chain(stack, &names),
-            repo: crate::host::repo_label(&rows[0].source),
+            repo: repo_label(&rows[0].source),
             reviewed: reviewed.iter().filter(|done| **done).count(),
             layers,
         }
@@ -161,16 +216,13 @@ pub fn worktree_half(row: &HomeRow) -> Option<HomeRow> {
     };
     let repo = format!("{host}:{}", repo.as_str()).to_lowercase();
     let branch = branches.head.as_str();
+    let id = half_id(row)?;
     let base = match &local.parent {
         Some(parent) => json!({ "kind": "stacked", "branch": parent.branch, "sha": parent.sha }),
         None => json!({ "kind": "main", "ref": local.default_ref }),
     };
     let mut value = serde_json::to_value(row).ok()?;
-    value["id"] = json!(format!(
-        "local/{}/wt-{}",
-        repo_segment(&repo),
-        uri_component(branch)
-    ));
+    value["id"] = json!(id);
     value["guide"] = serde_json::to_value(&local.guide).ok()?;
     value["headSha"] = serde_json::to_value(&local.head_sha).ok()?;
     value["source"] = json!({
@@ -182,6 +234,17 @@ pub fn worktree_half(row: &HomeRow) -> Option<HomeRow> {
     value["local"]["guide"] = Value::Null;
     value["local"]["headSha"] = Value::Null;
     serde_json::from_value(value).ok()
+}
+
+fn half_id(row: &HomeRow) -> Option<String> {
+    let (Some(_), Some(branches), ChangeSource::Pr { host, repo, .. }) =
+        (&row.local, &row.branches, &row.source)
+    else {
+        return None;
+    };
+    let repo = format!("{host}:{}", repo.as_str()).to_lowercase();
+    let branch = uri_component(branches.head.as_str());
+    Some(format!("local/{}/wt-{branch}", repo_segment(&repo)))
 }
 
 /// JavaScript's encodeURIComponent, which the core's worktree ids use.
@@ -209,6 +272,15 @@ fn names(rows: &[&HomeRow]) -> Vec<String> {
             (_, None) => row.title.clone(),
         })
         .collect()
+}
+
+fn long_name(row: &HomeRow) -> String {
+    match (&row.source, branch(row)) {
+        (ChangeSource::Pr { number, .. }, _) if row.title.is_empty() => format!("#{number}"),
+        (ChangeSource::Pr { number, .. }, _) => format!("#{number} {}", row.title),
+        (_, Some(b)) => b.to_owned(),
+        (_, None) => row.title.clone(),
+    }
 }
 
 fn branch(row: &HomeRow) -> Option<&str> {
@@ -268,7 +340,9 @@ mod tests {
 
     use std::time::Instant;
 
-    use super::{NOT_LISTED, chain, followed, names, reviewed, shared_prefix, subject, tags};
+    use super::{
+        NOT_LISTED, Neighbour, chain, followed, names, reviewed, shared_prefix, subject, tags,
+    };
     use crate::home::{Home, ReadProgress, RowId, RowState, Tab, row_state};
     use crate::schema::{ChangeSource, HomeData, HomeRow, Stack};
 
@@ -445,6 +519,66 @@ mod tests {
         assert_eq!(next, [false, false, false, true]);
         let on: Vec<Option<&str>> = shown.layers.iter().map(|l| l.on.as_deref()).collect();
         assert_eq!(on, [None, Some("#1"), Some("#2"), Some("#3")]);
+    }
+
+    #[test]
+    fn a_guide_s_place_is_its_layer_with_its_parent_and_its_first_child_not_reviewed() {
+        let root = pr(1, json!([]), false);
+        let mut joined = pr(2, json!(["mine"]), true);
+        joined["local"] = worktree("feature/2", json!([]))["local"].clone();
+        joined["guide"]["review"] =
+            json!({ "verdict": "approve", "at": "2026-12-01T21:40:00Z", "url": "https://x/2" });
+        let (sibling, top, apart) = (
+            pr(3, json!([]), false),
+            pr(4, json!([]), false),
+            pr(9, json!(["mine"]), false),
+        );
+        let layers = [
+            (&root, None),
+            (&joined, Some(&root)),
+            (&top, Some(&joined)),
+            (&sibling, Some(&root)),
+        ];
+        let rows = vec![
+            root.clone(),
+            joined.clone(),
+            top.clone(),
+            sibling.clone(),
+            apart,
+        ];
+        let h = home(rows.clone(), vec![stack(&layers)], Tab::Mine);
+        let place = |id: &str| h.place(&RowId(id.into()));
+        let at = |n: Option<&Neighbour>| n.map(|n| (n.at, n.long.clone()));
+
+        let bottom = place("github/acme__tools/pr-1").unwrap();
+        assert_eq!((bottom.at, bottom.of, bottom.parent.clone()), (1, 4, None));
+        let children: Vec<&str> = bottom.children.iter().map(|c| c.short.as_str()).collect();
+        assert_eq!(children, ["#2", "#3"]);
+        assert_eq!(
+            at(bottom.next.as_ref()),
+            Some((4, "#3 Change 3".into())),
+            "#2 is reviewed"
+        );
+
+        let worktree = place("local/github-acme__tools/wt-feature%2F2").unwrap();
+        assert_eq!(worktree.at, 2, "a joined row's worktree guide is its layer");
+        assert_eq!(
+            at(worktree.parent.as_ref()),
+            Some((1, "#1 Change 1".into()))
+        );
+        assert_eq!(at(worktree.next.as_ref()), Some((3, "#4 Change 4".into())));
+
+        let top = place("github/acme__tools/pr-4").unwrap();
+        assert!(top.children.is_empty() && top.next.is_none());
+        assert_eq!(at(top.parent.as_ref()), Some((2, "#2 Change 2".into())));
+        assert_eq!(place("github/acme__tools/pr-9"), None);
+
+        let gone = home(rows[1..].to_vec(), vec![stack(&layers)], Tab::Mine);
+        assert_eq!(
+            gone.place(&RowId("github/acme__tools/pr-4".into())),
+            None,
+            "stale"
+        );
     }
 
     #[test]

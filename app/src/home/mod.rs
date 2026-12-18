@@ -13,7 +13,9 @@ use chrono::{DateTime, Utc};
 use rune::{TextEdit, Tx, Waker};
 
 pub use row_state::{Action, Ending, Finish, RowState, action, ending, row_state};
-pub use stacks::{Layer, NOT_LISTED, Shown, followed, reviewed, subject, worktree_half};
+pub use stacks::{
+    Layer, NOT_LISTED, Neighbour, Place, Shown, followed, reviewed, subject, worktree_half,
+};
 pub use target::{Pull, parse_pull, parse_target};
 
 use crate::host;
@@ -199,6 +201,18 @@ impl Home {
         let rest = self.listed().into_iter();
         rows.extend(rest.filter(|row| !stacked.iter().any(|s| s.id == row.id)));
         rows
+    }
+
+    pub fn show_row(&mut self, id: &RowId) {
+        let shows = |home: &Home| home.visible().iter().any(|row| row.id.as_str() == id.0);
+        let open = self.tab;
+        let tabs = std::iter::once(open).chain(self.tabs());
+        let found = tabs.into_iter().find(|&tab| {
+            self.tab = tab;
+            shows(self)
+        });
+        self.tab = found.unwrap_or(open);
+        self.selected = Some(id.clone());
     }
 
     /// The tab's rows that the filter keeps, group by group, stacked or not.

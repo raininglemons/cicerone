@@ -35,8 +35,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match s.phase {
         Phase::Home => home_key(s, ev, tx),
         Phase::Ready(_) if ev.is_command('[') => {
-            // Only the open Review drops what a post or copy sent from drafts.json, so it stays until that ends.
-            if !s.is_posting() && !s.is_merging() && !s.is_copying() {
+            if s.can_leave() {
                 s.go_home(tx);
             }
             true

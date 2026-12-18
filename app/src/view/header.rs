@@ -5,11 +5,13 @@ use rune::{El, HelpKey, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress, StateColors};
 
 use crate::components::{back_link, link, pill, title_bar};
+use crate::home::{Neighbour, Place, key_id};
 use crate::host;
 use crate::schema::{
     ChangeSet, ChangeSource, DiffLineKind, HomeRow, HomeRowState, ReviewVerdict, WorktreeBase,
 };
 use crate::state::{Review, Screen, State};
+use crate::view::home::rail;
 
 pub const WAITS: &str = "Waits for the updated guide";
 pub const NO_SESSION: &str = "This guide has no session to ask";
@@ -80,20 +82,46 @@ pub fn header(s: &State, review: &Review, inset: f32, k: &Kit) -> El {
         .child(about)
         .child(progress(review, k))
         .child(actions);
-    let content = match base_line(review, k) {
+    let place = s.home.place(&review.row());
+    let content = match base_line(s, review, place.as_ref(), k) {
         Some(base) => col().gap(10.0).child(content).child(base),
         None => content,
     };
     title_bar("header", inset, Some(back), content, k)
 }
 
-fn base_line(review: &Review, k: &Kit) -> Option<El> {
+/// A worktree guide's base, and a stack layer's place, share the one line under the header.
+fn base_line(s: &State, review: &Review, place: Option<&Place>, k: &Kit) -> Option<El> {
     let change = &review.guide.change;
     let ChangeSource::Worktree {
         branch, path, base, ..
     } = &change.source
     else {
-        return None;
+        let place = place?;
+        let on = match (&place.parent, s.home.row(&review.row())) {
+            (Some(parent), _) => format!(" · on {}’s branch", parent.short),
+            (None, Some(row)) => row
+                .branches
+                .as_ref()
+                .map_or_else(String::new, |b| format!(" · on {}", b.base.as_str())),
+            (None, None) => String::new(),
+        };
+        let words = format!("Layer {} of {} in {}{on}", place.at, place.of, place.repo);
+        let line = line_under(k)
+            .key("stack-line")
+            .child(stack_chip(k))
+            .child(
+                text(words)
+                    .key("stack-place")
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_weak)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(el().grow(1.0))
+            .child(neighbours(place, k));
+        return Some(line);
     };
     let name = branch
         .as_deref()
@@ -122,44 +150,129 @@ fn base_line(review: &Review, k: &Kit) -> Option<El> {
             .single_line()
     };
     let (on, onto, tint) = match base {
-        WorktreeBase::Stacked { branch, .. } => ("on", branch.as_str(), k.c.text_accent),
-        WorktreeBase::Main { ref_ } => ("against", ref_.as_str(), k.c.text_base),
+        WorktreeBase::Stacked { branch, .. } => ("on", branch.to_string(), k.c.text_accent),
+        WorktreeBase::Main { ref_ } => ("against", ref_.to_string(), k.c.text_base),
     };
-    let line = row()
+    // Only PR rows carry branches: a parent PR's branch goes by its number, as the links name it.
+    let parent_pr = place.and_then(|p| p.parent.as_ref()).filter(|parent| {
+        let head = s.home.row(&parent.id).and_then(|row| row.branches.as_ref());
+        head.is_some_and(|b| b.head.as_str() == onto)
+    });
+    let onto = parent_pr.map_or(onto, |parent| format!("{}’s branch", parent.short));
+    let (layer, reviewing) = match place {
+        Some(place) => (
+            Some(format!("Layer {} of {} ·", place.at, place.of)),
+            "reviewing",
+        ),
+        None => (None, "Reviewing"),
+    };
+    let about = row()
+        .key("base")
+        .gap(4.0)
+        .center_y()
+        .shrink()
+        .min_w(0.0)
+        .children(layer.map(|layer| word(layer).key("stack-place")))
+        .child(word(reviewing.to_owned()))
+        .child(text(name).font(bold).color(k.c.text_base).single_line())
+        .child(word(on.to_owned()))
+        .child(text(onto.clone()).font(bold).color(tint).single_line())
+        .child(word(format!("· {what}")))
+        .role("text")
+        .label(format!("{reviewing} {name} {on} {onto} · {what}"));
+    let end = match place {
+        Some(place) => neighbours(place, k),
+        None => text(tilde(path))
+            .key("base-path")
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted)
+            .truncate()
+            .shrink()
+            .min_w(0.0),
+    };
+    let line = line_under(k)
         .key("base-line")
+        .child(local_chip(k))
+        .children(place.map(|_| stack_chip(k)))
+        .child(about)
+        .child(el().grow(1.0))
+        .child(end);
+    Some(line)
+}
+
+fn line_under(k: &Kit) -> El {
+    row()
         .w_full()
         .min_w(0.0)
         .gap(8.0)
         .pt(9.0)
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
-        .child(local_chip(k))
+}
+
+fn stack_chip(k: &Kit) -> El {
+    row()
+        .key("stack")
+        .px(6.0)
+        .radius(4.0)
+        .fill(k.c.info.bg)
+        .border(1.0, rail(k))
         .child(
-            row()
-                .key("base")
-                .gap(4.0)
-                .center_y()
-                .shrink()
-                .min_w(0.0)
-                .child(word("Reviewing".to_owned()))
-                .child(text(name).font(bold).color(k.c.text_base).single_line())
-                .child(word(on.to_owned()))
-                .child(text(onto).font(bold).color(tint).single_line())
-                .child(word(format!("· {what}")))
-                .role("text")
-                .label(format!("Reviewing {name} {on} {onto} · {what}")),
+            text("Stack")
+                .font(k.ty.text_xsmall_medium)
+                .color(k.c.info.fg)
+                .single_line(),
         )
-        .child(el().grow(1.0))
-        .child(
-            text(tilde(path))
-                .key("base-path")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        );
-    Some(line)
+}
+
+fn neighbours(place: &Place, k: &Kit) -> El {
+    let to = |n: &Neighbour, label: String| {
+        let id = n.id.clone();
+        link(label, k, move |s: &mut State, tx: &mut Tx| {
+            s.open_layer(&id, false, tx)
+        })
+        .font(k.ty.text_xsmall)
+        .truncate()
+        .shrink()
+        .min_w(0.0)
+    };
+    let quiet = |words: &str| {
+        text(words.to_owned())
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_faint)
+            .single_line()
+    };
+    let up = match place.children.as_slice() {
+        [] => vec![quiet("top of the stack").key("stack-top")],
+        [only] => vec![to(only, format!("{} →", only.long)).key("stack-next")],
+        many => {
+            let links = many.iter().enumerate().map(|(i, n)| {
+                let comma = if i + 1 < many.len() { "," } else { "" };
+                let key = format!("stack-next-{}", key_id(&n.id.0));
+                to(n, format!("{}{comma}", n.short)).key(key)
+            });
+            std::iter::once(quiet("next:")).chain(links).collect()
+        }
+    };
+    let down = place.parent.as_ref().map(|parent| {
+        let back = to(parent, format!("← {}", parent.long)).key("stack-prev");
+        row()
+            .gap(8.0)
+            .center_y()
+            .shrink()
+            .min_w(0.0)
+            .child(back)
+            .child(quiet("|"))
+    });
+    row()
+        .key("stack-links")
+        .gap(6.0)
+        .center_y()
+        .shrink()
+        .min_w(0.0)
+        .no_window_drag()
+        .children(down)
+        .children(up)
 }
 
 /// The core's snapshot of uncommitted work is known by the message it always gives it.
@@ -226,7 +339,7 @@ fn ask(s: &State, review: &Review, k: &Kit) -> El {
     row().gap(10.0).center_y().child(ask).child(write)
 }
 
-fn submit(s: &State, review: &Review, k: &Kit) -> El {
+pub fn submit(s: &State, review: &Review, k: &Kit) -> El {
     let waits = s.is_updating() || (review.updated.is_some() && !review.is_latest);
     let why = match (&review.guide.change.source, waits) {
         (ChangeSource::Worktree { .. }, _) => return copy_feedback(s, review, waits, k),

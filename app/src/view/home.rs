@@ -739,14 +739,18 @@ fn group_header(heading: &Heading, len: usize, k: &Kit) -> El {
 }
 
 /// A stack's header: a label only, since each layer keeps its own action (decision 11).
-fn stack_header(shown: &Shown, k: &Kit) -> El {
+pub fn stack_icon(k: &Kit) -> El {
     let bar = || el().w(14.0).h(3.0).radius(1.5).fill(k.c.info.icon);
-    let icon = col()
+    col()
         .gap(2.0)
         .child(bar())
         .child(bar())
         .child(bar())
-        .a11y_hidden();
+        .a11y_hidden()
+}
+
+fn stack_header(shown: &Shown, k: &Kit) -> El {
+    let icon = stack_icon(k);
     let layers = shown.layers.len();
     row()
         .w_full()
@@ -788,7 +792,7 @@ fn stack_header(shown: &Shown, k: &Kit) -> El {
         .role("group")
 }
 
-fn rail(k: &Kit) -> Color {
+pub fn rail(k: &Kit) -> Color {
     k.c.info.bg.mix(k.c.info.icon, 0.35)
 }
 
@@ -1217,7 +1221,7 @@ fn guide_facts(row: &HomeRow) -> String {
     facts
 }
 
-fn action_label(action: Action) -> Option<&'static str> {
+pub fn action_label(action: Action) -> Option<&'static str> {
     Some(match action {
         Action::Nothing => return None,
         Action::Generate => "Generate",
@@ -1767,7 +1771,7 @@ fn tilde(path: &std::path::Path) -> String {
     }
 }
 
-fn button(label: &str, primary: bool, k: &Kit) -> El {
+pub fn button(label: &str, primary: bool, k: &Kit) -> El {
     let (fill, ink, weight) = if primary {
         (k.c.bg_accent, k.c.bg_base, 600.0)
     } else {
