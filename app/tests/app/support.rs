@@ -59,8 +59,9 @@ fn built() -> &'static Path {
             .unwrap_or_else(|e| panic!("the app suite needs yarn and node on PATH: {e}"));
         assert!(
             out.status.success(),
-            "building the core failed:\n{}",
-            String::from_utf8_lossy(&out.stdout)
+            "building the core failed:\n{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
     });
     root

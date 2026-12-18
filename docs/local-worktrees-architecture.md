@@ -75,7 +75,7 @@ All of it goes through `runGit`'s `env`, which the e2e `RunOptions.git` wrapper 
 
 - It snapshots the worktree.
 - It works out the base. For `main`, that's the fetch of decision 7. For `stacked`, it fetches, then checks the parent by decision 10.
-- It returns a `ResolvedChange` with `headRef` = the branch or short SHA, `title` = the last non-merge commit subject (or the branch, when there is none but the snapshot or merges), `body: ''`, `comments: []`.
+- It returns a `ResolvedChange` with `headRef` = the branch or short SHA, `title` = the subject of the branch's own last non-merge commit (`--first-parent`, so not one a merge brought in) (or the branch, when there is none but the snapshot or merges), `body: ''`, `comments: []`.
 
 `locateRepo` takes the clone from `config.repos[repo]`:
 
