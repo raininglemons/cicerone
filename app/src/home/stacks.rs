@@ -522,9 +522,12 @@ mod tests {
         );
 
         let pr_id = RowId("github/acme__tools/pr-4".into());
+        let live = |is_live: bool| move |id: &RowId| (*id == pr_id).then_some(is_live);
+        assert_eq!(followed(&row(&joined), live(true)).id.as_str(), pr_id.0);
         assert_eq!(
-            followed(&row(&joined), |id| *id == pr_id).id.as_str(),
-            pr_id.0
+            followed(&row(&joined), live(false)).id.as_str(),
+            wt.0,
+            "a failed or cancelled PR run leaves the worktree guide in front"
         );
         let mut both = joined.clone();
         both["guide"] = guide("/guides/github/acme__tools/pr-4/a");
