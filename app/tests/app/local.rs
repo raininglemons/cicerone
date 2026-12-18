@@ -18,13 +18,13 @@ const B: &str = "local/github-acme__tools/wt-feature%2Fb";
 const C: &str = "local/github-acme__tools/wt-feature%2Fc";
 const UNBORN: &str = "local/github-acme__tools/wt-feature%2Funborn";
 
-struct Local {
-    home: HomeFixture,
+pub struct Local {
+    pub home: HomeFixture,
     dest: PathBuf,
 }
 
 impl Local {
-    fn wt(&self, name: &str) -> String {
+    pub fn wt(&self, name: &str) -> String {
         self.dest.join("wt").join(name).to_str().unwrap().to_owned()
     }
 
@@ -44,8 +44,13 @@ impl Local {
     }
 }
 
-#[allow(clippy::disallowed_methods)] // the fixture's own script builds the clone and its worktrees
 fn local_home(name: &str) -> Local {
+    local_home_with(name, |_| {})
+}
+
+/// `local_home`, with `edit` run on its scenario last.
+#[allow(clippy::disallowed_methods)] // the fixture's own script builds the clone and its worktrees
+pub fn local_home_with(name: &str, edit: impl FnOnce(&Path)) -> Local {
     let base = home_fixture(name, "home");
     let dest = base.home.parent().unwrap().join("clone");
     let script =
@@ -86,6 +91,7 @@ fn local_home(name: &str) -> Local {
             let file = file.unwrap();
             fs::copy(file.path(), dir.join("files").join(file.file_name())).unwrap();
         }
+        edit(dir);
     });
     Local {
         home: base.with_scenario(&scenario),
@@ -103,7 +109,7 @@ fn fits(rt: &Rt, selector: &str, within: &str) -> bool {
     inside(outer, rect(rt, within)) && words.into_iter().all(|e| inside(e.rect, outer))
 }
 
-fn open_local(rt: &mut Rt) {
+pub fn open_local(rt: &mut Rt) {
     wait_for_rows(rt);
     wait_shown(rt, "tab-local");
     tap(rt, "tab-local");

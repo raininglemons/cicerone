@@ -17,6 +17,7 @@ mod reader;
 mod sections;
 mod settings;
 mod setup;
+mod stacks;
 mod submit;
 mod support;
 mod tests_strip;

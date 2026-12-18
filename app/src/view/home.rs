@@ -12,8 +12,8 @@ use rune_kit::{
 use super::header::{local_chip, tilde as tilde_path};
 use crate::components::{TabItem, banner, link, tabs, title_bar};
 use crate::home::{
-    Action, Ending, Fetch, Finish, Group, Home, RowId, RowState, Tab, action, ending, key_id,
-    row_state,
+    Action, Ending, Fetch, Finish, Group, Home, Layer, NOT_LISTED, RowId, RowState, Shown, Tab,
+    action, ending, key_id, row_state, subject,
 };
 use crate::host;
 use crate::keys;
@@ -28,14 +28,21 @@ use crate::theme;
 const BASE_MENU: &str = "base-menu";
 const ROW_HEIGHT: f32 = 72.0;
 const GROUP_HEIGHT: f32 = 32.0;
+const STACK_HEIGHT: f32 = 40.0;
 const RADIUS: f32 = 10.0;
 const STATE_W: f32 = 280.0;
 const ACTION_W: f32 = 160.0;
 
-/// One line of the list: a group's header, or a row with where it sits in its group's card.
+/// One line of the list: a group's header, a stack's header, or a row with where it sits in its card.
 enum Item {
     Group(Heading, usize),
-    Row { id: String, first: bool, last: bool },
+    Stack(Shown),
+    Row {
+        id: String,
+        first: bool,
+        last: bool,
+        layer: Option<Layer>,
+    },
 }
 
 /// Local worktrees groups by repository; every other tab by where the pull request stands.
@@ -70,6 +77,7 @@ impl Item {
     fn key(&self) -> String {
         match self {
             Item::Group(heading, _) => heading.key.clone(),
+            Item::Stack(shown) => format!("stack-{}", key_id(&shown.id)),
             Item::Row { id, .. } => row_key(id),
         }
     }
@@ -77,13 +85,31 @@ impl Item {
     fn height(&self) -> f32 {
         match self {
             Item::Group(..) => GROUP_HEIGHT,
+            Item::Stack(_) => STACK_HEIGHT,
             Item::Row { .. } => ROW_HEIGHT,
         }
     }
 }
 
-fn items(tab: Tab, rows: &[&HomeRow]) -> Vec<Item> {
+fn items(tab: Tab, stacks: Vec<Shown>, rows: &[&HomeRow]) -> Vec<Item> {
     let mut items = Vec::new();
+    if !stacks.is_empty() {
+        let heading = Heading {
+            key: "group-stacks".to_owned(),
+            label: "Stacks".to_owned(),
+        };
+        items.push(Item::Group(heading, stacks.len()));
+    }
+    for shown in stacks {
+        let layers = shown.layers.clone();
+        items.push(Item::Stack(shown));
+        items.extend(layers.into_iter().map(|layer| Item::Row {
+            id: layer.id.0.clone(),
+            first: false,
+            last: layer.last,
+            layer: Some(layer),
+        }));
+    }
     let mut start = 0;
     while start < rows.len() {
         let heading = Heading::of(tab, rows[start]);
@@ -100,6 +126,7 @@ fn items(tab: Tab, rows: &[&HomeRow]) -> Vec<Item> {
                     id: row.id.as_str().to_owned(),
                     first: i == 0,
                     last: i + 1 == len,
+                    layer: None,
                 }),
         );
         start += len;
@@ -141,6 +168,10 @@ fn base_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
     let Some(row_data) = s.home.row(&id) else {
         return;
     };
+    if let ChangeSource::Pr { number, .. } = &row_data.source {
+        pull_menu(s, row_data, number.get(), k, layer);
+        return;
+    }
     let (Some(local), ChangeSource::Worktree { base, .. }) = (&row_data.local, &row_data.source)
     else {
         return;
@@ -185,6 +216,79 @@ fn base_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
         )
         .on_close(|s: &mut State| s.home.base_menu = None);
     menu.build(k, layer);
+}
+
+/// A PR with the reviewer's worktree on its branch: the PR as pushed, or the worktree as it is (decision 2).
+fn pull_menu(s: &State, row_data: &HomeRow, number: u64, k: &Kit, layer: &mut Vec<El>) {
+    let Some(local) = &row_data.local else {
+        return;
+    };
+    let id = RowId(row_data.id.to_string());
+    let stacks = s.home.stacks();
+    let on = stacks
+        .iter()
+        .flat_map(|stack| stack.layers.iter())
+        .find(|l| l.id == id)
+        .and_then(|l| l.on.clone());
+    let lands = match (&on, &row_data.branches) {
+        (Some(parent), _) => format!("on {parent}’s branch"),
+        (None, Some(branches)) => format!("on {}", branches.base.as_str()),
+        (None, None) => "on its base".to_owned(),
+    };
+    let head = row_data
+        .head_sha
+        .as_ref()
+        .map(|h| format!(" at {}", &h.as_str()[..7]))
+        .unwrap_or_default();
+    let (base, mut own, against) = match &local.parent {
+        Some(parent) => {
+            let commits = local.commits.as_ref().and_then(|c| c.stacked).unwrap_or(0);
+            let base = format!("stacked:{}", parent.branch.as_str());
+            (base, count_commits(commits), lands.clone())
+        }
+        None => {
+            let commits = local.commits.as_ref().map_or(0, |c| c.main);
+            let main = format!("against {}", local.default_ref.as_str());
+            ("main".to_owned(), count_commits(commits), main)
+        }
+    };
+    if local.uncommitted_files > 0 {
+        own.push_str(" + uncommitted changes");
+    }
+    let (pull, worktree) = (id.clone(), id);
+    let menu = Menu::new(BASE_MENU)
+        .open(true)
+        .placement(Placement::BottomEnd)
+        .min_width(420.0)
+        .item(
+            MenuItem::new(format!("The PR as pushed · #{number}{head}"))
+                .description(format!(
+                    "{}, as it will be merged. You can post your review",
+                    upper_first(&lands)
+                ))
+                .checked(true)
+                .key("generate-pull")
+                .on_select(move |s: &mut State| s.generate_pull(&pull)),
+        )
+        .item(
+            MenuItem::new(format!(
+                "Your worktree · {}",
+                tilde_path(local.path.as_str())
+            ))
+            .description(format!("{own}, {against}. Copy feedback for your agent"))
+            .checked(false)
+            .key("generate-worktree")
+            .on_select(move |s: &mut State| s.generate_on(&worktree, base.clone())),
+        )
+        .on_close(|s: &mut State| s.home.base_menu = None);
+    menu.build(k, layer);
+}
+
+fn upper_first(words: &str) -> String {
+    let mut chars = words.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 pub fn row_key(id: &str) -> String {
@@ -507,7 +611,7 @@ fn problem(home: &Home, k: &Kit) -> Option<El> {
 }
 
 fn list(s: &State, k: &Kit) -> El {
-    let items: Rc<[Item]> = items(s.home.tab, &s.home.visible()).into();
+    let items: Rc<[Item]> = items(s.home.tab, s.home.stacks(), &s.home.ordinary()).into();
     if items.is_empty() {
         return empty(s, k);
     }
@@ -525,9 +629,13 @@ fn list(s: &State, k: &Kit) -> El {
             move |_: &State, i| Cow::Owned(keys[i].clone()),
             move |s: &State, i| match &built[i] {
                 Item::Group(heading, len) => group_header(heading, *len, &kit),
-                Item::Row { id, first, last } => {
-                    pr_row(s, &RowId(id.clone()), (*first, *last), &kit)
-                }
+                Item::Stack(shown) => stack_header(shown, &kit),
+                Item::Row {
+                    id,
+                    first,
+                    last,
+                    layer,
+                } => pr_row(s, &RowId(id.clone()), (*first, *last), layer.as_ref(), &kit),
             },
         );
     // Sized to its rows, so the note sits under them, and shrunk to scroll when they overflow.
@@ -578,19 +686,102 @@ fn group_header(heading: &Heading, len: usize, k: &Kit) -> El {
         .label(format!("{} {len}", heading.label))
 }
 
-/// `edges` is whether the row is first and last in its group, whose card it draws its part of.
-fn pr_row(s: &State, id: &RowId, edges: (bool, bool), k: &Kit) -> El {
+/// A stack's header: a label only, since each layer keeps its own action (decision 11).
+fn stack_header(shown: &Shown, k: &Kit) -> El {
+    let bar = || el().w(14.0).h(3.0).radius(1.5).fill(k.c.info.icon);
+    let icon = col()
+        .gap(2.0)
+        .child(bar())
+        .child(bar())
+        .child(bar())
+        .a11y_hidden();
+    let layers = shown.layers.len();
+    row()
+        .w_full()
+        .h(STACK_HEIGHT)
+        .gap(16.0)
+        .px(18.0)
+        .center_y()
+        .fill(k.c.layer_01)
+        .corners([RADIUS, RADIUS, 0.0, 0.0])
+        .border_sides([1.0, 1.0, 0.0, 1.0], rail(k))
+        .child(icon)
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(10.0)
+                .center_y()
+                .child(
+                    text(shown.chain.clone())
+                        .key("chain")
+                        .font(TextStyle {
+                            weight: 600.0,
+                            ..k.ty.text_small
+                        })
+                        .color(k.c.text_base)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
+                )
+                .child(muted(format!("Stack · {}", shown.repo), k).key("repo")),
+        )
+        .child(
+            text(format!("{layers} layers · {} reviewed", shown.reviewed))
+                .key("progress")
+                .font(k.ty.text_small)
+                .color(k.c.text_weak)
+                .single_line(),
+        )
+        .role("group")
+}
+
+fn rail(k: &Kit) -> Color {
+    k.c.info.bg.mix(k.c.info.icon, 0.35)
+}
+
+/// The ring, with the rail through it to the layers above and below.
+fn ring_column(ring: El, layer: Option<&Layer>, k: &Kit) -> El {
+    let Some(layer) = layer else {
+        return el().w(30.0).child(ring);
+    };
+    let segment = |shown: bool| {
+        let color = if shown { rail(k) } else { Color::TRANSPARENT };
+        el().w(2.0).grow(1.0).fill(color)
+    };
+    col()
+        .key("rail")
+        .w(30.0)
+        .self_stretch()
+        .items_center()
+        .child(segment(!layer.first))
+        .child(ring)
+        .child(segment(!layer.last))
+        .a11y_hidden()
+}
+
+/// `edges` is whether the row is first and last in its card, whose part of the border it draws.
+fn pr_row(s: &State, id: &RowId, edges: (bool, bool), layer: Option<&Layer>, k: &Kit) -> El {
     let Some(row_data) = s.home.row(id) else {
         return el();
     };
+    let shown = subject(row_data);
     let state = row_state(
-        row_data,
+        &shown,
         s.home.progress.get(id),
         s.runs.get(id),
         Instant::now(),
     );
     let act = action(&state);
-    let look = look(&state, row_data, s.runs.max_running, k);
+    let mut look = look(&state, &shown, s.runs.max_running, k);
+    let busy = matches!(
+        state,
+        RowState::Generating { .. } | RowState::NoGuide { failed: Some(_) }
+    );
+    if layer.is_some_and(|l| l.next) && !busy && look.problem.is_none() {
+        look.detail = "Next in this stack".to_owned();
+        look.detail_color = k.c.text_muted;
+    }
     let selected = s.home.selected.as_ref() == Some(id);
     let (pick, run) = (id.clone(), id.clone());
     let primary = matches!(act, Action::Generate)
@@ -603,9 +794,10 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), k: &Kit) -> El {
                     s.home.selected = Some(run.clone());
                     s.act(&run, tx);
                 });
-        match stacked_parent(row_data).filter(|_| act == Action::Generate) {
-            Some(_) => split(pressed, id, s.home.base_menu.as_ref() == Some(id), k),
-            None => pressed,
+        if act == Action::Generate && has_menu(row_data) {
+            split(pressed, id, s.home.base_menu.as_ref() == Some(id), k)
+        } else {
+            pressed
         }
     });
     let about = col()
@@ -620,7 +812,7 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), k: &Kit) -> El {
                 .truncate()
                 .w_full(),
         )
-        .child(meta(row_data, k));
+        .child(meta(row_data, layer, k));
     let detail = detail(&look, clause(&state, &look, row_data), k);
     let status = col()
         .key("state")
@@ -646,6 +838,11 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), k: &Kit) -> El {
     let (first, last) = edges;
     let top = if first { RADIUS } else { 0.0 };
     let bottom = if last { RADIUS } else { 0.0 };
+    let edge = if layer.is_some() {
+        rail(k)
+    } else {
+        k.c.border_muted
+    };
     row()
         .w_full()
         .h(ROW_HEIGHT)
@@ -654,11 +851,8 @@ fn pr_row(s: &State, id: &RowId, edges: (bool, bool), k: &Kit) -> El {
         .center_y()
         .fill(if selected { k.c.layer_03 } else { k.c.layer_02 })
         .corners([top, top, bottom, bottom])
-        .border_sides(
-            [1.0, 1.0, if last { 1.0 } else { 0.0 }, 1.0],
-            k.c.border_muted,
-        )
-        .child(el().w(30.0).child(look.ring))
+        .border_sides([1.0, 1.0, if last { 1.0 } else { 0.0 }, 1.0], edge)
+        .child(ring_column(look.ring, layer, k))
         .child(about)
         .child(status)
         .child(row().w(ACTION_W).justify_end().children(action_button))
@@ -719,9 +913,10 @@ fn look(state: &RowState, row: &HomeRow, max_running: usize, k: &Kit) -> Look {
             outline(c.text_faint.alpha(0.6)),
             "No guide yet".to_owned(),
             c.text_weak,
-            match &row.source {
-                ChangeSource::Worktree { base, .. } => format!("Reviews {}", base_words(base)),
-                ChangeSource::Pr { .. } | ChangeSource::Branch { .. } => String::new(),
+            match (&row.source, &row.local) {
+                (ChangeSource::Worktree { base, .. }, _) => format!("Reviews {}", base_words(base)),
+                (ChangeSource::Pr { .. }, Some(_)) => "The PR, or your worktree".to_owned(),
+                (ChangeSource::Pr { .. } | ChangeSource::Branch { .. }, _) => String::new(),
             },
         ),
         RowState::NoGuide {
@@ -984,9 +1179,13 @@ fn action_label(action: Action) -> Option<&'static str> {
     })
 }
 
-fn stacked_parent(row: &HomeRow) -> Option<&str> {
-    let parent = row.local.as_ref()?.parent.as_ref()?;
-    Some(parent.branch.as_str())
+/// A stacked worktree can be reviewed on its parent or against main; a PR with a worktree as pushed or as it is here.
+fn has_menu(row: &HomeRow) -> bool {
+    match (&row.source, &row.local) {
+        (ChangeSource::Worktree { .. }, Some(local)) => local.parent.is_some(),
+        (ChangeSource::Pr { .. }, Some(_)) => true,
+        _ => false,
+    }
 }
 
 fn split(generate: El, id: &RowId, open: bool, k: &Kit) -> El {
@@ -1070,9 +1269,47 @@ fn count_commits(n: i64) -> String {
     }
 }
 
-fn local_meta(row_data: &HomeRow, k: &Kit) -> Option<El> {
-    let ChangeSource::Worktree { base, path, .. } = &row_data.source else {
-        return None;
+/// A layer's meta starts with its parent, or at the bottom with the branch its PR merges into.
+fn placed(row_data: &HomeRow, layer: &Layer) -> Option<String> {
+    match (&layer.on, &row_data.branches) {
+        (Some(on), _) => Some(format!("on {on}")),
+        (None, Some(branches)) => Some(format!("base {}", branches.base.as_str())),
+        (None, None) => None,
+    }
+}
+
+fn tags(layer: Option<&Layer>, k: &Kit) -> Option<El> {
+    let tags = layer.map(|l| &l.tags).filter(|t| !t.is_empty())?;
+    let chip = |label: &str| {
+        let chip = row()
+            .px(6.0)
+            .radius(4.0)
+            .border(1.0, k.c.border_strong)
+            .child(
+                text(label.to_owned())
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_muted)
+                    .single_line(),
+            );
+        if label == NOT_LISTED {
+            chip.border_dash(3.0, 2.0)
+        } else {
+            chip
+        }
+    };
+    Some(
+        row()
+            .key("tags")
+            .gap(4.0)
+            .children(tags.iter().map(|t| chip(t))),
+    )
+}
+
+fn local_meta(row_data: &HomeRow, layer: Option<&Layer>, k: &Kit) -> Option<El> {
+    let (base, path) = match (&row_data.source, &row_data.local, layer) {
+        (ChangeSource::Worktree { base, path, .. }, _, _) => (Some(base), path.as_str()),
+        (ChangeSource::Pr { .. }, Some(local), Some(_)) => (None, local.path.as_str()),
+        _ => return None,
     };
     let small = |label: String, color: Color| {
         text(label)
@@ -1080,8 +1317,8 @@ fn local_meta(row_data: &HomeRow, k: &Kit) -> Option<El> {
             .color(color)
             .single_line()
     };
-    let stack = match base {
-        WorktreeBase::Stacked { branch, .. } => Some(
+    let stack = match (layer, base) {
+        (None, Some(WorktreeBase::Stacked { branch, .. })) => Some(
             row()
                 .key("stack")
                 .px(6.0)
@@ -1095,7 +1332,7 @@ fn local_meta(row_data: &HomeRow, k: &Kit) -> Option<El> {
                         .single_line(),
                 ),
         ),
-        WorktreeBase::Main { .. } => None,
+        _ => None,
     };
     let local = row_data.local.as_ref();
     let dirty = local
@@ -1105,19 +1342,20 @@ fn local_meta(row_data: &HomeRow, k: &Kit) -> Option<El> {
             let noun = if n == 1 { "file" } else { "files" };
             small(format!("uncommitted · {n} {noun}"), k.c.warning.fg).key("uncommitted")
         });
-    let at = local.map_or(path.as_str(), |l| l.path.as_str());
-    let mut lead = format!(
-        "{} · {}",
-        host::repo_label(&row_data.source),
-        tilde_path(at)
-    );
-    let commits = local.and_then(|l| l.commits.as_ref()).map(|c| match base {
-        WorktreeBase::Stacked { .. } => c.stacked.unwrap_or(0),
-        WorktreeBase::Main { .. } => c.main,
-    });
-    if let Some(n) = commits {
-        lead.push_str(&format!(" · {}", count_commits(n)));
-    }
+    let at = local.map_or(path, |l| l.path.as_str());
+    let mut lead = match layer {
+        Some(layer) => placed(row_data, layer).into_iter().collect(),
+        None => vec![host::repo_label(&row_data.source)],
+    };
+    lead.push(tilde_path(at));
+    let commits = local
+        .and_then(|l| l.commits.as_ref())
+        .zip(base)
+        .map(|(c, base)| match base {
+            WorktreeBase::Stacked { .. } => c.stacked.unwrap_or(0),
+            WorktreeBase::Main { .. } => c.main,
+        });
+    lead.extend(commits.map(count_commits));
     Some(
         row()
             .w_full()
@@ -1125,10 +1363,11 @@ fn local_meta(row_data: &HomeRow, k: &Kit) -> Option<El> {
             .gap(6.0)
             .center_y()
             .child(local_chip(k))
+            .children(tags(layer, k))
             .children(stack)
             .children(dirty)
             .child(
-                small(lead, k.c.text_muted)
+                small(lead.join(" · "), k.c.text_muted)
                     .key("where")
                     .truncate()
                     .shrink()
@@ -1137,11 +1376,15 @@ fn local_meta(row_data: &HomeRow, k: &Kit) -> Option<El> {
     )
 }
 
-fn meta(row_data: &HomeRow, k: &Kit) -> El {
-    if let Some(local) = local_meta(row_data, k) {
+fn meta(row_data: &HomeRow, layer: Option<&Layer>, k: &Kit) -> El {
+    if let Some(local) = local_meta(row_data, layer, k) {
         return local;
     }
-    let mut lead = vec![host::repo_label(&row_data.source)];
+    let mut lead: Vec<String> = layer
+        .and_then(|l| placed(row_data, l))
+        .into_iter()
+        .collect();
+    lead.push(host::repo_label(&row_data.source));
     if let Some(author) = &row_data.author {
         lead.push(format!("by {author}"));
     }
@@ -1170,6 +1413,7 @@ fn meta(row_data: &HomeRow, k: &Kit) -> El {
         .min_w(0.0)
         .gap(4.0)
         .center_y()
+        .children(tags(layer, k))
         .children(row_data.checks.map(|checks| checks_mark(checks, k)))
         .child(
             small(lead.join(" · "), k.c.text_muted)
@@ -1327,9 +1571,24 @@ fn empty(s: &State, k: &Kit) -> El {
 }
 
 fn about(s: &State, k: &Kit) -> El {
-    if s.home.tab == Tab::Local {
-        return about_local(&s.home, k);
-    }
+    let stacked = (!s.home.stacks().is_empty()).then(|| {
+        text("A stack is a chain of pull requests, each based on the one below, and the worktrees built on them. Review it bottom first: each layer’s guide shows only its own changes.")
+            .key("stack-note")
+            .px(2.0)
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted)
+            .wrap()
+            .w_full()
+    });
+    let about = if s.home.tab == Tab::Local {
+        about_local(&s.home, k)
+    } else {
+        about_lists(s, k)
+    };
+    col().w_full().gap(4.0).child(about).children(stacked)
+}
+
+fn about_lists(s: &State, k: &Kit) -> El {
     let repos = watched_repos(&s.home);
     let repos = if repos.is_empty() {
         "none yet".to_owned()

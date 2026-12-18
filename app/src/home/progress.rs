@@ -33,16 +33,20 @@ pub(super) fn read_progress(data: &HomeData, waker: &Waker) -> Option<Receiver<C
         .rows
         .iter()
         .filter_map(|row| {
-            let guide = row.guide.as_ref()?;
-            let head = guide.head_sha.as_str();
+            let worktree = row.local.as_ref().and_then(|l| l.guide.as_ref());
+            let (dir, head) = match (&row.guide, worktree) {
+                (Some(g), _) => (g.dir.as_str(), g.head_sha.as_str()),
+                (None, Some(g)) => (g.dir.as_str(), g.head_sha.as_str()),
+                (None, None) => return None,
+            };
             let moved_to = row
                 .head_sha
                 .as_ref()
                 .map(|h| h.as_str())
-                .filter(|h| *h != head);
+                .filter(|h| *h != head && row.guide.is_some());
             Some(Guide {
                 id: RowId(row.id.as_str().to_owned()),
-                dir: PathBuf::from(guide.dir.as_str()),
+                dir: PathBuf::from(dir),
                 head: head.to_owned(),
                 moved_to: moved_to.map(str::to_owned),
             })

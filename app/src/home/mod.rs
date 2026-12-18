@@ -1,5 +1,6 @@
 mod progress;
 mod row_state;
+mod stacks;
 mod target;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,7 @@ use chrono::{DateTime, Utc};
 use rune::{TextEdit, Tx, Waker};
 
 pub use row_state::{Action, Ending, Finish, RowState, action, ending, row_state};
+pub use stacks::{Layer, NOT_LISTED, Shown, reviewed, subject};
 pub use target::{Pull, parse_pull, parse_target};
 
 use crate::host;
@@ -187,8 +189,19 @@ pub struct Home {
 }
 
 impl Home {
-    /// The rows shown, group by group, so ↑ and ↓ move in the order the eye reads them.
+    /// The rows shown, stacks first, so ↑ and ↓ move in the order the eye reads them.
     pub fn visible(&self) -> Vec<&HomeRow> {
+        let stacks = self.stacks();
+        let layers = stacks.iter().flat_map(|s| s.layers.iter());
+        let mut rows: Vec<&HomeRow> = layers.filter_map(|l| self.row(&l.id)).collect();
+        let stacked = rows.clone();
+        let rest = self.listed().into_iter();
+        rows.extend(rest.filter(|row| !stacked.iter().any(|s| s.id == row.id)));
+        rows
+    }
+
+    /// The tab's rows that the filter keeps, group by group, stacked or not.
+    fn listed(&self) -> Vec<&HomeRow> {
         let needle = self.filter.text.trim().to_lowercase();
         let mut rows = self.unfiltered();
         rows.retain(|row| matches(row, &needle));

@@ -20,7 +20,7 @@ use crate::guide::threads::{is_saved, load_thread, load_threads};
 use crate::guide::{
     FragmentView, LoadError, Loaded, Paths, SectionRef, Source, is_latest, load, locate,
 };
-use crate::home::{Action, Home, RowId, action, parse_target, row_state};
+use crate::home::{Action, Home, RowId, action, parse_target, row_state, subject};
 use crate::merge::{self, Merged, Merging};
 use crate::orders::{self, OrderChoice, Orders};
 use crate::plans::{PlanState, Plans, check_interval};
@@ -399,6 +399,8 @@ impl State {
         let Some(row) = self.home.row(id) else {
             return;
         };
+        let row = subject(row);
+        let row = row.as_ref();
         let state = row_state(
             row,
             self.home.progress.get(id),
@@ -454,17 +456,33 @@ impl State {
         }
     }
 
+    /// The row's worktree on `base`: a worktree row's own, or the one joined to a PR in a stack.
     pub fn generate_on(&mut self, id: &RowId, base: String) {
         self.home.base_menu = None;
         let Some(row) = self.home.row(id) else {
             return;
         };
-        let Some(Target::Worktree { path, .. }) = row_target(row) else {
+        let Some(local) = &row.local else {
+            return;
+        };
+        let path = local.path.to_string();
+        let title = row.title.clone();
+        let kind = RunKind::Generate { force: false };
+        self.generate(id.clone(), Target::Worktree { path, base }, title, kind);
+    }
+
+    /// The PR as pushed, for a row whose worktree the menu could review instead.
+    pub fn generate_pull(&mut self, id: &RowId) {
+        self.home.base_menu = None;
+        let Some(row) = self.home.row(id) else {
+            return;
+        };
+        let Some(target @ Target::Url(_)) = Target::of(&row.source) else {
             return;
         };
         let title = row.title.clone();
         let kind = RunKind::Generate { force: false };
-        self.generate(id.clone(), Target::Worktree { path, base }, title, kind);
+        self.generate(id.clone(), target, title, kind);
     }
 
     pub fn open_pasted(&mut self, tx: &mut Tx) {
