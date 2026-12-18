@@ -9,8 +9,13 @@ export type Snapshot = { headSha: string; tree: string; uncommittedFiles: number
 
 const IDENTITY = { name: 'Uncommitted changes', email: 'uncommitted@cicerone.invalid' };
 
-// The reviewer's own index, refs and stash stay as they were: git takes no optional lock on them.
-const READ_ONLY_GIT = { GIT_OPTIONAL_LOCKS: '0' };
+// git takes no optional lock on the reviewer's index, and none of their hooks fire on a poll.
+const READ_ONLY_GIT = {
+  GIT_OPTIONAL_LOCKS: '0',
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'core.hooksPath',
+  GIT_CONFIG_VALUE_0: '/dev/null'
+};
 
 export async function snapshotWorktree(path: string, branch: string | null): Promise<Snapshot> {
   const git = (args: string[], env: Record<string, string> = {}) =>
@@ -21,11 +26,15 @@ export async function snapshotWorktree(path: string, branch: string | null): Pro
       `${branch ?? path} has no commit yet; commit once to review it`
     );
   }
-  const [head, headTree, date] = (
-    await git(['show', '-s', '--date=raw', '--format=%H%n%T%n%cd', 'HEAD'])
-  ).split('\n');
-  if (head === undefined || headTree === undefined || date === undefined) {
-    throw new CiceroneError(ErrorCode.EXTERNAL, `git show HEAD in ${path} printed no commit`);
+  const head = (await git(['rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+  const commit = await git(['cat-file', 'commit', head]);
+  const headTree = /^tree ([0-9a-f]+)$/m.exec(commit)?.[1];
+  const date = /^committer .*> (\d+ [+-]\d{4})$/m.exec(commit)?.[1];
+  if (headTree === undefined || date === undefined) {
+    throw new CiceroneError(
+      ErrorCode.EXTERNAL,
+      `commit ${head} in ${path} has no tree or committer`
+    );
   }
   const index = (await git(['rev-parse', '--path-format=absolute', '--git-path', 'index'])).trim();
   const dir = await mkdtemp(join(tmpdir(), 'cicerone-snapshot-'));
@@ -46,7 +55,7 @@ export async function snapshotWorktree(path: string, branch: string | null): Pro
       GIT_COMMITTER_DATE: date
     };
     const message = `Uncommitted changes in ${branch ?? path}`;
-    const commit = await git(
+    const snapshot = await git(
       [
         '-c',
         'commit.gpgSign=false',
@@ -62,7 +71,7 @@ export async function snapshotWorktree(path: string, branch: string | null): Pro
     );
     const changed = await git(['diff-tree', '-r', '-z', '--name-only', head, tree]);
     return {
-      headSha: commit.trim(),
+      headSha: snapshot.trim(),
       tree,
       uncommittedFiles: changed.split('\0').filter((name) => name !== '').length
     };

@@ -2,7 +2,7 @@ import { CiceroneError } from '../errors/CiceroneError.js';
 import { ErrorCode } from '../schema/Event.js';
 import { spawnCollect } from './spawnCollect.js';
 
-type GitOptions = { cwd: string; env?: Record<string, string> };
+type GitOptions = { cwd: string; env?: Record<string, string>; timeoutMs?: number };
 
 export async function runGit(args: string[], options: GitOptions): Promise<string> {
   const { exitCode, stdout, stderr } = await spawnCollect('git', args, options);

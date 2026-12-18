@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WorktreeListing } from '../src/change/listWorktrees.js';
 import type { Snapshot } from '../src/change/snapshotWorktree.js';
@@ -69,6 +71,47 @@ describe('the worktree snapshot', () => {
       `Uncommitted changes <uncommitted@cicerone.invalid> ${headDate}`,
       'Uncommitted changes in feature/c'
     ]);
+  });
+
+  it('reads a signed HEAD while log.showSignature is on', async () => {
+    const b = fixture.wt('b');
+    const key = join(fixture.dest, 'signing-key');
+    await promisify(execFile)('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
+    const config: [string, string][] = [
+      ['user.name', 'Signer'],
+      ['user.email', 'signer@example.com'],
+      ['gpg.format', 'ssh'],
+      ['user.signingkey', `${key}.pub`],
+      ['log.showSignature', 'true']
+    ];
+    for (const [name, value] of config) {
+      await git(fixture.repo, ['config', name, value]);
+    }
+    await git(b, ['commit', '-q', '--allow-empty', '-S', '-m', 'Signed']);
+    const signed = (await git(b, ['rev-parse', 'HEAD'])).trim();
+    expect(await git(b, ['show', '-s', '--format=%H', 'HEAD'])).not.toMatch(/^[0-9a-f]{40}\n/);
+    await writeFile(join(b, 'src/b.ts'), 'export const b = 22;\n');
+
+    const { headSha } = await snapshot(fixture, b, 'feature/b');
+
+    expect((await git(b, ['rev-parse', `${headSha}^`])).trim()).toBe(signed);
+  });
+
+  it("fires none of the repository's hooks", async () => {
+    const marker = join(fixture.dest, 'hook-ran');
+    for (const hook of ['post-index-change', 'reference-transaction']) {
+      await writeFile(
+        join(fixture.repo, '.git/hooks', hook),
+        `#!/bin/sh\necho ${hook} >> '${marker}'\n`,
+        {
+          mode: 0o755
+        }
+      );
+    }
+
+    await snapshot(fixture, c, C);
+
+    await expect(stat(marker)).rejects.toThrow();
   });
 
   it('changes the SHA when one byte changes', async () => {

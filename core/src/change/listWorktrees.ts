@@ -6,9 +6,12 @@ import { foldSource, rowId } from '../home/rowId.js';
 import { gitSays, runGit } from '../runners/runGit.js';
 import { ChangeSourceKind, WorktreeBaseKind } from '../schema/ChangeSet.js';
 import type { ChangeSource, WorktreeBase } from '../schema/ChangeSet.js';
+import { ErrorCode } from '../schema/Event.js';
 import { ListProblemCode } from '../schema/HomeData.js';
 import type { LocalWorktree } from '../schema/HomeData.js';
 import { ciceroneHome } from '../storage/home.js';
+import { makeQueue } from '../runners/makeQueue.js';
+import { defaultBranch } from './defaultBranch.js';
 import { gitOptions, snapshotWorktree } from './snapshotWorktree.js';
 
 export type WorktreeSource = Extract<ChangeSource, { kind: ChangeSourceKind.WORKTREE }>;
@@ -29,10 +32,13 @@ type Entry = { path: string; head: string; branch: string | null };
 
 type Snapped = Entry & { snapshot: { headSha: string; uncommittedFiles: number } | string };
 
-type Refs = { tips: Map<string, string>; symrefs: Map<string, string> };
+type Refs = { tips: Map<string, string> };
 
 const HEADS = 'refs/heads/';
 const ORIGIN = 'refs/remotes/origin/';
+
+// Each snapshot hashes a whole worktree; all of them at once can run out of file handles.
+const queueSnapshot = makeQueue(4);
 
 // `stacked` maps the row id of a guide reviewed on a parent to that parent's branch.
 export async function listWorktrees(
@@ -72,31 +78,50 @@ async function listRepo(
     }
     return problem(ListProblemCode.NOT_FOUND, `${dir} is not a git repository: ${error.message}`);
   }
-  const refs = await readRefs(dir);
-  const branch = defaultBranch(refs);
+  try {
+    return await listClone(repo, dir, porcelain, own, stacked);
+  } catch (error) {
+    return problem(ListProblemCode.FAILED, problemOf(error));
+  }
+}
+
+async function listClone(
+  repo: string,
+  dir: string,
+  porcelain: string,
+  own: string,
+  stacked: Record<string, string>
+): Promise<WorktreeListing> {
+  const branch = await defaultBranch(dir, { mayAsk: false });
   if (branch === null) {
-    return problem(
-      ListProblemCode.FAILED,
+    throw new CiceroneError(
+      ErrorCode.PREREQUISITE,
       `${dir} has no origin/HEAD or origin/main; run git remote set-head origin --auto there`
     );
   }
+  const refs = await readRefs(dir);
   const entries = await Promise.all(
-    parseWorktrees(porcelain).map(async (entry) => ({
-      ...entry,
-      branch: entry.branch ?? (await rebasing(entry.path)),
-      real: await realpath(entry.path).catch(() => entry.path)
-    }))
+    parseWorktrees(porcelain).map(async (entry) => {
+      const real = await realpath(entry.path).catch(() => entry.path);
+      try {
+        return {
+          ...entry,
+          real,
+          branch: entry.branch ?? (await rebasing(entry.path)),
+          problem: null
+        };
+      } catch (error) {
+        return { ...entry, real, problem: problemOf(error) };
+      }
+    })
   );
   const kept = entries.filter((entry) => !entry.real.startsWith(own) && entry.branch !== branch);
   const snapped: Snapped[] = await Promise.all(
-    kept.map(async (entry) => ({
+    kept.map(async ({ problem, ...entry }) => ({
       ...entry,
-      snapshot: await snapshotWorktree(entry.path, entry.branch).catch((error: unknown) => {
-        if (!(error instanceof CiceroneError)) {
-          throw error;
-        }
-        return error.message;
-      })
+      snapshot:
+        problem ??
+        (await queueSnapshot(() => snapshotWorktree(entry.path, entry.branch)).catch(problemOf))
     }))
   );
   const stacks = new Stacks(dir, refs, branch, snapped);
@@ -258,27 +283,19 @@ function parseWorktrees(porcelain: string): Entry[] {
 
 async function readRefs(dir: string): Promise<Refs> {
   const listing = await runGit(
-    ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)', HEADS, ORIGIN],
+    ['for-each-ref', '--format=%(refname)%00%(objectname)', HEADS, ORIGIN],
     gitOptions(dir)
   );
-  const tips = new Map<string, string>();
-  const symrefs = new Map<string, string>();
-  for (const line of listing.split('\n').filter((one) => one !== '')) {
-    const [name = '', sha = '', symref = ''] = line.split('\0');
-    tips.set(name, sha);
-    if (symref !== '') {
-      symrefs.set(name, symref);
-    }
-  }
-  return { tips, symrefs };
+  const lines = listing.split('\n').filter((one) => one !== '');
+  return { tips: new Map(lines.map((line) => line.split('\0') as [string, string])) };
 }
 
-function defaultBranch({ tips, symrefs }: Refs): string | null {
-  const named = symrefs.get(`${ORIGIN}HEAD`);
-  if (named?.startsWith(ORIGIN) && tips.has(named)) {
-    return named.slice(ORIGIN.length);
+// A worktree whose own git calls fail is listed with the reason; anything else is a bug.
+function problemOf(error: unknown): string {
+  if (!(error instanceof CiceroneError)) {
+    throw error;
   }
-  return tips.has(`${ORIGIN}main`) ? 'main' : null;
+  return error.message;
 }
 
 // Mid-rebase a worktree is detached; the branch being rebased keeps it its row.

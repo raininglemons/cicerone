@@ -8,6 +8,7 @@ import { ErrorCode } from '../schema/Event.js';
 import { LockHolder, lockChange } from '../storage/changeLock.js';
 import type { ChangeLock } from '../storage/changeLock.js';
 import { ciceroneHome } from '../storage/home.js';
+import { defaultBranch, NETWORK_MS } from './defaultBranch.js';
 import { gitOptions } from './snapshotWorktree.js';
 
 const FRESH_MS = 60_000;
@@ -15,7 +16,7 @@ const WAIT_MS = 120_000;
 
 export async function fetchDefault(dir: string): Promise<string> {
   const git = (args: string[]) => runGit(args, gitOptions(dir));
-  const branch = await defaultBranch(dir);
+  const branch = await defaultBranch(dir, { mayAsk: true });
   const common = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
   const id = createHash('sha256')
     .update(await realpath(common))
@@ -29,37 +30,23 @@ export async function fetchDefault(dir: string): Promise<string> {
     if (Date.now() - at < FRESH_MS) {
       return branch;
     }
-    await git([
-      'fetch',
-      '--no-tags',
-      'origin',
-      `+refs/heads/${branch}:refs/remotes/origin/${branch}`
-    ]);
+    await runGit(
+      [
+        'fetch',
+        '--no-tags',
+        '--no-write-fetch-head',
+        '--no-auto-maintenance',
+        '--no-recurse-submodules',
+        'origin',
+        `+refs/heads/${branch}:refs/remotes/origin/${branch}`
+      ],
+      { ...gitOptions(dir), timeoutMs: NETWORK_MS }
+    );
     await writeFile(stamp, String(Date.now()));
     return branch;
   } finally {
     lock.release();
   }
-}
-
-async function defaultBranch(dir: string): Promise<string> {
-  const known = await runGit(
-    ['for-each-ref', '--format=%(symref)', 'refs/remotes/origin/HEAD'],
-    gitOptions(dir)
-  );
-  const prefix = 'refs/remotes/origin/';
-  if (known.startsWith(prefix)) {
-    return known.trim().slice(prefix.length);
-  }
-  const remote = await runGit(['ls-remote', '--symref', 'origin', 'HEAD'], gitOptions(dir));
-  const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(remote)?.[1];
-  if (branch === undefined) {
-    throw new CiceroneError(
-      ErrorCode.EXTERNAL,
-      `origin of ${dir} names no default branch; check its remote and run again`
-    );
-  }
-  return branch;
 }
 
 // A second plan waits for the first one's fetch and then finds it fresh.

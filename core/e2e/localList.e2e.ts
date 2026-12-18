@@ -1,25 +1,32 @@
 import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { WorktreeListing } from '../src/change/listWorktrees.js';
 import { ListProblemCode } from '../src/schema/HomeData.js';
 import { buildWorktrees, type Worktrees } from './harness/buildWorktrees.js';
 import { callCore } from './harness/callCore.js';
 import { git } from './harness/git.js';
+import { which } from './harness/runWithFakes.js';
 
 const TOOLS = 'github:acme/tools';
 const id = (segment: string) => `local/github-acme__tools/${segment}`;
 const byBranch = (branch: string) => id(`wt-${encodeURIComponent(branch)}`);
 
-async function list(fixture: Worktrees, stacked: Record<string, string> = {}) {
-  const repos = {
+async function list(
+  fixture: Worktrees,
+  stacked: Record<string, string> = {},
+  opts: { repos?: Record<string, string>; git?: string } = {}
+) {
+  const repos = opts.repos ?? {
     [TOOLS]: fixture.repo,
     'github:acme/missing': join(fixture.dest, 'missing'),
     'github:acme/lonely': fixture.lonely
   };
   const [result] = await callCore(
     [{ module: 'change/listWorktrees', fn: 'listWorktrees', args: [repos, stacked] }],
-    { cwd: fixture.dest, home: fixture.home }
+    { cwd: fixture.dest, home: fixture.home, ...(opts.git === undefined ? {} : { git: opts.git }) }
   );
   if (result === undefined || !('value' in result)) {
     throw new Error(`listWorktrees failed: ${JSON.stringify(result)}`);
@@ -148,5 +155,84 @@ describe('the stack check of an existing guide', () => {
     expect(before.local.stackMoved).toBe(false);
     expect(after.local.stackMoved).toBe(true);
     expect(after.local.parent).toBeNull();
+  });
+});
+
+describe('a listing that meets broken state', () => {
+  let fixture: Worktrees;
+
+  beforeEach(async () => {
+    fixture = await buildWorktrees();
+  });
+
+  // git keeps a locked worktree whose directory is gone, so its owner means it to come back; the row says why it can't be read.
+  it('lists a locked worktree whose directory is gone with a problem, and the rest as before', async () => {
+    const gone = fixture.wt('gone');
+    await git(fixture.repo, ['worktree', 'add', '-q', '--detach', gone, 'feature/b']);
+    await git(fixture.repo, ['worktree', 'lock', gone]);
+    await rm(gone, { recursive: true });
+
+    const listing = await list(fixture);
+    const row = listing.worktrees.find((one) => one.local.path === gone);
+
+    expect(row?.local.problem).toBe(`${gone} does not exist; check the directory and run again`);
+    expect(row?.headSha).toBeNull();
+    expect(rowOf(listing, byBranch('feature/b')).local.parent?.branch).toBe('feature/a');
+  });
+
+  it("gives a clone whose stack check fails a problem, and still lists the other clone's rows", async () => {
+    const other = await buildWorktrees();
+    const dir = await mkdtemp(join(tmpdir(), 'cicerone-failing-merge-base-'));
+    const wrapper = join(dir, 'git');
+    await writeFile(
+      wrapper,
+      [
+        '#!/bin/sh',
+        `if [ "$1" = merge-base ] && [ "$(pwd -P)" = '${other.repo}' ]; then`,
+        "  echo 'fatal: merge-base broke' >&2; exit 128",
+        'fi',
+        `exec '${which('git')}' "$@"`,
+        ''
+      ].join('\n'),
+      { mode: 0o755 }
+    );
+    const repos = { [TOOLS]: fixture.repo, 'github:acme/other': other.repo };
+
+    const listing = await list(fixture, {}, { repos, git: wrapper });
+
+    expect(listing.problems).toEqual([
+      {
+        repo: 'github:acme/other',
+        code: ListProblemCode.FAILED,
+        message: expect.stringContaining('fatal: merge-base broke') as unknown
+      }
+    ]);
+    expect(rowOf(listing, byBranch('feature/b')).local.parent?.branch).toBe('feature/a');
+  });
+
+  it('falls back to origin/main when origin/HEAD dangles, and fails without it', async () => {
+    await git(fixture.repo, [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/master'
+    ]);
+    const repos = { [TOOLS]: fixture.repo };
+
+    const dangling = await list(fixture, {}, { repos });
+    await git(fixture.repo, ['update-ref', '-d', 'refs/remotes/origin/main']);
+    const without = await list(fixture, {}, { repos });
+
+    expect(dangling.problems).toEqual([]);
+    expect(rowOf(dangling, byBranch('feature/a')).local.defaultRef).toBe('origin/main');
+    expect(without).toEqual({
+      worktrees: [],
+      problems: [
+        {
+          repo: TOOLS,
+          code: ListProblemCode.FAILED,
+          message: `${fixture.repo} has no origin/HEAD or origin/main; run git remote set-head origin --auto there`
+        }
+      ]
+    });
   });
 });

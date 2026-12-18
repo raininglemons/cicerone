@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +38,7 @@ describe("fetching origin's default branch", () => {
     const first = await moveOrigin(fixture, 'feature/a');
     expect(await fetchDefault(fixture)).toEqual([{ value: 'main' }]);
     expect(await sha(fixture.repo, 'origin/main')).toBe(first);
+    expect(existsSync(join(fixture.repo, '.git/FETCH_HEAD'))).toBe(false);
 
     await moveOrigin(fixture, 'feature/b');
     expect(await fetchDefault(fixture)).toEqual([{ value: 'main' }]);
@@ -62,7 +64,7 @@ describe("fetching origin's default branch", () => {
 
     expect(results).toEqual([{ value: 'main' }, { value: 'main' }]);
     expect(await readFile(log, 'utf8')).toBe(
-      'fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main\n'
+      'fetch --no-tags --no-write-fetch-head --no-auto-maintenance --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main\n'
     );
   });
 
@@ -72,6 +74,32 @@ describe("fetching origin's default branch", () => {
 
     expect(await fetchDefault(fixture)).toEqual([{ value: 'main' }]);
     expect(await sha(fixture.repo, 'origin/main')).toBe(moved);
+  });
+
+  it('asks origin when origin/HEAD names a branch that is gone', async () => {
+    await git(fixture.repo, [
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/master'
+    ]);
+    const moved = await moveOrigin(fixture, 'feature/a');
+
+    expect(await fetchDefault(fixture)).toEqual([{ value: 'main' }]);
+    expect(await sha(fixture.repo, 'origin/main')).toBe(moved);
+  });
+
+  it("fires none of the repository's hooks", async () => {
+    const moved = await moveOrigin(fixture, 'feature/a');
+    const marker = join(fixture.dest, 'hook-ran');
+    await writeFile(
+      join(fixture.repo, '.git/hooks/reference-transaction'),
+      `#!/bin/sh\necho ran >> '${marker}'\n`,
+      { mode: 0o755 }
+    );
+
+    expect(await fetchDefault(fixture)).toEqual([{ value: 'main' }]);
+    expect(await sha(fixture.repo, 'origin/main')).toBe(moved);
+    expect(existsSync(marker)).toBe(false);
   });
 
   it("fails with git's message when the fetch fails, and leaves origin/main", async () => {
@@ -85,7 +113,7 @@ describe("fetching origin's default branch", () => {
       error: {
         code: 'external',
         message: expect.stringMatching(
-          new RegExp(`^git fetch --no-tags origin .* exited 128: fatal: '${missing}' does not`)
+          new RegExp(`^git fetch --no-tags .* origin .* exited 128: fatal: '${missing}' does not`)
         ) as unknown
       }
     });
