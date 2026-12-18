@@ -262,7 +262,7 @@ describe('runWithFakes', () => {
 
   it('refuses an az recording that does not name the assumptions it rests on', async () => {
     const version = ['version', '-o', 'json'];
-    for (const entry of [{ argv: version }, { argv: version, assumes: ['A19'] }]) {
+    for (const entry of [{ argv: version }, { argv: version, assumes: ['A22'] }]) {
       const dir = await scenario({ az: [{ argv: version, assumes: ['A15'] }, entry] });
       const refused = await rejection(probe(dir, [{ tool: 'az', args: version }]));
       expect(probeReport(refused.run).results[0]?.stderr).toContain(
