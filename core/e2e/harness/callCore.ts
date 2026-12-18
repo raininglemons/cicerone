@@ -13,13 +13,15 @@ export type CoreResult = { value: unknown } | { error: { code: string | null; me
 // Runs exports of the built core that no command reaches yet, with the e2e PATH, home and git config.
 export async function callCore(
   calls: CoreCall[],
-  opts: { cwd: string; home?: string; git?: string }
+  opts: { cwd: string; home?: string; git?: string; env?: Record<string, string> }
 ): Promise<CoreResult[]> {
+  const { env, ...where } = opts;
   const dir = await mkdtemp(join(tmpdir(), 'cicerone-core-'));
   const script = join(dir, 'call.mjs');
   await writeFile(
     script,
     [
+      `Object.assign(process.env, ${JSON.stringify(env ?? {})});`,
       `const calls = ${JSON.stringify(calls)};`,
       'const results = await Promise.all(calls.map(async ({ module, fn, args }) => {',
       `  const loaded = await import(${JSON.stringify(dist)} + module + '.js');`,
@@ -32,7 +34,7 @@ export async function callCore(
       ''
     ].join('\n')
   );
-  const run = await runWithFakes([script], { scenario: 'local', vars: {}, ...opts });
+  const run = await runWithFakes([script], { scenario: 'local', vars: {}, ...where });
   if (run.exitCode !== 0) {
     throw new Error(`core call exited ${run.exitCode}: ${run.stderr}`);
   }

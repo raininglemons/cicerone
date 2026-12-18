@@ -9,17 +9,28 @@ export type Snapshot = { headSha: string; tree: string; uncommittedFiles: number
 
 const IDENTITY = { name: 'Uncommitted changes', email: 'uncommitted@cicerone.invalid' };
 
-// git takes no optional lock on the reviewer's index, and none of their hooks fire on a poll.
-const READ_ONLY_GIT = {
-  GIT_OPTIONAL_LOCKS: '0',
-  GIT_CONFIG_COUNT: '1',
-  GIT_CONFIG_KEY_0: 'core.hooksPath',
-  GIT_CONFIG_VALUE_0: '/dev/null'
-};
+const QUIET_CONFIG = [
+  ['core.hooksPath', '/dev/null'],
+  ['core.fsmonitor', 'false']
+];
+
+// No optional lock on the reviewer's index and none of their hooks or monitors on a poll, after any GIT_CONFIG_* of their own.
+function readOnlyGit(): Record<string, string> {
+  const from = Number.parseInt(process.env['GIT_CONFIG_COUNT'] ?? '0', 10) || 0;
+  const entries = QUIET_CONFIG.flatMap(([key, value], i) => [
+    [`GIT_CONFIG_KEY_${from + i}`, key ?? ''],
+    [`GIT_CONFIG_VALUE_${from + i}`, value ?? '']
+  ]);
+  return {
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_CONFIG_COUNT: String(from + QUIET_CONFIG.length),
+    ...Object.fromEntries(entries)
+  };
+}
 
 export async function snapshotWorktree(path: string, branch: string | null): Promise<Snapshot> {
   const git = (args: string[], env: Record<string, string> = {}) =>
-    runGit(args, { cwd: path, env: { ...READ_ONLY_GIT, ...env } });
+    runGit(args, { cwd: path, env: { ...readOnlyGit(), ...env } });
   if (!(await gitSays(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], gitOptions(path)))) {
     throw new CiceroneError(
       ErrorCode.PREREQUISITE,
@@ -37,10 +48,10 @@ export async function snapshotWorktree(path: string, branch: string | null): Pro
     );
   }
   const index = (await git(['rev-parse', '--path-format=absolute', '--git-path', 'index'])).trim();
-  const dir = await mkdtemp(join(tmpdir(), 'cicerone-snapshot-'));
+  const dir = await mkdtemp(join(tmpdir(), 'cicerone-snapshot-')).catch(unreadable(path));
   try {
     const own = { GIT_INDEX_FILE: join(dir, 'index') };
-    await copyIndex(index, own.GIT_INDEX_FILE);
+    await copyIndex(index, own.GIT_INDEX_FILE).catch(unreadable(path));
     await git(['add', '-A'], own);
     const tree = (await git(['write-tree'], own)).trim();
     if (tree === headTree) {
@@ -81,7 +92,18 @@ export async function snapshotWorktree(path: string, branch: string | null): Pro
 }
 
 export function gitOptions(cwd: string): { cwd: string; env: Record<string, string> } {
-  return { cwd, env: READ_ONLY_GIT };
+  return { cwd, env: readOnlyGit() };
+}
+
+function unreadable(path: string): (error: unknown) => never {
+  return (error) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new CiceroneError(
+      ErrorCode.PREREQUISITE,
+      `couldn't snapshot ${path} (${reason}); check the disk and the temp folder`,
+      { cause: error }
+    );
+  };
 }
 
 // git trusts an entry's stat only when it is older than the index file, so the copy keeps the original's mtime, a little earlier.

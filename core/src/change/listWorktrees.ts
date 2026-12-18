@@ -3,6 +3,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { CiceroneError } from '../errors/CiceroneError.js';
 import { foldSource, rowId } from '../home/rowId.js';
+import { makeQueue } from '../runners/makeQueue.js';
 import { gitSays, runGit } from '../runners/runGit.js';
 import { ChangeSourceKind, WorktreeBaseKind } from '../schema/ChangeSet.js';
 import type { ChangeSource, WorktreeBase } from '../schema/ChangeSet.js';
@@ -10,7 +11,6 @@ import { ErrorCode } from '../schema/Event.js';
 import { ListProblemCode } from '../schema/HomeData.js';
 import type { LocalWorktree } from '../schema/HomeData.js';
 import { ciceroneHome } from '../storage/home.js';
-import { makeQueue } from '../runners/makeQueue.js';
 import { defaultBranch } from './defaultBranch.js';
 import { gitOptions, snapshotWorktree } from './snapshotWorktree.js';
 
@@ -37,7 +37,6 @@ type Refs = { tips: Map<string, string> };
 const HEADS = 'refs/heads/';
 const ORIGIN = 'refs/remotes/origin/';
 
-// Each snapshot hashes a whole worktree; all of them at once can run out of file handles.
 const queueSnapshot = makeQueue(4);
 
 // `stacked` maps the row id of a guide reviewed on a parent to that parent's branch.

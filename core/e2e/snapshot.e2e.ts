@@ -20,9 +20,18 @@ function valueOf<T>(result: CoreResult | undefined): T {
   return result.value as T;
 }
 
-async function snapshot(fixture: Worktrees, path: string, branch: string | null) {
+async function snapshot(
+  fixture: Worktrees,
+  path: string,
+  branch: string | null,
+  env?: Record<string, string>
+) {
   const call = { module: 'change/snapshotWorktree', fn: 'snapshotWorktree', args: [path, branch] };
-  const [result] = await callCore([call], { cwd: fixture.dest, home: fixture.home });
+  const [result] = await callCore([call], {
+    cwd: fixture.dest,
+    home: fixture.home,
+    ...(env ? { env } : {})
+  });
   return valueOf<Snapshot>(result);
 }
 
@@ -112,6 +121,20 @@ describe('the worktree snapshot', () => {
     await snapshot(fixture, c, C);
 
     await expect(stat(marker)).rejects.toThrow();
+  });
+
+  it("keeps the reviewer's own GIT_CONFIG_* settings beside its own", async () => {
+    const excludes = join(fixture.dest, 'excludes');
+    await writeFile(excludes, 'secret.txt\n');
+    await writeFile(join(c, 'secret.txt'), 'not for review\n');
+
+    const { tree } = await snapshot(fixture, c, C, {
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'core.excludesFile',
+      GIT_CONFIG_VALUE_0: excludes
+    });
+
+    expect(await lines(c, ['ls-tree', '-r', '--name-only', tree])).not.toContain('secret.txt');
   });
 
   it('changes the SHA when one byte changes', async () => {
