@@ -30,6 +30,7 @@ static BASE: OnceLock<Written> = OnceLock::new();
 static REGROUP: OnceLock<Written> = OnceLock::new();
 static HOME: OnceLock<HomeWritten> = OnceLock::new();
 static YARN: Mutex<()> = Mutex::new(());
+static BUILT: OnceLock<()> = OnceLock::new();
 
 fn run_dir() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -46,13 +47,38 @@ fn written(cell: &'static OnceLock<Written>, regroup: bool) -> &'static Written 
     })
 }
 
+/// Compiles the core once: a rebuild while another test runs `cicerone` would let it import half-written files.
+#[allow(clippy::disallowed_methods)] // the core is compiled before any fixture writes with it
+fn built() -> &'static Path {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    BUILT.get_or_init(|| {
+        let out = Command::new("yarn")
+            .args(["workspace", "cicerone", "build"])
+            .current_dir(root)
+            .output()
+            .unwrap_or_else(|e| panic!("the app suite needs yarn and node on PATH: {e}"));
+        assert!(
+            out.status.success(),
+            "building the core failed:\n{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    });
+    root
+}
+
 #[allow(clippy::disallowed_methods)] // the suite's only process: the core writes the fixture guide
 pub fn generate(home: &Path, regroup: bool) -> PathBuf {
     let _one_at_a_time = YARN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = built();
     let mut command = Command::new("yarn");
     command
-        .args(["workspace", "cicerone", "fixture:guide"])
+        .args([
+            "workspace",
+            "cicerone",
+            "exec",
+            "node",
+            "e2e/guideFixture.mjs",
+        ])
         .arg(home)
         .current_dir(root);
     if regroup {
@@ -81,10 +107,16 @@ struct HomeWritten {
 fn home_written() -> &'static HomeWritten {
     HOME.get_or_init(|| {
         let _one_at_a_time = YARN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let root = built();
         let out = run_dir().join("shared").join("home-fixture");
         let run = Command::new("yarn")
-            .args(["workspace", "cicerone", "fixture:home"])
+            .args([
+                "workspace",
+                "cicerone",
+                "exec",
+                "node",
+                "e2e/homeFixture.mjs",
+            ])
             .arg(&out)
             .current_dir(root)
             .output()

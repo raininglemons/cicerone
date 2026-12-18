@@ -138,23 +138,26 @@ describe('generate --worktree', () => {
     expect(run.calls).toEqual([]);
   });
 
-  it("titles the guide by the branch's own work, not by a merge from its parent", async () => {
-    const who = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com'];
-    await git(fixture.wt('a'), [...who, 'commit', '-q', '--allow-empty', '-m', 'A2']);
-    await git(fixture.wt('b'), [
-      ...who,
-      'merge',
-      '-q',
-      '--no-ff',
-      '-m',
-      "Merge branch 'feature/a' into feature/b",
-      'feature/a'
-    ]);
-    const run = await generate('stacked:feature/a');
-    expectExit(run, 0);
+  it.each(['stacked:feature/a', 'main'])(
+    "titles the guide against %s by the branch's own work, not by a merge from its parent",
+    async (base) => {
+      const who = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com'];
+      await git(fixture.wt('a'), [...who, 'commit', '-q', '--allow-empty', '-m', 'A2']);
+      await git(fixture.wt('b'), [
+        ...who,
+        'merge',
+        '-q',
+        '--no-ff',
+        '-m',
+        "Merge branch 'feature/a' into feature/b",
+        'feature/a'
+      ]);
+      const run = await generate(base);
+      expectExit(run, 0);
 
-    expect((await fixture.readChange(guideDirOf(run))).title).toBe('B');
-  });
+      expect((await fixture.readChange(guideDirOf(run))).title).toBe('B');
+    }
+  );
 
   it('refuses a <target> beside --worktree', async () => {
     const run = await fixture.run([
