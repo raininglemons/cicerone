@@ -21,10 +21,13 @@ pub fn end_card(s: &State, review: &Review, k: &Kit) -> Option<El> {
     let followed = RowId(layer.id.to_string());
     let progress = s.home.progress.get(&followed);
     let state = row_state(&layer, progress, s.runs.get(&followed), Instant::now());
+    // A live run's action may be Cancel; the card only ever shows its progress.
     let label = match (&layer.guide, action(&state)) {
-        (Some(_), _) => "Continue",
-        (None, Action::Generate) => "Generate its guide",
-        (None, other) => action_label(other)?,
+        (Some(_), _) => Some("Continue"),
+        (None, _) if s.is_live(&followed) => Some("View progress"),
+        (None, Action::Generate) => Some("Generate its guide"),
+        (None, Action::TryAgain) => action_label(Action::TryAgain),
+        (None, _) => None,
     };
     let change = &review.guide.change;
     let (name, hint) = match &change.source {
@@ -117,11 +120,11 @@ pub fn end_card(s: &State, review: &Review, k: &Kit) -> Option<El> {
                         .w_full(),
                 ),
         )
-        .child(
+        .children(label.map(|label| {
             button(label, false, k)
                 .key("end-next-open")
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| s.open_layer(&id, true, tx)),
-        );
+                .on_press_tx(move |s: &mut State, tx: &mut Tx| s.open_layer(&id, true, tx))
+        }));
     let card = col()
         .key("end")
         .w_full()

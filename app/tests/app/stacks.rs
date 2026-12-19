@@ -424,6 +424,24 @@ fn on_home_at(rt: &mut Rt) -> Option<String> {
     })
 }
 
+/// Every section of the open guide read, with the reader open on its first.
+fn read_all(rt: &mut Rt) {
+    rt.update(|s, tx| {
+        let sections = s.review().sections().to_vec();
+        let review = s.review_mut();
+        review.open(sections[0], tx);
+        for section in &sections {
+            review.set_section_read(*section, true, tx);
+        }
+    });
+    wait_shown(rt, "reader/diff");
+    settle(rt);
+}
+
+fn offered(rt: &Rt) -> Vec<String> {
+    texts(rt, "end-next/end-next-name")
+}
+
 /// #21's worktree guide, generated and opened from its joined row as the reviewer would.
 fn open_b_guide(rt: &mut Rt) {
     tap(rt, &format!("{}/base-chevron", row_key(P21)));
@@ -443,7 +461,8 @@ fn a_pr_layer_names_its_place_and_its_edges_and_a_guide_in_no_stack_shows_nothin
     let seven = guide_of(&mut rt, PR7);
     rt.update(|s, tx| s.open_guide(&seven, tx));
     wait_open(&mut rt, PR7);
-    for key in ["stack-line", "stack", "base-line", "end"] {
+    read_all(&mut rt);
+    for key in ["end", "stack-line", "stack", "base-line"] {
         assert!(!is_shown(&rt, key), "{key} on a guide in no stack");
     }
 
@@ -615,4 +634,78 @@ fn the_end_of_a_layer_offers_its_next_child_not_reviewed() {
         runs.iter()
             .any(|r| r.get(1).is_some_and(|a| a.ends_with("/pull/26")))
     });
+}
+
+#[test]
+fn a_layer_read_in_the_next_guide_counts_when_you_come_back_and_a_broken_one_has_no_button() {
+    let (_local, mut rt) = launched("a_layer_read_in_the_next_guide_counts");
+    open_b_guide(&mut rt);
+    restack(&mut rt, P20, PR7);
+    rt.update(|s, _| {
+        s.toasts.take(&RowId(B.into()));
+    });
+    let seven = guide_of(&mut rt, PR7);
+    rt.update(|s, tx| s.open_guide(&seven, tx));
+    wait_open(&mut rt, PR7);
+    read_all(&mut rt);
+    wait_shown(&mut rt, "reader/end");
+    let next = "Next in the stack: #21 Expire sessions on logout".to_owned();
+    assert!(offered(&rt).contains(&next), "{:?}", offered(&rt));
+
+    tap(&mut rt, "end-next/end-next-open");
+    wait_open(&mut rt, B);
+    read_all(&mut rt);
+    tap(&mut rt, "stack-links/stack-prev");
+    wait_open(&mut rt, PR7);
+    rt.update(|s, tx| {
+        let first = s.review().sections()[0];
+        s.review_mut().open(first, tx);
+    });
+    wait_for(&mut rt, "#21 counted as read", |rt| {
+        offered(rt).contains(&"Next in the stack: feature/c".to_owned())
+    });
+
+    relist(&mut rt, |rows| {
+        let c = rows.iter_mut().find(|r| r.id.as_str() == C).unwrap();
+        c.local.as_mut().unwrap().problem = Some("feature/c's worktree is gone".into());
+    });
+    assert!(offered(&rt).contains(&"Next in the stack: feature/c".to_owned()));
+    assert!(!is_shown(&rt, "end-next-open"), "nothing C's row can do");
+    assert!(is_shown(&rt, "end/end-submit"), "the card itself stays");
+}
+
+#[test]
+fn a_next_layer_being_generated_offers_its_progress_and_never_cancels_it() {
+    let local = local_home_with("a_next_layer_being_generated", add_stacks);
+    let slow = r#"case "$*" in *pull/26*) sleep 30 ;; esac"#;
+    let mut rt = local.home.launch_logged_with(Source::Home, slow);
+    wait_for_stack(&mut rt);
+    open_b_guide(&mut rt);
+    let b = with_state(&mut rt, |s| s.review().guide_dir.clone());
+    rt.update(|s, _| {
+        s.toasts.take(&RowId(B.into()));
+    });
+    read_all(&mut rt);
+    wait_shown(&mut rt, "reader/end");
+    tap(&mut rt, "end-next/end-next-open");
+    wait_for(&mut rt, "#26's run", |rt| {
+        with_state(rt, |s| s.is_live(&RowId(P26.into())))
+    });
+
+    rt.update(|s, tx| s.open_guide(&b, tx));
+    wait_open(&mut rt, B);
+    read_all(&mut rt);
+    wait_shown(&mut rt, "reader/end");
+    let open = element(&rt, "end-next/end-next-open").and_then(|e| e.label);
+    assert_eq!(open.as_deref(), Some("View progress"));
+    tap(&mut rt, "end-next/end-next-open");
+    let watching = with_state(&mut rt, |s| match &s.phase {
+        Phase::Progress(id) => Some(id.0.clone()),
+        _ => None,
+    });
+    assert_eq!(watching.as_deref(), Some(P26));
+    assert!(
+        with_state(&mut rt, |s| s.is_live(&RowId(P26.into()))),
+        "not cancelled"
+    );
 }

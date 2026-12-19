@@ -360,9 +360,12 @@ impl State {
     }
 
     pub fn go_home(&mut self, _tx: &mut Tx) {
+        let counted = matches!(self.phase, Phase::Ready(_));
         self.flush_review();
         self.phase = Phase::Home;
-        self.home.arrive(&self.cicerone, &self.waker);
+        if !counted {
+            self.home.arrive(&self.cicerone, &self.waker);
+        }
     }
 
     pub fn open_setup(&mut self) {
@@ -398,15 +401,17 @@ impl State {
 
     pub fn followed_row(&self, id: &RowId) -> Option<HomeRow> {
         let row = self.home.row(id)?;
-        let live = |id: &RowId| {
-            self.runs
-                .get(id)
-                .map(|r| matches!(r.status, RunStatus::Queued | RunStatus::Running(_)))
-        };
+        let live = |id: &RowId| self.runs.get(id).map(|_| self.is_live(id));
         Some(followed(row, live).into_owned())
     }
 
-    /// Opens a stack layer's guide, else its Home row; `act` then presses the row's action there.
+    pub fn is_live(&self, id: &RowId) -> bool {
+        self.runs
+            .get(id)
+            .is_some_and(|r| matches!(r.status, RunStatus::Queued | RunStatus::Running(_)))
+    }
+
+    /// Opens a stack layer's guide; else, with `act`, its live run's progress, or its Home row's action.
     pub fn open_layer(&mut self, id: &RowId, act: bool, tx: &mut Tx) {
         if !self.can_leave() {
             return;
@@ -416,6 +421,12 @@ impl State {
         };
         if let Some(guide) = &row.guide {
             self.open_guide(&PathBuf::from(guide.dir.as_str()), tx);
+            return;
+        }
+        let run = RowId(row.id.to_string());
+        if act && self.is_live(&run) {
+            self.flush_review();
+            self.phase = Phase::Progress(run);
             return;
         }
         self.go_home(tx);
@@ -539,6 +550,7 @@ impl State {
         self.phase = Phase::Progress(id);
     }
 
+    /// Home's read counts, which the stack line and end card also use, are counted again from what was saved.
     pub fn flush_review(&mut self) {
         let Phase::Ready(review) = &mut self.phase else {
             return;
@@ -549,6 +561,7 @@ impl State {
         if let Err(why) = review.drafts.flush(FLUSH_WAIT) {
             eprintln!("cicerone-app: draft comments not saved before closing: {why}");
         }
+        self.home.arrive(&self.cicerone, &self.waker);
     }
 
     /// Runs, asks, plan checks and orders share one wait, every lifeline closed first; a post runs on.
