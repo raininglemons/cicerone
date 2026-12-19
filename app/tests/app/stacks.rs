@@ -640,7 +640,7 @@ fn the_end_of_a_layer_offers_its_next_child_not_reviewed() {
 fn a_layer_read_in_the_next_guide_counts_when_you_come_back_and_a_broken_one_has_no_button() {
     let local = local_home_with("a_layer_read_in_the_next_guide_counts", add_stacks);
     // An opened guide's plan check would recount Home's progress too, hiding a missing recount.
-    let no_plans = r#"case "$1 $*" in refresh*--plan*) sleep 60 ;; esac"#;
+    let no_plans = r#"case "$1 $*" in refresh*--plan*) sleep 120 ;; esac"#;
     let mut rt = local.home.launch_logged_with(Source::Home, no_plans);
     wait_for_stack(&mut rt);
     open_b_guide(&mut rt);
