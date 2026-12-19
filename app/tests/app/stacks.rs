@@ -638,7 +638,11 @@ fn the_end_of_a_layer_offers_its_next_child_not_reviewed() {
 
 #[test]
 fn a_layer_read_in_the_next_guide_counts_when_you_come_back_and_a_broken_one_has_no_button() {
-    let (_local, mut rt) = launched("a_layer_read_in_the_next_guide_counts");
+    let local = local_home_with("a_layer_read_in_the_next_guide_counts", add_stacks);
+    // An opened guide's plan check would recount Home's progress too, hiding a missing recount.
+    let no_plans = r#"case "$1 $*" in refresh*--plan*) sleep 60 ;; esac"#;
+    let mut rt = local.home.launch_logged_with(Source::Home, no_plans);
+    wait_for_stack(&mut rt);
     open_b_guide(&mut rt);
     restack(&mut rt, P20, PR7);
     rt.update(|s, _| {
@@ -687,6 +691,8 @@ fn a_next_layer_being_generated_offers_its_progress_and_never_cancels_it() {
     });
     read_all(&mut rt);
     wait_shown(&mut rt, "reader/end");
+    // Queued, whose Home action is Cancel.
+    rt.update(|s, _| s.runs.max_running = 0);
     tap(&mut rt, "end-next/end-next-open");
     wait_for(&mut rt, "#26's run", |rt| {
         with_state(rt, |s| s.is_live(&RowId(P26.into())))
